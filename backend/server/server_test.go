@@ -61,4 +61,11 @@ func TestNewServer_HealthAndWorkerLifecycle(t *testing.T) {
 	srv.StartWorkers(ctx)
 	time.Sleep(25 * time.Millisecond)
 	cancel()
+
+	// P1-1: Shutdown waits for background workers before closing log handles.
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer shutdownCancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		t.Fatalf("Shutdown failed: %v", err)
+	}
 }

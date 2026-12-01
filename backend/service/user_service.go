@@ -31,7 +31,7 @@ type UserService interface {
 	GetProfile(ctx context.Context, userID uint) (*models.User, error)
 	UpdateProfile(ctx context.Context, userID uint, req dto.UpdateProfileRequest) (*models.User, error)
 	GetDirectory(ctx context.Context, query dto.DirectoryQuery) ([]dto.UserDirectoryItem, int64, error)
-	UpdateUserRole(ctx context.Context, actorID, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error)
+	UpdateUserRole(ctx context.Context, actorID uint, actorIsAdmin bool, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error)
 }
 
 type userService struct {
@@ -122,7 +122,7 @@ func (s *userService) GetDirectory(ctx context.Context, query dto.DirectoryQuery
 		Role:       strings.TrimSpace(query.Role),
 		Department: strings.ToLower(strings.TrimSpace(query.Department)),
 		Page:       query.Page,
-		PageSize:   query.PageSize,
+		PageSize:   query.EffectivePageSize(),
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to load directory: %w", err)
@@ -135,6 +135,7 @@ func (s *userService) GetDirectory(ctx context.Context, query dto.DirectoryQuery
 			FullName:    u.FullName,
 			Email:       u.Email,
 			Role:        u.Role,
+			IsAdmin:     u.IsAdmin,
 			AvatarURL:   u.AvatarURL,
 			Bio:         u.Bio,
 			Department:  u.Department,
@@ -144,7 +145,10 @@ func (s *userService) GetDirectory(ctx context.Context, query dto.DirectoryQuery
 	return items, total, nil
 }
 
-func (s *userService) UpdateUserRole(ctx context.Context, actorID, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error) {
+func (s *userService) UpdateUserRole(ctx context.Context, actorID uint, actorIsAdmin bool, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error) {
+	if !actorIsAdmin {
+		return nil, apperror.ErrPermissionDenied
+	}
 	if actorID == targetID {
 		return nil, ErrCannotChangeOwnRole
 	}
@@ -167,7 +171,7 @@ func (s *userService) UpdateUserRole(ctx context.Context, actorID, targetID uint
 	}
 
 	if newRole == models.RoleStudent {
-		if strings.EqualFold(targetUser.Email, "teacher@test.com") {
+		if targetUser.IsAdmin {
 			return nil, ErrCannotDemotePrimaryTeacher
 		}
 		hasOwned, err := s.userRepo.HasOwnedResources(ctx, targetID)
@@ -197,7 +201,7 @@ func (s *userService) UpdateUserRole(ctx context.Context, actorID, targetID uint
 		targetURL := "/student"
 		if newRole == models.RoleTeacher {
 			roleLabel = "Giảng viên"
-			targetURL = "/teacher/exams"
+			targetURL = "/teacher"
 		}
 		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
 			UserID:    targetID,

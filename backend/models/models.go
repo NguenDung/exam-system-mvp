@@ -22,6 +22,7 @@ type User struct {
 	PasswordHash       string         `gorm:"not null" json:"-"`
 	FullName           string         `gorm:"not null;size:255" json:"full_name"`
 	Role               string         `gorm:"not null;default:'student';size:20;check:chk_users_role,role IN ('teacher','student')" json:"role"`
+	IsAdmin            bool           `gorm:"not null;default:false" json:"is_admin"`
 	AvatarURL          string         `gorm:"type:text" json:"avatar_url"`
 	Bio                string         `gorm:"type:text" json:"bio"`
 	Department         string         `gorm:"size:255" json:"department"`

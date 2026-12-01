@@ -2918,13 +2918,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "chosen_option": {
-                    "type": "string",
-                    "enum": [
-                        "A",
-                        "B",
-                        "C",
-                        "D"
-                    ]
+                    "type": "string"
                 },
                 "question_id": {
                     "type": "integer"
@@ -4739,6 +4733,9 @@ const docTemplate = `{
                 "id": {
                     "type": "integer"
                 },
+                "is_admin": {
+                    "type": "boolean"
+                },
                 "role": {
                     "type": "string"
                 },
@@ -4782,6 +4779,9 @@ const docTemplate = `{
                 "id": {
                     "type": "integer"
                 },
+                "is_admin": {
+                    "type": "boolean"
+                },
                 "role": {
                     "type": "string"
                 },
@@ -4812,6 +4812,9 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "integer"
+                },
+                "is_admin": {
+                    "type": "boolean"
                 },
                 "role": {
                     "type": "string"
@@ -5214,6 +5217,9 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "integer"
+                },
+                "is_admin": {
+                    "type": "boolean"
                 },
                 "role": {
                     "type": "string"

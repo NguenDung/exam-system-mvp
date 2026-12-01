@@ -12,9 +12,11 @@ import (
 
 // Custom `binding` tags provided by this package:
 //
-//	notblank   - string must contain a non-whitespace character
-//	password   - see IsValidPassword
-//	avatar_url - see IsValidAvatar
+//	notblank          - string must contain a non-whitespace character
+//	password          - see IsValidPassword
+//	optional_password - "" (no-op on update) or IsValidPassword (rejects whitespace-only)
+//	optional_choice   - "" (clear selection) or A/B/C/D (case-insensitive)
+//	avatar_url        - see IsValidAvatar
 func init() {
 	if v, ok := binding.Validator.Engine().(*playground.Validate); ok {
 		register(v)
@@ -29,12 +31,41 @@ func register(v *playground.Validate) {
 	_ = v.RegisterValidation("password", func(fl playground.FieldLevel) bool {
 		return fl.Field().Kind() == reflect.String && IsValidPassword(fl.Field().String())
 	})
+	_ = v.RegisterValidation("optional_password", func(fl playground.FieldLevel) bool {
+		if fl.Field().Kind() != reflect.String {
+			return false
+		}
+		raw := fl.Field().String()
+		if raw == "" {
+			return true
+		}
+		return IsValidPassword(raw)
+	})
+	_ = v.RegisterValidation("optional_choice", func(fl playground.FieldLevel) bool {
+		if fl.Field().Kind() != reflect.String {
+			return false
+		}
+		s := strings.TrimSpace(fl.Field().String())
+		if s == "" {
+			return true
+		}
+		switch strings.ToUpper(s) {
+		case "A", "B", "C", "D":
+			return true
+		default:
+			return false
+		}
+	})
 	_ = v.RegisterValidation("avatar_url", func(fl playground.FieldLevel) bool {
 		return fl.Field().Kind() == reflect.String && IsValidAvatar(fl.Field().String())
 	})
 }
 
+const embeddedStructMarker = "\x00embedded"
+
 // tagName makes validator report the json (or query "form") name of a field.
+// Untagged anonymous embedded structs return embeddedStructMarker so fieldPath
+// can strip them cleanly regardless of whether the embedded type is exported.
 func tagName(f reflect.StructField) string {
 	for _, key := range []string{"json", "form"} {
 		name, _, _ := strings.Cut(f.Tag.Get(key), ",")
@@ -44,6 +75,9 @@ func tagName(f reflect.StructField) string {
 		if name != "" {
 			return name
 		}
+	}
+	if f.Anonymous {
+		return embeddedStructMarker
 	}
 	return f.Name
 }
@@ -59,20 +93,36 @@ func FieldErrors(err error) ([]string, bool) {
 	details := make([]string, 0, len(errs))
 	for _, fe := range errs {
 		field := fieldPath(fe)
-		if fe.Param() != "" {
-			details = append(details, fmt.Sprintf("%s failed '%s=%s' validation", field, fe.Tag(), fe.Param()))
+		tag := fe.Tag()
+		if fe.Param() != "" && !strings.ContainsAny(tag, "|=") {
+			details = append(details, fmt.Sprintf("%s failed '%s=%s' validation", field, tag, fe.Param()))
 		} else {
-			details = append(details, fmt.Sprintf("%s failed '%s' validation", field, fe.Tag()))
+			details = append(details, fmt.Sprintf("%s failed '%s' validation", field, tag))
 		}
 	}
 	return details, true
 }
 
-// fieldPath drops the leading struct name from the namespace ("Req.items[0].name" -> "items[0].name").
+// fieldPath drops the leading root struct name and any untagged embedded Go struct
+// segments (such as "DirectoryQuery.PaginationQuery.page" -> "page", while keeping
+// nested JSON paths like "Req.questions[0].prompt" -> "questions[0].prompt").
 func fieldPath(fe playground.FieldError) string {
 	ns := fe.Namespace()
-	if _, rest, ok := strings.Cut(ns, "."); ok && rest != "" {
-		return rest
+	parts := strings.Split(ns, ".")
+	if len(parts) <= 1 {
+		return fe.Field()
 	}
-	return fe.Field()
+
+	kept := make([]string, 0, len(parts)-1)
+	for i := 1; i < len(parts); i++ {
+		seg := parts[i]
+		if seg == "" || seg == embeddedStructMarker {
+			continue
+		}
+		kept = append(kept, seg)
+	}
+	if len(kept) == 0 {
+		return fe.Field()
+	}
+	return strings.Join(kept, ".")
 }

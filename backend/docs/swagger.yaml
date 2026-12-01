@@ -38,11 +38,6 @@ definitions:
   dto.AnswerInputDTO:
     properties:
       chosen_option:
-        enum:
-        - A
-        - B
-        - C
-        - D
         type: string
       question_id:
         type: integer
@@ -1251,6 +1246,8 @@ definitions:
         type: string
       id:
         type: integer
+      is_admin:
+        type: boolean
       role:
         type: string
       student_code:
@@ -1279,6 +1276,8 @@ definitions:
         type: string
       id:
         type: integer
+      is_admin:
+        type: boolean
       role:
         type: string
       student_code:
@@ -1299,6 +1298,8 @@ definitions:
         type: string
       id:
         type: integer
+      is_admin:
+        type: boolean
       role:
         type: string
     type: object
@@ -1563,6 +1564,8 @@ definitions:
         type: string
       id:
         type: integer
+      is_admin:
+        type: boolean
       role:
         type: string
       student_code:

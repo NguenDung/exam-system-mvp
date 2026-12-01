@@ -32,7 +32,7 @@ func (s *stubUserService) GetDirectory(ctx context.Context, query dto.DirectoryQ
 	return nil, 0, nil
 }
 
-func (s *stubUserService) UpdateUserRole(ctx context.Context, actorID, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error) {
+func (s *stubUserService) UpdateUserRole(ctx context.Context, actorID uint, actorIsAdmin bool, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error) {
 	return nil, nil
 }
 

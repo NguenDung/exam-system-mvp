@@ -112,14 +112,20 @@ func NewPaginationMeta(page, pageSize int, total int64) PaginationMeta {
 
 // PaginationQuery is embedded in list query DTOs to bind and validate ?page=&page_size=.
 type PaginationQuery struct {
-	Page     int `form:"page,default=1" binding:"min=1,max=10000"`
-	PageSize int `form:"page_size,default=-1" binding:"eq=-1|min=1,max=100"`
+	Page     int  `form:"page,default=1" binding:"min=1,max=10000"`
+	PageSize *int `form:"page_size" binding:"omitempty,min=1,max=100"`
 }
 
-// Normalize resolves the page size when ?page_size= is omitted. The form tag binds an
-// omitted page_size to the sentinel -1 (instead of a fixed number) so each endpoint can
-// pick its own default (e.g. 10 for history/appeals, 20 elsewhere). Explicit 0 or values
-// above 100 are rejected by validation.
+// EffectivePageSize returns the resolved page size (0 if Normalize has not been called on an omitted value).
+func (p PaginationQuery) EffectivePageSize() int {
+	if p.PageSize == nil {
+		return 0
+	}
+	return *p.PageSize
+}
+
+// Normalize resolves the page size when ?page_size= is omitted (nil) and clamps bounds.
+// Explicit values <= 0 (including -1) or > 100 are rejected at query-binding time.
 func (p *PaginationQuery) Normalize(defaultPageSize int) {
 	if defaultPageSize <= 0 {
 		defaultPageSize = 10
@@ -127,12 +133,20 @@ func (p *PaginationQuery) Normalize(defaultPageSize int) {
 	if p.Page < 1 {
 		p.Page = 1
 	}
-	if p.PageSize < 1 {
-		p.PageSize = defaultPageSize
+	if p.Page > 10000 {
+		p.Page = 10000
 	}
-	if p.PageSize > 100 {
-		p.PageSize = 100
+	size := defaultPageSize
+	if p.PageSize != nil {
+		size = *p.PageSize
 	}
+	if size < 1 {
+		size = defaultPageSize
+	}
+	if size > 100 {
+		size = 100
+	}
+	p.PageSize = &size
 }
 
 type TeacherAppealsResponse struct {

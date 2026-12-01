@@ -49,7 +49,7 @@ func (h *AppealHandler) StudentGetHistory(c *gin.Context) {
 	response.OK(c, dto.StudentHistoryResponse{
 		Items:      items,
 		History:    items,
-		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
+		Pagination: dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
 	})
 }
 
@@ -160,7 +160,7 @@ func (h *AppealHandler) TeacherListExamAppeals(c *gin.Context) {
 	response.OK(c, dto.TeacherAppealsResponse{
 		Items:      appeals,
 		Appeals:    appeals,
-		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
+		Pagination: dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
 	})
 }
 

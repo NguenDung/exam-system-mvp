@@ -3,6 +3,7 @@ package models
 import (
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -10,16 +11,25 @@ import (
 )
 
 // SeedData creates demo users and sample exam data when they are missing.
-func SeedData(db *gorm.DB) {
+// The optional primaryTeacherEmail overrides the default primary admin teacher email.
+func SeedData(db *gorm.DB, primaryTeacherEmail ...string) {
+	adminEmail := "teacher@test.com"
+	if len(primaryTeacherEmail) > 0 {
+		if trimmed := strings.ToLower(strings.TrimSpace(primaryTeacherEmail[0])); trimmed != "" {
+			adminEmail = trimmed
+		}
+	}
+
 	demoUsers := []struct {
 		email    string
 		fullName string
 		role     string
+		isAdmin  bool
 	}{
-		{email: "teacher@test.com", fullName: "Nguyễn Văn Giáo", role: RoleTeacher},
-		{email: "student@test.com", fullName: "Trần Thị Học", role: RoleStudent},
-		{email: "student2@test.com", fullName: "Lê Văn Minh", role: RoleStudent},
-		{email: "student3@test.com", fullName: "Phạm Thị Lan", role: RoleStudent},
+		{email: adminEmail, fullName: "Nguyễn Văn Giáo", role: RoleTeacher, isAdmin: true},
+		{email: "student@test.com", fullName: "Trần Thị Học", role: RoleStudent, isAdmin: false},
+		{email: "student2@test.com", fullName: "Lê Văn Minh", role: RoleStudent, isAdmin: false},
+		{email: "student3@test.com", fullName: "Phạm Thị Lan", role: RoleStudent, isAdmin: false},
 	}
 
 	var teacher User
@@ -29,7 +39,7 @@ func SeedData(db *gorm.DB) {
 			tid := teacher.ID
 			creatorID = &tid
 		}
-		user, err := ensureDemoUser(db, demoUser.email, demoUser.fullName, demoUser.role, creatorID)
+		user, err := ensureDemoUser(db, demoUser.email, demoUser.fullName, demoUser.role, demoUser.isAdmin, creatorID)
 		if err != nil {
 			slog.Error("Seed failed to ensure demo user", slog.String("email", demoUser.email), slog.Any("error", err))
 			return
@@ -147,13 +157,17 @@ func SeedData(db *gorm.DB) {
 	slog.Info("Seed data ready", slog.String("exam_code", exam.ExamCode), slog.Uint64("exam_id", uint64(exam.ID)))
 }
 
-func ensureDemoUser(db *gorm.DB, email, fullName, role string, createdByTeacherID *uint) (User, error) {
+func ensureDemoUser(db *gorm.DB, email, fullName, role string, isAdmin bool, createdByTeacherID *uint) (User, error) {
 	var user User
 	err := db.Where("email = ?", email).First(&user).Error
 	if err == nil {
 		if user.TokenVersion < 1 {
 			_ = db.Model(&user).Update("token_version", 1).Error
 			user.TokenVersion = 1
+		}
+		if isAdmin && !user.IsAdmin {
+			_ = db.Model(&user).Update("is_admin", true).Error
+			user.IsAdmin = true
 		}
 		if user.Role == RoleStudent && user.CreatedByTeacherID == nil && createdByTeacherID != nil {
 			_ = db.Model(&user).Update("created_by_teacher_id", *createdByTeacherID).Error
@@ -174,6 +188,7 @@ func ensureDemoUser(db *gorm.DB, email, fullName, role string, createdByTeacherI
 		PasswordHash:       string(passwordHash),
 		FullName:           fullName,
 		Role:               role,
+		IsAdmin:            isAdmin,
 		TokenVersion:       1,
 		CreatedByTeacherID: createdByTeacherID,
 	}

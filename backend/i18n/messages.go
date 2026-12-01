@@ -47,10 +47,6 @@ var catalog = map[string]map[string]string{
 		"err.user.cannot_demote_primary":  "Không thể hạ quyền tài khoản giảng viên chính",
 		"err.user.teacher_has_resources":  "Không thể hạ quyền giảng viên đang sở hữu đề thi hoặc lớp học",
 		"err.user.invalid_role":           "Vai trò phải là 'teacher' hoặc 'student'",
-		"err.user.profile_load_failed":    "Không thể tải hồ sơ người dùng",
-		"err.user.profile_update_failed":  "Không thể cập nhật hồ sơ người dùng",
-		"err.user.directory_load_failed":  "Không thể tải danh bạ người dùng",
-		"err.user.role_update_failed":     "Không thể cập nhật vai trò người dùng",
 
 		// Classroom errors
 		"err.classroom.not_found":            "Không tìm thấy lớp học hoặc bạn không có quyền truy cập",
@@ -199,10 +195,6 @@ var catalog = map[string]map[string]string{
 		"err.user.cannot_demote_primary":  "Cannot demote the primary teacher account",
 		"err.user.teacher_has_resources":  "Cannot demote a teacher who owns existing exams or classrooms",
 		"err.user.invalid_role":           "Role must be either 'teacher' or 'student'",
-		"err.user.profile_load_failed":    "Failed to load user profile",
-		"err.user.profile_update_failed":  "Failed to update profile",
-		"err.user.directory_load_failed":  "Failed to fetch directory",
-		"err.user.role_update_failed":     "Failed to update user role",
 
 		// Classroom errors
 		"err.classroom.not_found":            "Classroom not found or you do not have permission",

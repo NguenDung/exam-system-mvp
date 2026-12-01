@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"exam-system-mvp/dto"
@@ -67,18 +68,43 @@ func TestPaginationQuery_EndpointSpecificDefaultsAndBounds(t *testing.T) {
 	}
 
 	// Omitted params: history/appeals default 10, others default 20 (previously always 20).
-	if q, code := bind("", 10); code != http.StatusOK || q.Page != 1 || q.PageSize != 10 {
-		t.Errorf("default(10): got %+v code=%d", q, code)
+	if q, code := bind("", 10); code != http.StatusOK || q.Page != 1 || q.EffectivePageSize() != 10 {
+		t.Errorf("default(10): got %+v (page_size=%d) code=%d", q, q.EffectivePageSize(), code)
 	}
-	if q, code := bind("", 20); code != http.StatusOK || q.Page != 1 || q.PageSize != 20 {
-		t.Errorf("default(20): got %+v code=%d", q, code)
+	if q, code := bind("", 20); code != http.StatusOK || q.Page != 1 || q.EffectivePageSize() != 20 {
+		t.Errorf("default(20): got %+v (page_size=%d) code=%d", q, q.EffectivePageSize(), code)
 	}
-	if q, code := bind("page=3&page_size=50", 10); code != http.StatusOK || q.Page != 3 || q.PageSize != 50 {
-		t.Errorf("explicit values: got %+v code=%d", q, code)
+	if q, code := bind("page=3&page_size=50", 10); code != http.StatusOK || q.Page != 3 || q.EffectivePageSize() != 50 {
+		t.Errorf("explicit values: got %+v (page_size=%d) code=%d", q, q.EffectivePageSize(), code)
 	}
-	for _, raw := range []string{"page=0", "page=-1", "page_size=0", "page_size=-5", "page_size=101", "page=10001"} {
+	for _, raw := range []string{"page=0", "page=-1", "page_size=0", "page_size=-1", "page_size=-5", "page_size=101", "page=10001"} {
 		if _, code := bind(raw, 10); code != http.StatusBadRequest {
 			t.Errorf("%q: want 400, got %d", raw, code)
+		}
+	}
+
+	// Embedded PaginationQuery (P1-2 & P1-3): must NOT leak "PaginationQuery." or malformed "=1=1".
+	r := gin.New()
+	r.GET("/dir", func(c *gin.Context) {
+		var q dto.DirectoryQuery
+		if err := c.ShouldBindQuery(&q); err != nil {
+			response.ValidationError(c, err)
+			return
+		}
+		c.Status(http.StatusOK)
+	})
+	for _, raw := range []string{"page=0", "page_size=-1", "page_size=0"} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/dir?"+raw, nil))
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("/dir?%s: want 400, got %d (%s)", raw, w.Code, w.Body.String())
+		}
+		body := w.Body.String()
+		if strings.Contains(body, "PaginationQuery") {
+			t.Errorf("/dir?%s leaked Go struct name PaginationQuery: %s", raw, body)
+		}
+		if strings.Contains(body, "=1=1") || strings.Contains(body, "eq=-1") {
+			t.Errorf("/dir?%s formatted malformed tag detail: %s", raw, body)
 		}
 	}
 }

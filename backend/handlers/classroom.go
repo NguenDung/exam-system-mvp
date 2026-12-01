@@ -263,7 +263,7 @@ func (h *ClassroomHandler) ListClasses(c *gin.Context) {
 
 	response.OK(c, dto.ClassesListResponse{
 		Classes:    items,
-		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
+		Pagination: dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
 	})
 }
 

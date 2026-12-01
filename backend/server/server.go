@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"exam-system-mvp/config"
@@ -27,6 +28,10 @@ type Server struct {
 	engine            *gin.Engine
 	httpServer        *http.Server
 	examTakingService service.ExamTakingService
+
+	workerMu     sync.Mutex
+	workerCancel context.CancelFunc
+	workerWG     sync.WaitGroup
 }
 
 // New constructs a Server using a logger derived from cfg.Log (discarded in gin.TestMode).
@@ -134,19 +139,31 @@ func (s *Server) StartWorkers(ctx context.Context) {
 		interval = time.Second
 	}
 
+	workerRootCtx, cancel := context.WithCancel(ctx)
+	s.workerMu.Lock()
+	if s.workerCancel != nil {
+		s.workerCancel()
+	}
+	s.workerCancel = cancel
+	s.workerMu.Unlock()
+
+	s.workerWG.Add(1)
 	go func() {
+		defer s.workerWG.Done()
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 
 		for {
 			select {
-			case <-ctx.Done():
+			case <-workerRootCtx.Done():
 				return
 			case <-ticker.C:
 				if s.db != nil {
-					workerCtx := logger.WithTraceID(ctx, "worker-"+logger.NewTraceID()[:12])
+					workerCtx := logger.WithTraceID(workerRootCtx, "worker-"+logger.NewTraceID()[:12])
 					if err := s.examTakingService.AutoSubmitExpiredAttempts(workerCtx); err != nil {
-						s.logger.ErrorContext(workerCtx, "Auto-submit worker error", slog.Any("error", err))
+						if workerRootCtx.Err() == nil {
+							s.logger.ErrorContext(workerCtx, "Auto-submit worker error", slog.Any("error", err))
+						}
 					}
 				}
 			}
@@ -160,9 +177,20 @@ func (s *Server) Start() error {
 	return s.httpServer.ListenAndServe()
 }
 
-// Shutdown gracefully stops the HTTP server within the given context deadline.
+// Shutdown gracefully stops the HTTP server, waits for background workers to exit,
+// and flushes/closes the log file handle.
 func (s *Server) Shutdown(ctx context.Context) error {
 	err := s.httpServer.Shutdown(ctx)
+
+	s.workerMu.Lock()
+	cancel := s.workerCancel
+	s.workerCancel = nil
+	s.workerMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	s.workerWG.Wait()
+
 	if s.closeLog != nil {
 		_ = s.closeLog()
 	}

@@ -41,6 +41,7 @@ func clearConfigEnv(t *testing.T) {
 		"CORS_MAX_AGE_HOURS",
 		"SECURITY_MAX_BODY_BYTES",
 		"TRUSTED_PROXIES",
+		"PRIMARY_TEACHER_EMAIL",
 		"RATE_LIMIT_DISABLED",
 		"RATE_LIMIT_LOGIN_MAX",
 		"RATE_LIMIT_LOGIN_WINDOW_SECONDS",
@@ -215,7 +216,15 @@ func TestConfig_Validate_AndNewFields(t *testing.T) {
 		t.Fatal("production config with short JWT_SECRET must fail Validate()")
 	}
 
+	// Production rejects whitespace-padded short JWT_SECRET
+	t.Setenv("JWT_SECRET", "   short_secret_key   ")
+	if err := LoadFromEnv().Validate(); err == nil {
+		t.Fatal("production config with whitespace-padded short JWT_SECRET must fail Validate()")
+	}
+
 	// Production accepts strong >= 32-char secret & custom exam/log/pool settings
+	t.Setenv("DB_DRIVER", "SQLITE")
+	t.Setenv("PRIMARY_TEACHER_EMAIL", "Admin@University.EDU")
 	t.Setenv("JWT_SECRET", "super_strong_production_secret_key_2026_abcd")
 	t.Setenv("EXAM_SAVE_GRACE_PERIOD_SECONDS", "10")
 	t.Setenv("EXAM_MAX_VIOLATIONS", "5")
@@ -232,6 +241,12 @@ func TestConfig_Validate_AndNewFields(t *testing.T) {
 	if err := prodValid.Validate(); err != nil {
 		t.Fatalf("valid production config failed Validate(): %v", err)
 	}
+	if prodValid.Database.Driver != "sqlite" {
+		t.Errorf("expected DB_DRIVER=SQLITE normalized to sqlite, got %q", prodValid.Database.Driver)
+	}
+	if prodValid.Security.PrimaryTeacherEmail != "admin@university.edu" {
+		t.Errorf("unexpected PrimaryTeacherEmail: %q", prodValid.Security.PrimaryTeacherEmail)
+	}
 	if !reflect.DeepEqual(prodValid.Security.TrustedProxies, []string{"127.0.0.1", "10.0.0.0/8"}) {
 		t.Errorf("unexpected TrustedProxies: %+v", prodValid.Security.TrustedProxies)
 	}
@@ -243,6 +258,23 @@ func TestConfig_Validate_AndNewFields(t *testing.T) {
 	}
 	if prodValid.Database.BusyTimeoutMs != 8000 || prodValid.Database.MaxOpenConns != 40 || prodValid.Database.MaxIdleConns != 10 {
 		t.Errorf("unexpected custom DB pool config: %+v", prodValid.Database)
+	}
+
+	// Validate rejects non-positive ShutdownTimeout and RateLimit windows
+	badShutdown := *prodValid
+	badShutdown.Server.ShutdownTimeout = 0
+	if err := badShutdown.Validate(); err == nil {
+		t.Error("expected ShutdownTimeout <= 0 to fail Validate()")
+	}
+	badLoginWin := *prodValid
+	badLoginWin.RateLimit.LoginWindow = 0
+	if err := badLoginWin.Validate(); err == nil {
+		t.Error("expected RateLimit.LoginWindow <= 0 to fail Validate()")
+	}
+	badLookupWin := *prodValid
+	badLookupWin.RateLimit.LookupWindow = 0
+	if err := badLookupWin.Validate(); err == nil {
+		t.Error("expected RateLimit.LookupWindow <= 0 to fail Validate()")
 	}
 }
 

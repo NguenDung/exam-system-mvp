@@ -104,11 +104,6 @@ func Error(c *gin.Context, status int, msg string) {
 	c.JSON(status, buildErrorResponse(c, status, "", msg, nil))
 }
 
-// AbortError aborts middleware execution and writes a standardized ErrorResponse.
-func AbortError(c *gin.Context, status int, msg string) {
-	c.AbortWithStatusJSON(status, buildErrorResponse(c, status, "", msg, nil))
-}
-
 func resolveAppError(c *gin.Context, err error) (int, ErrorResponse) {
 	lang := i18n.FromContext(c)
 
@@ -152,10 +147,6 @@ func AbortFromError(c *gin.Context, err error) {
 	c.AbortWithStatusJSON(status, payload)
 }
 
-func BadRequest(c *gin.Context, msg string) {
-	Error(c, http.StatusBadRequest, msg)
-}
-
 // ValidationError formats binding/validator errors into localized field-level messages
 // without exposing internal Go struct names. Oversized request bodies return HTTP 413.
 func ValidationError(c *gin.Context, err error) {
@@ -176,28 +167,8 @@ func ValidationError(c *gin.Context, err error) {
 	FromError(c, apperror.ErrInvalidPayload)
 }
 
-func Unauthorized(c *gin.Context, msg string) {
-	Error(c, http.StatusUnauthorized, msg)
-}
-
-func Forbidden(c *gin.Context, msg string) {
-	Error(c, http.StatusForbidden, msg)
-}
-
 func NotFound(c *gin.Context, msg string) {
 	Error(c, http.StatusNotFound, msg)
-}
-
-func Conflict(c *gin.Context, msg string) {
-	Error(c, http.StatusConflict, msg)
-}
-
-func UnprocessableEntity(c *gin.Context, msg string) {
-	Error(c, http.StatusUnprocessableEntity, msg)
-}
-
-func PreconditionRequired(c *gin.Context, msg string) {
-	Error(c, http.StatusPreconditionRequired, msg)
 }
 
 // InternalError attaches the underlying error to gin.Context (so LoggerMiddleware logs it at ERROR level)

@@ -229,3 +229,61 @@ func TestQueryBinding_UsesFormNameAndBounds(t *testing.T) {
 		}
 	}
 }
+
+type embeddedPagination struct {
+	Page     int  `form:"page,default=1" binding:"min=1,max=10000"`
+	PageSize *int `form:"page_size" binding:"omitempty,min=1,max=100"`
+}
+
+type outerListQuery struct {
+	embeddedPagination
+	Q string `form:"q" binding:"omitempty,max=50"`
+}
+
+type optionalFieldsPayload struct {
+	Password     *string `json:"password" binding:"omitempty,optional_password"`
+	ChosenOption *string `json:"chosen_option" binding:"omitempty,optional_choice"`
+}
+
+func TestEmbeddedStructFieldPath_AndOptionalPointerValidators(t *testing.T) {
+	// P1-2: embedded anonymous struct name must not leak into FieldErrors.
+	neg := -1
+	badQ := outerListQuery{embeddedPagination: embeddedPagination{Page: 0, PageSize: &neg}}
+	err := binding.Validator.ValidateStruct(&badQ)
+	details, ok := FieldErrors(err)
+	if !ok {
+		t.Fatalf("expected validation error for bad embedded query")
+	}
+	joined := strings.Join(details, "|")
+	if strings.Contains(joined, "embeddedPagination") {
+		t.Errorf("embedded struct name leaked: %s", joined)
+	}
+	if !strings.Contains(joined, "page failed 'min=1'") || !strings.Contains(joined, "page_size failed 'min=1'") {
+		t.Errorf("unexpected embedded field errors: %s", joined)
+	}
+
+	// P1-4: optional_password accepts "" (no-op) & valid password, rejects whitespace-only & short.
+	strPtr := func(s string) *string { return &s }
+	for _, valid := range []optionalFieldsPayload{
+		{},
+		{Password: strPtr("")},
+		{Password: strPtr("secret123")},
+		{ChosenOption: strPtr("")},
+		{ChosenOption: strPtr("a")},
+		{ChosenOption: strPtr("D")},
+	} {
+		if err := binding.Validator.ValidateStruct(&valid); err != nil {
+			t.Errorf("expected valid optional payload %+v to pass, got %v", valid, err)
+		}
+	}
+	for _, invalid := range []optionalFieldsPayload{
+		{Password: strPtr("      ")},
+		{Password: strPtr("12345")},
+		{ChosenOption: strPtr("E")},
+		{ChosenOption: strPtr("AB")},
+	} {
+		if err := binding.Validator.ValidateStruct(&invalid); err == nil {
+			t.Errorf("expected invalid optional payload %+v to fail", invalid)
+		}
+	}
+}

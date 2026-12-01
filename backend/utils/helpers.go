@@ -28,11 +28,6 @@ func GenerateSessionID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// GenerateJWT creates a signed JWT for the given user using the supplied secret and expiry.
-func GenerateJWT(userID uint, email, role, secret string, expiry time.Duration) (string, error) {
-	return GenerateJWTWithSession(userID, email, role, "", 1, secret, expiry)
-}
-
 // GenerateJWTWithSession creates a signed JWT bound to a specific active session ID and token version.
 func GenerateJWTWithSession(userID uint, email, role, sessionID string, tokenVersion uint, secret string, expiry time.Duration) (string, error) {
 	if expiry <= 0 {

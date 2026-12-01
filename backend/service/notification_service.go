@@ -67,7 +67,7 @@ func (s *notificationService) CreateNotification(ctx context.Context, input dto.
 
 func (s *notificationService) GetNotifications(ctx context.Context, userID uint, query dto.PaginationQuery) (*dto.NotificationListResponse, error) {
 	query.Normalize(20)
-	notifs, total, err := s.repo.ListByUserID(ctx, userID, query.Page, query.PageSize)
+	notifs, total, err := s.repo.ListByUserID(ctx, userID, query.Page, query.EffectivePageSize())
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func (s *notificationService) GetNotifications(ctx context.Context, userID uint,
 	return &dto.NotificationListResponse{
 		Notifications: notifs,
 		UnreadCount:   unreadCount,
-		Pagination:    dto.NewPaginationMeta(query.Page, query.PageSize, total),
+		Pagination:    dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
 	}, nil
 }
 

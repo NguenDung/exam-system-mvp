@@ -50,7 +50,7 @@ func (h *ExamTakingHandler) StudentGetAvailableExams(c *gin.Context) {
 
 	response.OK(c, dto.AvailableExamsResponse{
 		Exams:      exams,
-		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
+		Pagination: dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
 	})
 }
 
@@ -314,7 +314,7 @@ func (h *ExamTakingHandler) StudentListAttempts(c *gin.Context) {
 
 	response.OK(c, dto.StudentAttemptsResponse{
 		Attempts:   attempts,
-		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
+		Pagination: dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
 	})
 }
 

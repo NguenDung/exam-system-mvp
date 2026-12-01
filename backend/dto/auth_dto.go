@@ -13,6 +13,7 @@ type UserSummaryResponse struct {
 	FullName string `json:"full_name"`
 	Email    string `json:"email"`
 	Role     string `json:"role"`
+	IsAdmin  bool   `json:"is_admin"`
 }
 
 type RegisterResponse struct {
@@ -30,6 +31,7 @@ type UserProfileResponse struct {
 	FullName    string     `json:"full_name"`
 	Email       string     `json:"email"`
 	Role        string     `json:"role"`
+	IsAdmin     bool       `json:"is_admin"`
 	AvatarURL   string     `json:"avatar_url"`
 	Bio         string     `json:"bio"`
 	Department  string     `json:"department"`

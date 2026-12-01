@@ -80,7 +80,7 @@ func (h *ExamHandler) TeacherListExams(c *gin.Context) {
 
 	response.OK(c, dto.ExamsListResponse{
 		Exams:      exams,
-		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
+		Pagination: dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
 	})
 }
 
@@ -490,7 +490,7 @@ func (h *ExamHandler) TeacherListStudents(c *gin.Context) {
 
 	response.OK(c, dto.StudentsListResponse{
 		Students:   students,
-		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
+		Pagination: dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
 	})
 }
 
@@ -544,6 +544,7 @@ func (h *ExamHandler) TeacherCreateStudent(c *gin.Context) {
 func (h *ExamHandler) TeacherUpdateStudent(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
 	teacherID := teacherIDVal.(uint)
+	isAdmin := c.GetBool("is_admin")
 
 	studentID, ok := parseUintParam(c, "id")
 	if !ok {
@@ -556,7 +557,7 @@ func (h *ExamHandler) TeacherUpdateStudent(c *gin.Context) {
 		return
 	}
 
-	student, err := h.examService.UpdateStudent(c.Request.Context(), teacherID, studentID, req)
+	student, err := h.examService.UpdateStudent(c.Request.Context(), teacherID, isAdmin, studentID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -581,13 +582,14 @@ func (h *ExamHandler) TeacherUpdateStudent(c *gin.Context) {
 func (h *ExamHandler) TeacherDeleteStudent(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
 	teacherID := teacherIDVal.(uint)
+	isAdmin := c.GetBool("is_admin")
 
 	studentID, ok := parseUintParam(c, "id")
 	if !ok {
 		return
 	}
 
-	if err := h.examService.DeleteStudent(c.Request.Context(), teacherID, studentID); err != nil {
+	if err := h.examService.DeleteStudent(c.Request.Context(), teacherID, isAdmin, studentID); err != nil {
 		response.FromError(c, err)
 		return
 	}
@@ -625,6 +627,6 @@ func (h *ExamHandler) TeacherGetAuditLogs(c *gin.Context) {
 	response.OK(c, dto.AuditLogsResponse{
 		Data:       logs,
 		Logs:       logs,
-		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
+		Pagination: dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
 	})
 }

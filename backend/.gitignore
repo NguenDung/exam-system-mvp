@@ -1,3 +1,7 @@
+# Environment
+.env
+!.env.example
+
 # Database files
 *.db
 *.db-shm

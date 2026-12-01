@@ -49,10 +49,11 @@ func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
 
 		role := claims.Role
 		email := claims.Email
+		isAdmin := false
 		if db != nil {
 			var user models.User
 			if err := db.WithContext(c.Request.Context()).
-				Select("id, email, role, active_session_id, token_version").
+				Select("id, email, role, is_admin, active_session_id, token_version").
 				Where("id = ?", claims.UserID).
 				First(&user).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -77,11 +78,13 @@ func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
 			}
 			role = user.Role
 			email = user.Email
+			isAdmin = user.IsAdmin
 		}
 
 		c.Set("user_id", claims.UserID)
 		c.Set("email", email)
 		c.Set("role", role)
+		c.Set("is_admin", isAdmin)
 		c.Next()
 	}
 }

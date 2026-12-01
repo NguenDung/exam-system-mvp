@@ -85,7 +85,7 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"email\": \"teacher@test.com\",\n  \"password\": \"password123\"\n}"
+							"raw": "{\n  \"email\": \"teacher@test.com\",\n  \"password\": \"123456\"\n}"
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/auth/login",
@@ -121,7 +121,7 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"email\": \"student@test.com\",\n  \"password\": \"password123\"\n}"
+							"raw": "{\n  \"email\": \"student@test.com\",\n  \"password\": \"123456\"\n}"
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/auth/login",

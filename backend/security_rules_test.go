@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"fmt"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	"exam-system-mvp/config"
 	"exam-system-mvp/models"
+	"exam-system-mvp/repository"
 	"exam-system-mvp/server"
 
 	"github.com/gin-gonic/gin"
@@ -474,5 +476,263 @@ func TestSecurity_CSVFormulaInjection_And_TrustedProxiesRateLimit(t *testing.T) 
 		if i == 2 && w.Code != http.StatusTooManyRequests {
 			t.Fatalf("request #3 with spoofed X-Forwarded-For=%s bypassed rate limit! want 429, got %d", spoofedIP, w.Code)
 		}
+	}
+}
+
+func TestFinalPatch_P0_AdminOnlyRoleChange_And_NoAddMemberHijack(t *testing.T) {
+	srv := setupTestServer(t)
+
+	// 1. Verify is_admin flag in Login, Profile, and Directory DTOs.
+	wAdminLogin := do(t, srv, "POST", "/api/auth/login", "", gin.H{"email": "teacher@test.com", "password": "123456"})
+	if wAdminLogin.Code != http.StatusOK {
+		t.Fatalf("admin login: want 200, got %d", wAdminLogin.Code)
+	}
+	adminLoginJSON := parseJSON(t, wAdminLogin)
+	adminToken := adminLoginJSON["token"].(string)
+	if adminLoginJSON["user"].(map[string]interface{})["is_admin"] != true {
+		t.Fatalf("expected seeded primary teacher is_admin=true in login response, got %+v", adminLoginJSON["user"])
+	}
+	wAdminProfile := do(t, srv, "GET", "/api/profile", adminToken, nil)
+	if parseJSON(t, wAdminProfile)["user"].(map[string]interface{})["is_admin"] != true {
+		t.Fatalf("expected is_admin=true in /api/profile")
+	}
+
+	// Create regular (non-admin) Teacher B and another Admin Teacher C (custom email, not teacher@test.com).
+	hash, _ := bcrypt.GenerateFromPassword([]byte("123456"), bcrypt.DefaultCost)
+	teacherB := models.User{
+		Email: "teacher-regular@test.com", PasswordHash: string(hash),
+		FullName: "Regular Teacher B", Role: models.RoleTeacher, IsAdmin: false, TokenVersion: 1,
+	}
+	teacherC := models.User{
+		Email: "admin-custom@university.edu", PasswordHash: string(hash),
+		FullName: "Custom Admin C", Role: models.RoleTeacher, IsAdmin: true, TokenVersion: 1,
+	}
+	testDB.Create(&teacherB)
+	testDB.Create(&teacherC)
+	teacherBToken := loginUser(t, srv, "teacher-regular@test.com", "123456")
+
+	wDir := do(t, srv, "GET", "/api/users/directory?q=teacher@test.com", teacherBToken, nil)
+	dirUsers := parseJSON(t, wDir)["users"].([]interface{})
+	if len(dirUsers) != 1 || dirUsers[0].(map[string]interface{})["is_admin"] != true {
+		t.Fatalf("expected directory item to expose is_admin=true, got %+v", dirUsers)
+	}
+
+	// 2. P0-1: Teacher B enrolls Teacher A's student into Teacher B's own classroom -> MUST STILL be denied 403 on PUT/DELETE student.
+	var stuA models.User
+	testDB.Where("email = ?", "student@test.com").First(&stuA)
+
+	wClsB := do(t, srv, "POST", "/api/teacher/classes", teacherBToken, gin.H{"name": "Trap Class B"})
+	if wClsB.Code != http.StatusCreated {
+		t.Fatalf("create class B: want 201, got %d", wClsB.Code)
+	}
+	clsBID := uint(parseJSON(t, wClsB)["class"].(map[string]interface{})["id"].(float64))
+
+	wAddMem := do(t, srv, "POST", fmt.Sprintf("/api/teacher/classes/%d/members", clsBID), teacherBToken, gin.H{
+		"student_id": stuA.ID,
+	})
+	if wAddMem.Code != http.StatusCreated {
+		t.Fatalf("add student to class B: want 201, got %d (%s)", wAddMem.Code, wAddMem.Body.String())
+	}
+
+	wHijackEdit := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/students/%d", stuA.ID), teacherBToken, gin.H{
+		"password": "hijackedPassword123",
+	})
+	if wHijackEdit.Code != http.StatusForbidden || parseJSON(t, wHijackEdit)["code"] != "PERMISSION_DENIED" {
+		t.Fatalf("P0-1 regression: Teacher B edited Teacher A's student after AddMember! got %d (%s)", wHijackEdit.Code, wHijackEdit.Body.String())
+	}
+	wHijackDel := do(t, srv, "DELETE", fmt.Sprintf("/api/teacher/students/%d", stuA.ID), teacherBToken, nil)
+	if wHijackDel.Code != http.StatusForbidden || parseJSON(t, wHijackDel)["code"] != "PERMISSION_DENIED" {
+		t.Fatalf("P0-1 regression: Teacher B deleted Teacher A's student after AddMember! got %d (%s)", wHijackDel.Code, wHijackDel.Body.String())
+	}
+
+	// Teacher B CAN still edit/delete a student they created themselves, and Admin Teacher A CAN edit Teacher B's student.
+	wOwnStu := do(t, srv, "POST", "/api/teacher/students", teacherBToken, gin.H{
+		"full_name": "Owned By B", "email": "owned-by-b@test.com", "password": "password123",
+	})
+	ownStuID := uint(parseJSON(t, wOwnStu)["student"].(map[string]interface{})["id"].(float64))
+	if w := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/students/%d", ownStuID), teacherBToken, gin.H{"full_name": "Updated By B"}); w.Code != http.StatusOK {
+		t.Fatalf("creator Teacher B editing own student: want 200, got %d (%s)", w.Code, w.Body.String())
+	}
+	if w := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/students/%d", ownStuID), adminToken, gin.H{"full_name": "Updated By Admin"}); w.Code != http.StatusOK {
+		t.Fatalf("admin editing student: want 200, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	// 3. P0-2: Non-admin Teacher B CANNOT promote/demote anyone via PATCH /api/teacher/users/:id/role -> 403 PERMISSION_DENIED.
+	wNonAdminRole := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/users/%d/role", stuA.ID), teacherBToken, gin.H{"role": "teacher"})
+	if wNonAdminRole.Code != http.StatusForbidden || parseJSON(t, wNonAdminRole)["code"] != "PERMISSION_DENIED" {
+		t.Fatalf("P0-2 regression: non-admin teacher promoted student! got %d (%s)", wNonAdminRole.Code, wNonAdminRole.Body.String())
+	}
+
+	// Admin CAN promote student and demote non-admin teacher, but CANNOT demote another is_admin=true teacher (regardless of email).
+	if w := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/users/%d/role", stuA.ID), adminToken, gin.H{"role": "teacher"}); w.Code != http.StatusOK {
+		t.Fatalf("admin promote student: want 200, got %d (%s)", w.Code, w.Body.String())
+	}
+	wDemoteAdminC := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/users/%d/role", teacherC.ID), adminToken, gin.H{"role": "student"})
+	if wDemoteAdminC.Code != http.StatusForbidden || parseJSON(t, wDemoteAdminC)["code"] != "USER_CANNOT_DEMOTE_PRIMARY" {
+		t.Fatalf("demoting is_admin=true teacher with custom email: want 403 USER_CANNOT_DEMOTE_PRIMARY, got %d (%s)", wDemoteAdminC.Code, wDemoteAdminC.Body.String())
+	}
+}
+
+func TestFinalPatch_P1_2_3_4_Validation_And_P2_5_DedupQuestionID(t *testing.T) {
+	srv := setupTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+	studentToken := loginUser(t, srv, "student@test.com", "123456")
+
+	// P1-2 & P1-3: Embedded PaginationQuery must not leak "PaginationQuery." and must reject page_size=-1.
+	for _, url := range []string{
+		"/api/users/directory?page=0",
+		"/api/users/directory?page_size=-1",
+		"/api/teacher/students?page_size=-1",
+		"/api/student/history?page=0",
+	} {
+		tok := teacherToken
+		if strings.HasPrefix(url, "/api/student/") {
+			tok = studentToken
+		}
+		w := do(t, srv, "GET", url, tok, nil)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("GET %s: want 400, got %d (%s)", url, w.Code, w.Body.String())
+		}
+		body := w.Body.String()
+		if strings.Contains(body, "PaginationQuery") || strings.Contains(body, "eq=-1") || strings.Contains(body, "=1=1") {
+			t.Errorf("GET %s returned leaked/malformed validation message: %s", url, body)
+		}
+	}
+
+	// P1-4: Empty password "" on PUT /api/profile is a no-op (does not revoke session), whitespace-only is 400.
+	if w := do(t, srv, "PUT", "/api/profile", studentToken, gin.H{"password": "", "bio": "Updated Bio"}); w.Code != http.StatusOK {
+		t.Fatalf("PUT /api/profile with empty password: want 200, got %d (%s)", w.Code, w.Body.String())
+	}
+	if w := do(t, srv, "GET", "/api/profile", studentToken, nil); w.Code != http.StatusOK {
+		t.Fatalf("token should still be valid after empty-password no-op: got %d", w.Code)
+	}
+	if w := do(t, srv, "PUT", "/api/profile", studentToken, gin.H{"password": "      "}); w.Code != http.StatusBadRequest {
+		t.Fatalf("PUT /api/profile with whitespace-only password: want 400, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	// P1-4 & P2-5: SaveAnswers & SubmitExam accept lowercase a..d, "" (clear), and deduplicate duplicate question_id (last wins).
+	examID, qIDs := createPublishedExamForConcurrency(t, srv, teacherToken, 30, 2)
+	wStart := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examID), studentToken, gin.H{"confirmed": true})
+	attemptID := uint(parseJSON(t, wStart)["attempt"].(map[string]interface{})["id"].(float64))
+
+	wSave := do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/save", attemptID), studentToken, gin.H{
+		"answers": []gin.H{
+			{"question_id": qIDs[0], "chosen_option": "b"},
+			{"question_id": qIDs[0], "chosen_option": "a"}, // duplicate question_id -> last ("A") wins
+			{"question_id": qIDs[1], "chosen_option": "c"},
+			{"question_id": qIDs[1], "chosen_option": ""}, // clear selection
+		},
+	})
+	if wSave.Code != http.StatusOK {
+		t.Fatalf("SaveAnswers with lowercase/empty/duplicate question_id: want 200, got %d (%s)", wSave.Code, wSave.Body.String())
+	}
+
+	// Submit with duplicate question_id on Q2: first "B" (wrong), last "A" (correct) -> total score = 4.0.
+	wSub := do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/submit", attemptID), studentToken, gin.H{
+		"answers": []gin.H{
+			{"question_id": qIDs[1], "chosen_option": "b"},
+			{"question_id": qIDs[1], "chosen_option": "a"},
+		},
+	})
+	if wSub.Code != http.StatusOK {
+		t.Fatalf("SubmitExam with duplicate question_id: want 200, got %d (%s)", wSub.Code, wSub.Body.String())
+	}
+	subAttempt := parseJSON(t, wSub)["attempt"].(map[string]interface{})
+	if subAttempt["score"].(float64) != 4.0 {
+		t.Fatalf("expected score 4.0 after deduplicating duplicate question_id (last wins), got %v", subAttempt["score"])
+	}
+}
+
+func TestFinalPatch_P1_5_ConditionalUpdateSession_And_P1_9_SoftDeleteIntegrity(t *testing.T) {
+	srv := setupTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+
+	// Create dedicated student, enroll in class, take exam, submit, create appeal.
+	wStu := do(t, srv, "POST", "/api/teacher/students", teacherToken, gin.H{
+		"full_name": "SoftDelete Student", "email": "softdel-stu@test.com", "password": "password123",
+	})
+	stuID := uint(parseJSON(t, wStu)["student"].(map[string]interface{})["id"].(float64))
+	stuToken := loginUser(t, srv, "softdel-stu@test.com", "password123")
+
+	// P1-5: Simulate concurrent password change bumping token_version while an older Login attempts UpdateSession with stale version.
+	userRepo := repository.NewUserRepository(testDB)
+	var before models.User
+	testDB.First(&before, stuID)
+	testDB.Model(&models.User{}).Where("id = ?", stuID).Updates(map[string]interface{}{
+		"token_version":     before.TokenVersion + 1,
+		"active_session_id": "newer-session-id",
+	})
+	rows, err := userRepo.UpdateSession(context.Background(), stuID, "stale-attacker-sid", before.TokenVersion)
+	if err != nil {
+		t.Fatalf("UpdateSession stale version error: %v", err)
+	}
+	if rows != 0 {
+		t.Fatalf("P1-5 regression: UpdateSession with stale token_version updated %d rows (want 0)", rows)
+	}
+	var after models.User
+	testDB.First(&after, stuID)
+	if after.TokenVersion != before.TokenVersion+1 || after.ActiveSessionID != "newer-session-id" {
+		t.Fatalf("P1-5 regression: stale UpdateSession downgraded token_version=%d sid=%q", after.TokenVersion, after.ActiveSessionID)
+	}
+
+	// Re-login cleanly to get active session matching bumped token_version.
+	stuToken = loginUser(t, srv, "softdel-stu@test.com", "password123")
+
+	// Enroll in classroom, complete exam, file appeal.
+	wCls := do(t, srv, "POST", "/api/teacher/classes", teacherToken, gin.H{"name": "SoftDelete Class"})
+	clsID := uint(parseJSON(t, wCls)["class"].(map[string]interface{})["id"].(float64))
+	do(t, srv, "POST", fmt.Sprintf("/api/teacher/classes/%d/members", clsID), teacherToken, gin.H{"student_id": stuID})
+
+	examID, _ := createPublishedExamForConcurrency(t, srv, teacherToken, 30, 1)
+	wStart := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examID), stuToken, gin.H{"confirmed": true})
+	attID := uint(parseJSON(t, wStart)["attempt"].(map[string]interface{})["id"].(float64))
+	do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/submit", attID), stuToken, gin.H{})
+	testDB.Model(&models.Exam{}).Where("id = ?", examID).Update("end_time", time.Now().Add(-time.Minute))
+
+	wAppeal := do(t, srv, "POST", "/api/student/appeals", stuToken, gin.H{
+		"submission_id": attID, "title": "Appeal before delete", "content": "Please review my historical attempt.",
+	})
+	appealID := uint(parseJSON(t, wAppeal)["appeal"].(map[string]interface{})["id"].(float64))
+
+	// P1-9: Soft-delete student.
+	if w := do(t, srv, "DELETE", fmt.Sprintf("/api/teacher/students/%d", stuID), teacherToken, nil); w.Code != http.StatusOK {
+		t.Fatalf("delete student: want 200, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	// (a) classroom_members cleaned up (no ghost members in gradebook/class detail).
+	var memCount int64
+	testDB.Model(&models.ClassroomMember{}).Where("student_id = ?", stuID).Count(&memCount)
+	if memCount != 0 {
+		t.Fatalf("expected 0 classroom_members after student delete, got %d", memCount)
+	}
+
+	// (b) Historical appeal detail STILL returns 200 with student full_name/email (not 404).
+	wAppDetail := do(t, srv, "GET", fmt.Sprintf("/api/teacher/appeals/%d", appealID), teacherToken, nil)
+	if wAppDetail.Code != http.StatusOK {
+		t.Fatalf("GET appeal detail for soft-deleted student: want 200, got %d (%s)", wAppDetail.Code, wAppDetail.Body.String())
+	}
+	if parseJSON(t, wAppDetail)["student"].(map[string]interface{})["full_name"] != "SoftDelete Student" {
+		t.Fatalf("appeal detail missing soft-deleted student's name: %s", wAppDetail.Body.String())
+	}
+
+	// (c) Historical exam results STILL show student full_name/email.
+	wRes := do(t, srv, "GET", fmt.Sprintf("/api/teacher/exams/%d/results", examID), teacherToken, nil)
+	results := parseJSON(t, wRes)["results"].([]interface{})
+	if len(results) != 1 || results[0].(map[string]interface{})["full_name"] != "SoftDelete Student" {
+		t.Fatalf("exam results lost soft-deleted student name: %+v", results)
+	}
+
+	// (d) Re-registering or recreating with the soft-deleted email returns 409 (not 500).
+	wReReg := do(t, srv, "POST", "/api/auth/register", "", gin.H{
+		"full_name": "Reuse Email", "email": "softdel-stu@test.com", "password": "password123",
+	})
+	if wReReg.Code != http.StatusConflict {
+		t.Fatalf("re-register with soft-deleted email: want 409, got %d (%s)", wReReg.Code, wReReg.Body.String())
+	}
+	wReCreate := do(t, srv, "POST", "/api/teacher/students", teacherToken, gin.H{
+		"full_name": "Reuse Email", "email": "softdel-stu@test.com", "password": "password123",
+	})
+	if wReCreate.Code != http.StatusConflict {
+		t.Fatalf("teacher create student with soft-deleted email: want 409, got %d (%s)", wReCreate.Code, wReCreate.Body.String())
 	}
 }

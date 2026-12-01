@@ -2911,13 +2911,7 @@
             ],
             "properties": {
                 "chosen_option": {
-                    "type": "string",
-                    "enum": [
-                        "A",
-                        "B",
-                        "C",
-                        "D"
-                    ]
+                    "type": "string"
                 },
                 "question_id": {
                     "type": "integer"
@@ -4732,6 +4726,9 @@
                 "id": {
                     "type": "integer"
                 },
+                "is_admin": {
+                    "type": "boolean"
+                },
                 "role": {
                     "type": "string"
                 },
@@ -4775,6 +4772,9 @@
                 "id": {
                     "type": "integer"
                 },
+                "is_admin": {
+                    "type": "boolean"
+                },
                 "role": {
                     "type": "string"
                 },
@@ -4805,6 +4805,9 @@
                 },
                 "id": {
                     "type": "integer"
+                },
+                "is_admin": {
+                    "type": "boolean"
                 },
                 "role": {
                     "type": "string"
@@ -5207,6 +5210,9 @@
                 },
                 "id": {
                     "type": "integer"
+                },
+                "is_admin": {
+                    "type": "boolean"
                 },
                 "role": {
                     "type": "string"

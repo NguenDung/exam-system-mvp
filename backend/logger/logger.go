@@ -141,6 +141,7 @@ type rotatingFileWriter struct {
 	maxBackups int
 	file       *os.File
 	size       int64
+	closed     bool
 }
 
 func newRotatingFileWriter(path string, maxSizeMB, maxBackups int) (*rotatingFileWriter, error) {
@@ -188,6 +189,10 @@ func (w *rotatingFileWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
+	if w.closed {
+		return 0, os.ErrClosed
+	}
+
 	if w.file == nil {
 		if err := w.openExistingOrNew(); err != nil {
 			return 0, err
@@ -232,6 +237,7 @@ func (w *rotatingFileWriter) rotateLocked() error {
 func (w *rotatingFileWriter) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.closed = true
 	if w.file == nil {
 		return nil
 	}

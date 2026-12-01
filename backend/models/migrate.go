@@ -22,37 +22,49 @@ func Migrate(db *gorm.DB) error {
 		return fmt.Errorf("auto migrate schema: %w", err)
 	}
 
-	_ = db.Exec(`
+	if err := db.Exec(`
 		UPDATE exams
 		SET published_at = updated_at
 		WHERE status = 'published' AND published_at IS NULL
-	`).Error
+	`).Error; err != nil {
+		return fmt.Errorf("backfill exams published_at: %w", err)
+	}
 
-	_ = db.Exec(`
+	if err := db.Exec(`
 		CREATE UNIQUE INDEX IF NOT EXISTS idx_exam_attempts_exam_user
 		ON exam_attempts (exam_id, user_id)
-	`).Error
+	`).Error; err != nil {
+		return fmt.Errorf("create unique index idx_exam_attempts_exam_user: %w", err)
+	}
 
-	_ = db.Exec(`
+	if err := db.Exec(`
 		CREATE UNIQUE INDEX IF NOT EXISTS idx_attempt_answers_attempt_question
 		ON attempt_answers (attempt_id, question_id)
-	`).Error
+	`).Error; err != nil {
+		return fmt.Errorf("create unique index idx_attempt_answers_attempt_question: %w", err)
+	}
 
-	_ = db.Exec(`
+	if err := db.Exec(`
 		UPDATE users
 		SET token_version = 1
 		WHERE token_version IS NULL OR token_version < 1
-	`).Error
+	`).Error; err != nil {
+		return fmt.Errorf("backfill users token_version: %w", err)
+	}
 
-	_ = db.Exec(`
+	if err := db.Exec(`
 		CREATE UNIQUE INDEX IF NOT EXISTS idx_classroom_members_class_student
 		ON classroom_members (classroom_id, student_id)
-	`).Error
+	`).Error; err != nil {
+		return fmt.Errorf("create unique index idx_classroom_members_class_student: %w", err)
+	}
 
-	_ = db.Exec(`
+	if err := db.Exec(`
 		CREATE UNIQUE INDEX IF NOT EXISTS idx_appeals_submission_unique
 		ON appeals (submission_id)
-	`).Error
+	`).Error; err != nil {
+		return fmt.Errorf("create unique index idx_appeals_submission_unique: %w", err)
+	}
 
 	return nil
 }

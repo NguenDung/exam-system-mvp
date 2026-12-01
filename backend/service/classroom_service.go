@@ -295,9 +295,9 @@ func (s *classroomService) ListClasses(ctx context.Context, userID uint, role st
 	var err error
 
 	if role == models.RoleTeacher {
-		classes, total, err = s.classRepo.FindByTeacherIDPaginated(ctx, userID, query.Page, query.PageSize)
+		classes, total, err = s.classRepo.FindByTeacherIDPaginated(ctx, userID, query.Page, query.EffectivePageSize())
 	} else {
-		classes, total, err = s.classRepo.FindEnrolledByStudentIDPaginated(ctx, userID, query.Page, query.PageSize)
+		classes, total, err = s.classRepo.FindEnrolledByStudentIDPaginated(ctx, userID, query.Page, query.EffectivePageSize())
 	}
 	if err != nil {
 		return nil, 0, err

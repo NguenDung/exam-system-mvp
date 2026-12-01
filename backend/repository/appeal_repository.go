@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -31,13 +32,8 @@ type StudentHistoryFilter struct {
 }
 
 type AppealRepository interface {
-	CreateAppeal(ctx context.Context, appeal *models.Appeal) error
 	CreateAppealAtomic(ctx context.Context, appeal *models.Appeal) error
-	FindAppealByID(ctx context.Context, id uint) (*models.Appeal, error)
-	FindAppealBySubmissionAndStudent(ctx context.Context, submissionID, studentID uint) (*models.Appeal, error)
-	FindPendingAppealBySubmissionAndStudent(ctx context.Context, submissionID, studentID uint) (*models.Appeal, error)
-	UpdateAppeal(ctx context.Context, appeal *models.Appeal) error
-	ListAppealsByExam(ctx context.Context, filter ExamAppealsFilter) ([]models.Appeal, int64, error)
+	UpdateAppealStatusAtomic(ctx context.Context, appealID, teacherID uint, newStatus string, teacherResponse *string, now time.Time) (*models.Appeal, error)
 	ListTeacherAppealsByExam(ctx context.Context, filter ExamAppealsFilter) ([]dto.TeacherAppealItem, int64, error)
 	GetTeacherAppealDetail(ctx context.Context, appealID, teacherID uint) (*dto.TeacherAppealDetailResponse, error)
 	GetStudentHistory(ctx context.Context, filter StudentHistoryFilter) ([]dto.StudentHistoryItem, int64, error)
@@ -50,10 +46,6 @@ type gormAppealRepository struct {
 
 func NewAppealRepository(db *gorm.DB) AppealRepository {
 	return &gormAppealRepository{db: db}
-}
-
-func (r *gormAppealRepository) CreateAppeal(ctx context.Context, appeal *models.Appeal) error {
-	return r.db.WithContext(ctx).Create(appeal).Error
 }
 
 func (r *gormAppealRepository) CreateAppealAtomic(ctx context.Context, appeal *models.Appeal) error {
@@ -81,59 +73,49 @@ func (r *gormAppealRepository) CreateAppealAtomic(ctx context.Context, appeal *m
 	})
 }
 
-func (r *gormAppealRepository) FindAppealByID(ctx context.Context, id uint) (*models.Appeal, error) {
-	var appeal models.Appeal
-	if err := r.db.WithContext(ctx).Preload("Student").Preload("Exam").First(&appeal, id).Error; err != nil {
+func (r *gormAppealRepository) UpdateAppealStatusAtomic(
+	ctx context.Context,
+	appealID, teacherID uint,
+	newStatus string,
+	teacherResponse *string,
+	now time.Time,
+) (*models.Appeal, error) {
+	var updated models.Appeal
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		updates := map[string]interface{}{
+			"status":     newStatus,
+			"updated_at": now,
+		}
+		if teacherResponse != nil {
+			updates["teacher_response"] = *teacherResponse
+			updates["responded_at"] = now
+		}
+
+		res := tx.Model(&models.Appeal{}).
+			Where("id = ? AND teacher_id = ? AND status NOT IN ?", appealID, teacherID, []string{models.AppealStatusRejected, models.AppealStatusResolved}).
+			Updates(updates)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			var existing models.Appeal
+			if err := tx.First(&existing, appealID).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return apperror.ErrAppealNotFound
+				}
+				return err
+			}
+			if existing.TeacherID != teacherID {
+				return apperror.ErrAppealNotFound
+			}
+			return apperror.ErrAppealClosed
+		}
+		return tx.First(&updated, appealID).Error
+	})
+	if err != nil {
 		return nil, err
 	}
-	return &appeal, nil
-}
-
-func (r *gormAppealRepository) FindAppealBySubmissionAndStudent(ctx context.Context, submissionID, studentID uint) (*models.Appeal, error) {
-	var appeal models.Appeal
-	if err := r.db.WithContext(ctx).Where("submission_id = ? AND student_id = ?", submissionID, studentID).First(&appeal).Error; err != nil {
-		return nil, err
-	}
-	return &appeal, nil
-}
-
-func (r *gormAppealRepository) FindPendingAppealBySubmissionAndStudent(ctx context.Context, submissionID, studentID uint) (*models.Appeal, error) {
-	var appeal models.Appeal
-	if err := r.db.WithContext(ctx).Where("submission_id = ? AND student_id = ? AND status = ?", submissionID, studentID, models.AppealStatusPending).First(&appeal).Error; err != nil {
-		return nil, err
-	}
-	return &appeal, nil
-}
-
-func (r *gormAppealRepository) UpdateAppeal(ctx context.Context, appeal *models.Appeal) error {
-	return r.db.WithContext(ctx).Save(appeal).Error
-}
-
-func (r *gormAppealRepository) ListAppealsByExam(ctx context.Context, filter ExamAppealsFilter) ([]models.Appeal, int64, error) {
-	db := r.db.WithContext(ctx).Model(&models.Appeal{}).
-		Joins("JOIN users u ON u.id = appeals.student_id").
-		Where("appeals.exam_id = ? AND appeals.teacher_id = ?", filter.ExamID, filter.TeacherID)
-
-	if filter.Status != "" {
-		db = db.Where("appeals.status = ?", filter.Status)
-	}
-	if filter.Query != "" {
-		term := "%" + filter.Query + "%"
-		db = db.Where("LOWER(appeals.title) LIKE ? OR LOWER(u.full_name) LIKE ? OR LOWER(u.email) LIKE ?", term, term, term)
-	}
-
-	var total int64
-	if err := db.Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
-
-	var appeals []models.Appeal
-	err := db.Preload("Student").Preload("Submission").
-		Order("appeals.created_at DESC").
-		Offset((filter.Page - 1) * filter.PageSize).
-		Limit(filter.PageSize).
-		Find(&appeals).Error
-	return appeals, total, err
+	return &updated, nil
 }
 
 func (r *gormAppealRepository) ListTeacherAppealsByExam(ctx context.Context, filter ExamAppealsFilter) ([]dto.TeacherAppealItem, int64, error) {
@@ -189,7 +171,7 @@ func (r *gormAppealRepository) GetTeacherAppealDetail(ctx context.Context, appea
 	}
 
 	var student models.User
-	if err := db.Select("id, full_name, email").First(&student, appeal.StudentID).Error; err != nil {
+	if err := db.Unscoped().Select("id, full_name, email").First(&student, appeal.StudentID).Error; err != nil {
 		return nil, err
 	}
 

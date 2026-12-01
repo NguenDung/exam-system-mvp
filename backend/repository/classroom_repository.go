@@ -16,9 +16,7 @@ type ClassroomRepository interface {
 	FindByIDWithTeacher(ctx context.Context, id uint) (*models.Classroom, error)
 	FindByCode(ctx context.Context, code string) (*models.Classroom, error)
 	Update(ctx context.Context, class *models.Classroom, updates map[string]interface{}) error
-	Delete(ctx context.Context, id uint) error
 	DeleteAtomic(ctx context.Context, teacherID, classID uint) error
-	FindByTeacherID(ctx context.Context, teacherID uint) ([]models.Classroom, error)
 	FindByTeacherIDPaginated(ctx context.Context, teacherID uint, page, pageSize int) ([]models.Classroom, int64, error)
 	FindEnrolledByStudentID(ctx context.Context, studentID uint) ([]models.Classroom, error)
 	FindEnrolledByStudentIDPaginated(ctx context.Context, studentID uint, page, pageSize int) ([]models.Classroom, int64, error)
@@ -107,24 +105,6 @@ func (r *gormClassroomRepository) DeleteAtomic(ctx context.Context, teacherID, c
 		}
 		return tx.Delete(&models.Classroom{}, classID).Error
 	})
-}
-
-func (r *gormClassroomRepository) Delete(ctx context.Context, id uint) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("classroom_id = ?", id).Delete(&models.ClassroomMember{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&models.Exam{}).Where("classroom_id = ?", id).Update("classroom_id", nil).Error; err != nil {
-			return err
-		}
-		return tx.Delete(&models.Classroom{}, id).Error
-	})
-}
-
-func (r *gormClassroomRepository) FindByTeacherID(ctx context.Context, teacherID uint) ([]models.Classroom, error) {
-	var classes []models.Classroom
-	err := r.db.WithContext(ctx).Where("teacher_id = ?", teacherID).Order("created_at DESC").Find(&classes).Error
-	return classes, err
 }
 
 func (r *gormClassroomRepository) FindByTeacherIDPaginated(ctx context.Context, teacherID uint, page, pageSize int) ([]models.Classroom, int64, error) {

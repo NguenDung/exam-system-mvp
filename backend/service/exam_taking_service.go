@@ -26,8 +26,6 @@ var (
 	ErrExamEnded                 = apperror.ErrExamEnded
 	ErrExamNotEnrolled           = apperror.ErrExamNotEnrolled
 	ErrExamAlreadySubmitted      = apperror.ErrExamAlreadySubmitted
-	ErrAttemptAlreadySubmitted   = apperror.ErrExamAlreadySubmitted
-	ErrExamAlreadySubmittedShort = apperror.ErrExamAlreadySubmitted
 	ErrExamNotSubmitted          = apperror.ErrExamNotSubmitted
 	ErrSubmissionWindowClosed    = apperror.ErrSubmissionWindowClosed
 	ErrNoAnswersProvided         = apperror.ErrNoAnswersProvided
@@ -119,7 +117,7 @@ func (s *examTakingService) GetAvailableExams(ctx context.Context, studentID uin
 		classIDs = append(classIDs, c.ID)
 	}
 
-	exams, total, err := s.examRepo.GetPublishedExamsPaginated(ctx, classIDs, query.Page, query.PageSize)
+	exams, total, err := s.examRepo.GetPublishedExamsPaginated(ctx, classIDs, query.Page, query.EffectivePageSize())
 	if err != nil {
 		return nil, 0, err
 	}
@@ -331,6 +329,25 @@ func (s *examTakingService) StartExam(ctx context.Context, studentID, examID uin
 	}, nil
 }
 
+// dedupAttemptAnswers collapses duplicate question_id entries (keeping the last value)
+// so bulk INSERT ... ON CONFLICT DO UPDATE never triggers PostgreSQL SQLSTATE 21000.
+func dedupAttemptAnswers(answers []models.AttemptAnswer) []models.AttemptAnswer {
+	if len(answers) <= 1 {
+		return answers
+	}
+	indexByQ := make(map[uint]int, len(answers))
+	deduped := make([]models.AttemptAnswer, 0, len(answers))
+	for _, a := range answers {
+		if idx, exists := indexByQ[a.QuestionID]; exists {
+			deduped[idx] = a
+		} else {
+			indexByQ[a.QuestionID] = len(deduped)
+			deduped = append(deduped, a)
+		}
+	}
+	return deduped
+}
+
 func (s *examTakingService) SaveAnswers(ctx context.Context, studentID, attemptID uint, req dto.SaveAnswersRequest) error {
 	answersInput := req.Answers
 	if len(answersInput) == 0 && req.QuestionID != 0 {
@@ -358,6 +375,7 @@ func (s *examTakingService) SaveAnswers(ctx context.Context, studentID, attemptI
 			ChosenOption: optPtr,
 		})
 	}
+	answers = dedupAttemptAnswers(answers)
 
 	err := s.examRepo.SaveAnswersAtomic(ctx, attemptID, studentID, answers, s.examCfg.SaveGracePeriod)
 	if errors.Is(err, repository.ErrSaveWindowClosed) {
@@ -403,6 +421,7 @@ func (s *examTakingService) SubmitExam(ctx context.Context, studentID, attemptID
 		}
 	}
 
+	finalAnswers = dedupAttemptAnswers(finalAnswers)
 	updated, exam, err := s.examRepo.SubmitAttemptAtomic(ctx, attemptID, studentID, finalAnswers, s.examCfg.SaveGracePeriod)
 	if err != nil {
 		return nil, err
@@ -501,7 +520,7 @@ func (s *examTakingService) GetResult(ctx context.Context, studentID, attemptID 
 
 func (s *examTakingService) ListAttempts(ctx context.Context, studentID uint, query dto.PaginationQuery) ([]dto.StudentAttemptListItem, int64, error) {
 	query.Normalize(20)
-	attempts, total, err := s.examRepo.ListAttemptsByUserIDPaginated(ctx, studentID, query.Page, query.PageSize)
+	attempts, total, err := s.examRepo.ListAttemptsByUserIDPaginated(ctx, studentID, query.Page, query.EffectivePageSize())
 	if err != nil {
 		return nil, 0, err
 	}
@@ -652,7 +671,7 @@ func (s *examTakingService) GetExamSchedule(ctx context.Context, userID uint, ro
 		} else {
 			attempt, err := s.examRepo.FindAttemptByExamAndUser(ctx, exam.ID, userID)
 			if err == nil && attempt != nil {
-				if attempt.Status != "completed" && !now.Before(attemptDeadline(attempt.StartedAt, exam)) {
+				if attempt.Status != "completed" && now.After(attemptDeadline(attempt.StartedAt, exam).Add(s.examCfg.SaveGracePeriod)) {
 					if gErr := s.gradeAttemptInTransaction(ctx, attempt.ID); gErr == nil {
 						if reloaded, rErr := s.examRepo.FindAttemptByID(ctx, attempt.ID); rErr == nil {
 							attempt = reloaded

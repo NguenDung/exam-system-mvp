@@ -65,7 +65,7 @@ func (s *authService) Register(ctx context.Context, req dto.RegisterRequest) (*d
 		return nil, ErrInvalidPassword
 	}
 
-	existing, err := s.userRepo.FindByEmail(ctx, email)
+	existing, err := s.userRepo.FindByEmailUnscoped(ctx, email)
 	if err == nil && existing != nil {
 		return nil, ErrEmailAlreadyExists
 	}
@@ -97,6 +97,7 @@ func (s *authService) Register(ctx context.Context, req dto.RegisterRequest) (*d
 			FullName: user.FullName,
 			Email:    user.Email,
 			Role:     user.Role,
+			IsAdmin:  user.IsAdmin,
 		},
 	}, nil
 }
@@ -133,8 +134,13 @@ func (s *authService) Login(ctx context.Context, req dto.LoginRequest) (*dto.Log
 	if tokenVersion == 0 {
 		tokenVersion = 1
 	}
-	if err := s.userRepo.UpdateSession(ctx, user.ID, sessionID, tokenVersion); err != nil {
+	rows, err := s.userRepo.UpdateSession(ctx, user.ID, sessionID, tokenVersion)
+	if err != nil {
 		return nil, ErrFailedToGenToken.Wrap(err)
+	}
+	if rows == 0 {
+		// Password was changed (token_version incremented) or account soft-deleted concurrently.
+		return nil, ErrInvalidCredentials
 	}
 
 	token, err := utils.GenerateJWTWithSession(user.ID, user.Email, user.Role, sessionID, tokenVersion, s.jwtCfg.Secret, s.jwtCfg.Expiry)
@@ -149,6 +155,7 @@ func (s *authService) Login(ctx context.Context, req dto.LoginRequest) (*dto.Log
 			FullName:    user.FullName,
 			Email:       user.Email,
 			Role:        user.Role,
+			IsAdmin:     user.IsAdmin,
 			AvatarURL:   user.AvatarURL,
 			Bio:         user.Bio,
 			Department:  user.Department,

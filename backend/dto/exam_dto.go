@@ -43,13 +43,13 @@ type AddQuestionsRequest struct {
 
 type AnswerInputDTO struct {
 	QuestionID   uint    `json:"question_id" binding:"required,gt=0"`
-	ChosenOption *string `json:"chosen_option" binding:"omitempty,oneof=A B C D"`
+	ChosenOption *string `json:"chosen_option" binding:"omitempty,optional_choice"`
 }
 
 type SaveAnswersRequest struct {
 	Answers      []AnswerInputDTO `json:"answers" binding:"omitempty,dive"`
 	QuestionID   uint             `json:"question_id" binding:"omitempty,gt=0"`
-	ChosenOption *string          `json:"chosen_option" binding:"omitempty"`
+	ChosenOption *string          `json:"chosen_option" binding:"omitempty,optional_choice"`
 }
 
 type SubmitExamRequest struct {
@@ -75,7 +75,7 @@ type CreateStudentRequest struct {
 type UpdateStudentRequest struct {
 	FullName string  `json:"full_name" binding:"omitempty,max=100"`
 	Email    string  `json:"email" binding:"omitempty,max=255"`
-	Password *string `json:"password" binding:"omitempty,password"`
+	Password *string `json:"password" binding:"omitempty,optional_password"`
 }
 
 type LookupExamQuery struct {

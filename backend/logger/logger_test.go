@@ -93,6 +93,14 @@ func TestNew_DualOutputFileAndWriter_WithRotation(t *testing.T) {
 	if _, err := os.Stat(rotPath + ".3"); !os.IsNotExist(err) {
 		t.Errorf("expected backup .3 not to exist (maxBackups=2)")
 	}
+
+	// P1-1: Writing after Close() must return os.ErrClosed and NOT reopen the file.
+	if _, err := rw.Write([]byte("after close\n")); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("Write after Close(): want os.ErrClosed, got %v", err)
+	}
+	if rw.file != nil {
+		t.Fatal("Write after Close() reopened the file handle!")
+	}
 }
 
 func TestGormSlogLogger_AttachesTraceID(t *testing.T) {

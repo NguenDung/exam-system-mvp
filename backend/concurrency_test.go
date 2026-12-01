@@ -647,3 +647,204 @@ func TestGracePeriod_AutoSubmitDoesNotCutoffInFlightSaveOrSubmit(t *testing.T) {
 		t.Fatalf("expected worker to auto-submit after grace period, got status=%s", attempt2.Status)
 	}
 }
+
+func TestConcurrency_AppealStatusTransitions_Atomic(t *testing.T) {
+	srv := setupConcurrentFileTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+	studentToken := loginUser(t, srv, "student@test.com", "123456")
+
+	examID, _ := createPublishedExamForConcurrency(t, srv, teacherToken, 30, 1)
+	wStart := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examID), studentToken, gin.H{"confirmed": true})
+	attID := uint(parseJSON(t, wStart)["attempt"].(map[string]interface{})["id"].(float64))
+	do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/submit", attID), studentToken, gin.H{})
+	testDB.Model(&models.Exam{}).Where("id = ?", examID).Update("end_time", time.Now().Add(-time.Minute))
+
+	wAppeal := do(t, srv, "POST", "/api/student/appeals", studentToken, gin.H{
+		"submission_id": attID, "title": "Concurrent Appeal", "content": "Testing concurrent appeal state transitions.",
+	})
+	appealID := uint(parseJSON(t, wAppeal)["appeal"].(map[string]interface{})["id"].(float64))
+
+	startCh := make(chan struct{})
+	var (
+		wg           sync.WaitGroup
+		mu           sync.Mutex
+		terminalWins int
+		serverErrors []string
+	)
+	actions := []struct {
+		path     string
+		body     gin.H
+		terminal bool
+	}{
+		{fmt.Sprintf("/api/teacher/appeals/%d/resolve", appealID), gin.H{"response": "Resolved"}, true},
+		{fmt.Sprintf("/api/teacher/appeals/%d/reject", appealID), gin.H{"response": "Rejected"}, true},
+		{fmt.Sprintf("/api/teacher/appeals/%d/reply", appealID), gin.H{"response": "Reply 1"}, false},
+		{fmt.Sprintf("/api/teacher/appeals/%d/reply", appealID), gin.H{"response": "Reply 2"}, false},
+	}
+
+	for _, act := range actions {
+		wg.Add(1)
+		a := act
+		go func() {
+			defer wg.Done()
+			<-startCh
+			w := do(t, srv, "PATCH", a.path, teacherToken, a.body)
+			mu.Lock()
+			defer mu.Unlock()
+			if w.Code >= 500 {
+				serverErrors = append(serverErrors, fmt.Sprintf("%s -> %d %s", a.path, w.Code, w.Body.String()))
+			}
+			if a.terminal && w.Code == http.StatusOK {
+				terminalWins++
+			}
+		}()
+	}
+
+	close(startCh)
+	wg.Wait()
+
+	if len(serverErrors) > 0 {
+		t.Fatalf("unexpected 5xx during concurrent appeal updates: %v", serverErrors)
+	}
+	if terminalWins != 1 {
+		t.Fatalf("expected exactly 1 terminal appeal transition (resolve OR reject) to win, got %d", terminalWins)
+	}
+	var finalAppeal models.Appeal
+	testDB.First(&finalAppeal, appealID)
+	if finalAppeal.Status != models.AppealStatusResolved && finalAppeal.Status != models.AppealStatusRejected {
+		t.Fatalf("P1-6 regression: closed appeal was overwritten back to status=%s", finalAppeal.Status)
+	}
+}
+
+func TestConcurrency_ResetAttempt_And_UpdateScore_Atomic(t *testing.T) {
+	srv := setupConcurrentFileTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+	studentToken := loginUser(t, srv, "student@test.com", "123456")
+
+	examID, _ := createPublishedExamForConcurrency(t, srv, teacherToken, 30, 1)
+	wStart := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examID), studentToken, gin.H{"confirmed": true})
+	attID := uint(parseJSON(t, wStart)["attempt"].(map[string]interface{})["id"].(float64))
+	do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/submit", attID), studentToken, gin.H{})
+
+	// Concurrent UpdateAttemptScore writes atomic audit logs with 0 server errors.
+	startScore := make(chan struct{})
+	var wgScore sync.WaitGroup
+	var mu sync.Mutex
+	var scoreErrs []string
+	for i := 1; i <= 4; i++ {
+		wgScore.Add(1)
+		sc := float64(i)
+		go func() {
+			defer wgScore.Done()
+			<-startScore
+			w := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/attempts/%d/score", attID), teacherToken, gin.H{
+				"score": sc, "teacher_note": fmt.Sprintf("Score %.0f", sc),
+			})
+			if w.Code != http.StatusOK {
+				mu.Lock()
+				scoreErrs = append(scoreErrs, fmt.Sprintf("%d %s", w.Code, w.Body.String()))
+				mu.Unlock()
+			}
+		}()
+	}
+	close(startScore)
+	wgScore.Wait()
+	if len(scoreErrs) > 0 {
+		t.Fatalf("concurrent UpdateAttemptScore errors: %v", scoreErrs)
+	}
+	var scoreAuditCount int64
+	testDB.Model(&models.AuditLog{}).Where("action = ? AND target_id = ?", "UPDATE_SCORE", attID).Count(&scoreAuditCount)
+	if scoreAuditCount != 4 {
+		t.Fatalf("expected 4 UPDATE_SCORE audit logs, got %d", scoreAuditCount)
+	}
+
+	// Concurrent ResetAttempt: exactly 1 succeeds (200), others get 404, exactly 1 RESET_ATTEMPT audit log.
+	const resetReqs = 5
+	startReset := make(chan struct{})
+	var wgReset sync.WaitGroup
+	var okCount, notFoundCount int
+	var resetErrs []string
+	for i := 0; i < resetReqs; i++ {
+		wgReset.Add(1)
+		go func() {
+			defer wgReset.Done()
+			<-startReset
+			w := do(t, srv, "DELETE", fmt.Sprintf("/api/teacher/attempts/%d", attID), teacherToken, nil)
+			mu.Lock()
+			defer mu.Unlock()
+			switch w.Code {
+			case http.StatusOK:
+				okCount++
+			case http.StatusNotFound:
+				notFoundCount++
+			default:
+				resetErrs = append(resetErrs, fmt.Sprintf("%d %s", w.Code, w.Body.String()))
+			}
+		}()
+	}
+	close(startReset)
+	wgReset.Wait()
+
+	if len(resetErrs) > 0 {
+		t.Fatalf("unexpected ResetAttempt errors: %v", resetErrs)
+	}
+	if okCount != 1 || notFoundCount != resetReqs-1 {
+		t.Fatalf("P1-8 regression: expected 1x200 and %dx404 on concurrent ResetAttempt, got ok=%d notFound=%d", resetReqs-1, okCount, notFoundCount)
+	}
+	var resetAuditCount int64
+	testDB.Model(&models.AuditLog{}).Where("action = ? AND target_id = ?", "RESET_ATTEMPT", attID).Count(&resetAuditCount)
+	if resetAuditCount != 1 {
+		t.Fatalf("expected exactly 1 RESET_ATTEMPT audit log, got %d", resetAuditCount)
+	}
+}
+
+func TestConcurrency_PublishExam_Vs_DeleteClassroom_Rule6A(t *testing.T) {
+	srv := setupConcurrentFileTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+
+	for round := 0; round < 5; round++ {
+		now := time.Now()
+		wCls := do(t, srv, "POST", "/api/teacher/classes", teacherToken, gin.H{"name": fmt.Sprintf("Race Class %d", round)})
+		clsID := uint(parseJSON(t, wCls)["class"].(map[string]interface{})["id"].(float64))
+
+		wExam := do(t, srv, "POST", "/api/teacher/exams", teacherToken, gin.H{
+			"title": fmt.Sprintf("Class Race Exam %d", round), "duration": 30, "classroom_id": clsID,
+			"start_time": now.Add(-time.Minute), "end_time": now.Add(time.Hour),
+		})
+		examID := uint(parseJSON(t, wExam)["exam"].(map[string]interface{})["id"].(float64))
+		do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions", examID), teacherToken, gin.H{
+			"questions": []gin.H{{"prompt": "Q?", "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "correct_option": "A", "points": 1}},
+		})
+
+		startCh := make(chan struct{})
+		var wg sync.WaitGroup
+		var pubCode, delCode int
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-startCh
+			pubCode = do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/exams/%d/publish", examID), teacherToken, nil).Code
+		}()
+		go func() {
+			defer wg.Done()
+			<-startCh
+			delCode = do(t, srv, "DELETE", fmt.Sprintf("/api/teacher/classes/%d", clsID), teacherToken, nil).Code
+		}()
+		close(startCh)
+		wg.Wait()
+
+		if pubCode >= 500 || delCode >= 500 {
+			t.Fatalf("round %d: 5xx error pub=%d del=%d", round, pubCode, delCode)
+		}
+
+		var exam models.Exam
+		testDB.First(&exam, examID)
+		var clsCount int64
+		testDB.Model(&models.Classroom{}).Where("id = ?", clsID).Count(&clsCount)
+
+		// Invariant (Rule 6A / P1-7): a published exam must NEVER remain pointing to a deleted classroom.
+		if exam.Status == "published" && exam.ClassroomID != nil && *exam.ClassroomID == clsID && clsCount == 0 {
+			t.Fatalf("round %d: Rule 6A violated — published exam points to deleted classroom (pub=%d del=%d)", round, pubCode, delCode)
+		}
+	}
+}

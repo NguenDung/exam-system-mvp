@@ -60,7 +60,7 @@ func main() {
 		appLogger.Error("Database migration failed", slog.Any("error", err))
 		os.Exit(1)
 	}
-	models.SeedData(db)
+	models.SeedData(db, cfg.Security.PrimaryTeacherEmail)
 
 	srv := server.NewWithLogger(cfg, db, appLogger)
 

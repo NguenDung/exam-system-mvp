@@ -25,6 +25,7 @@ func toUserProfileResponse(user *models.User) dto.UserProfileResponse {
 		FullName:    user.FullName,
 		Email:       user.Email,
 		Role:        user.Role,
+		IsAdmin:     user.IsAdmin,
 		AvatarURL:   user.AvatarURL,
 		Bio:         user.Bio,
 		Department:  user.Department,
@@ -129,7 +130,7 @@ func (h *UserHandler) GetDirectory(c *gin.Context) {
 
 	response.OK(c, dto.DirectoryResponse{
 		Users:      users,
-		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
+		Pagination: dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
 	})
 }
 
@@ -150,6 +151,7 @@ func (h *UserHandler) GetDirectory(c *gin.Context) {
 func (h *UserHandler) TeacherUpdateUserRole(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
 	teacherID := teacherIDVal.(uint)
+	isAdmin := c.GetBool("is_admin")
 
 	targetID, ok := parseUintParam(c, "id")
 	if !ok {
@@ -162,7 +164,7 @@ func (h *UserHandler) TeacherUpdateUserRole(c *gin.Context) {
 		return
 	}
 
-	user, err := h.userService.UpdateUserRole(c.Request.Context(), teacherID, targetID, req)
+	user, err := h.userService.UpdateUserRole(c.Request.Context(), teacherID, isAdmin, targetID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -175,6 +177,7 @@ func (h *UserHandler) TeacherUpdateUserRole(c *gin.Context) {
 			FullName: user.FullName,
 			Email:    user.Email,
 			Role:     user.Role,
+			IsAdmin:  user.IsAdmin,
 		},
 	})
 }

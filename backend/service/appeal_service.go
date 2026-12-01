@@ -33,7 +33,6 @@ type AppealService interface {
 	CreateAppeal(ctx context.Context, studentID uint, req dto.CreateAppealRequest) (*models.Appeal, error)
 
 	ListExamAppeals(ctx context.Context, examID, teacherID uint, query dto.ExamAppealsQuery) ([]dto.TeacherAppealItem, int64, error)
-	GetAppeal(ctx context.Context, appealID, teacherID uint) (*models.Appeal, error)
 	GetAppealDetail(ctx context.Context, appealID, teacherID uint) (*dto.TeacherAppealDetailResponse, error)
 	ReplyAppeal(ctx context.Context, appealID, teacherID uint, req dto.ReplyAppealRequest) (*models.Appeal, error)
 	RejectAppeal(ctx context.Context, appealID, teacherID uint, req dto.ActionAppealRequest) (*models.Appeal, error)
@@ -72,7 +71,7 @@ func (s *appealService) GetHistory(ctx context.Context, studentID uint, query dt
 		Search:    strings.TrimSpace(query.Query),
 		Status:    strings.TrimSpace(query.AppealStatus),
 		Page:      query.Page,
-		PageSize:  query.PageSize,
+		PageSize:  query.EffectivePageSize(),
 	})
 }
 
@@ -151,14 +150,13 @@ func (s *appealService) CreateAppeal(ctx context.Context, studentID uint, req dt
 	}
 
 	// Rule 5A: appeals are only allowed after exam.EndTime and within the appeal window.
+	// Fail closed if exam.EndTime is unset/zero.
 	now := time.Now()
-	if !exam.EndTime.IsZero() {
-		if !now.After(exam.EndTime) {
-			return nil, apperror.ErrAppealBeforeExamEnd
-		}
-		if now.After(exam.EndTime.Add(s.appealWindow)) {
-			return nil, ErrAppealWindowExpired
-		}
+	if exam.EndTime.IsZero() || !now.After(exam.EndTime) {
+		return nil, apperror.ErrAppealBeforeExamEnd
+	}
+	if now.After(exam.EndTime.Add(s.appealWindow)) {
+		return nil, ErrAppealWindowExpired
 	}
 
 	appeal := models.Appeal{
@@ -209,7 +207,7 @@ func (s *appealService) ListExamAppeals(ctx context.Context, examID, teacherID u
 		Status:    strings.TrimSpace(query.Status),
 		Query:     strings.TrimSpace(query.Query),
 		Page:      query.Page,
-		PageSize:  query.PageSize,
+		PageSize:  query.EffectivePageSize(),
 	})
 }
 
@@ -224,37 +222,11 @@ func (s *appealService) GetAppealDetail(ctx context.Context, appealID, teacherID
 	return detail, nil
 }
 
-func (s *appealService) GetAppeal(ctx context.Context, appealID, teacherID uint) (*models.Appeal, error) {
-	appeal, err := s.appealRepo.FindAppealByID(ctx, appealID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrAppealNotFound
-		}
-		return nil, fmt.Errorf("failed to find appeal: %w", err)
-	}
-	if appeal.TeacherID != teacherID {
-		return nil, ErrAppealNotFound
-	}
-	return appeal, nil
-}
-
 func (s *appealService) ReplyAppeal(ctx context.Context, appealID, teacherID uint, req dto.ReplyAppealRequest) (*models.Appeal, error) {
-	appeal, err := s.GetAppeal(ctx, appealID, teacherID)
-	if err != nil {
-		return nil, err
-	}
-	if appeal.Status == models.AppealStatusRejected || appeal.Status == models.AppealStatusResolved {
-		return nil, ErrAppealClosed
-	}
-
 	resp := strings.TrimSpace(req.Response)
 	now := time.Now()
-	appeal.TeacherResponse = &resp
-	appeal.RespondedAt = &now
-	appeal.Status = models.AppealStatusReplied
-	appeal.UpdatedAt = now
-
-	if err := s.appealRepo.UpdateAppeal(ctx, appeal); err != nil {
+	appeal, err := s.appealRepo.UpdateAppealStatusAtomic(ctx, appealID, teacherID, models.AppealStatusReplied, &resp, now)
+	if err != nil {
 		return nil, err
 	}
 
@@ -271,24 +243,14 @@ func (s *appealService) ReplyAppeal(ctx context.Context, appealID, teacherID uin
 }
 
 func (s *appealService) RejectAppeal(ctx context.Context, appealID, teacherID uint, req dto.ActionAppealRequest) (*models.Appeal, error) {
-	appeal, err := s.GetAppeal(ctx, appealID, teacherID)
-	if err != nil {
-		return nil, err
-	}
-	if appeal.Status == models.AppealStatusRejected || appeal.Status == models.AppealStatusResolved {
-		return nil, ErrAppealClosed
-	}
-
-	now := time.Now()
+	var respPtr *string
 	if req.Response != nil && strings.TrimSpace(*req.Response) != "" {
 		resp := strings.TrimSpace(*req.Response)
-		appeal.TeacherResponse = &resp
-		appeal.RespondedAt = &now
+		respPtr = &resp
 	}
-	appeal.Status = models.AppealStatusRejected
-	appeal.UpdatedAt = now
-
-	if err := s.appealRepo.UpdateAppeal(ctx, appeal); err != nil {
+	now := time.Now()
+	appeal, err := s.appealRepo.UpdateAppealStatusAtomic(ctx, appealID, teacherID, models.AppealStatusRejected, respPtr, now)
+	if err != nil {
 		return nil, err
 	}
 
@@ -305,24 +267,14 @@ func (s *appealService) RejectAppeal(ctx context.Context, appealID, teacherID ui
 }
 
 func (s *appealService) ResolveAppeal(ctx context.Context, appealID, teacherID uint, req dto.ActionAppealRequest) (*models.Appeal, error) {
-	appeal, err := s.GetAppeal(ctx, appealID, teacherID)
-	if err != nil {
-		return nil, err
-	}
-	if appeal.Status == models.AppealStatusRejected || appeal.Status == models.AppealStatusResolved {
-		return nil, ErrAppealClosed
-	}
-
-	now := time.Now()
+	var respPtr *string
 	if req.Response != nil && strings.TrimSpace(*req.Response) != "" {
 		resp := strings.TrimSpace(*req.Response)
-		appeal.TeacherResponse = &resp
-		appeal.RespondedAt = &now
+		respPtr = &resp
 	}
-	appeal.Status = models.AppealStatusResolved
-	appeal.UpdatedAt = now
-
-	if err := s.appealRepo.UpdateAppeal(ctx, appeal); err != nil {
+	now := time.Now()
+	appeal, err := s.appealRepo.UpdateAppealStatusAtomic(ctx, appealID, teacherID, models.AppealStatusResolved, respPtr, now)
+	if err != nil {
 		return nil, err
 	}
 

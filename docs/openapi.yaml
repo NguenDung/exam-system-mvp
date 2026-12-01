@@ -2595,11 +2595,7 @@ components:
       properties:
         chosen_option:
           type: string
-          enum:
-          - A
-          - B
-          - C
-          - D
+          description: A, B, C, D (case-insensitive) or empty string to clear selection
         question_id:
           type: integer
     dto.AppealEnvelope:
@@ -3805,6 +3801,8 @@ components:
           type: string
         id:
           type: integer
+        is_admin:
+          type: boolean
         role:
           type: string
         student_code:
@@ -3833,6 +3831,8 @@ components:
           type: string
         id:
           type: integer
+        is_admin:
+          type: boolean
         role:
           type: string
         student_code:
@@ -3853,6 +3853,8 @@ components:
           type: string
         id:
           type: integer
+        is_admin:
+          type: boolean
         role:
           type: string
     dto.ViolationRequest:
@@ -4117,6 +4119,8 @@ components:
           type: string
         id:
           type: integer
+        is_admin:
+          type: boolean
         role:
           type: string
         student_code:

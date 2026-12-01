@@ -39,6 +39,7 @@ const (
 	defaultJWTExpiryHours             = 24
 	defaultCORSMaxAgeHours            = 12
 	defaultSecurityMaxBodyBytes       = int64(2 * 1024 * 1024)
+	defaultPrimaryTeacherEmail        = "teacher@test.com"
 	defaultRateLimitLoginMax          = 15
 	defaultRateLimitLoginWindowSec    = 60
 	defaultRateLimitLookupMax         = 15
@@ -114,8 +115,9 @@ type CORSConfig struct {
 }
 
 type SecurityConfig struct {
-	MaxBodyBytes   int64
-	TrustedProxies []string
+	MaxBodyBytes        int64
+	TrustedProxies      []string
+	PrimaryTeacherEmail string
 }
 
 type RateLimitConfig struct {
@@ -162,22 +164,34 @@ func (c *Config) Validate() error {
 	if strings.TrimSpace(c.Server.Port) == "" {
 		return errors.New("SERVER_PORT must not be empty")
 	}
-	if c.Database.Driver != "postgres" && c.Database.Driver != "sqlite" {
+	if c.Server.ShutdownTimeout <= 0 {
+		return errors.New("SERVER_SHUTDOWN_TIMEOUT_SECONDS must be positive")
+	}
+	driver := strings.ToLower(strings.TrimSpace(c.Database.Driver))
+	if driver != "postgres" && driver != "sqlite" {
 		return fmt.Errorf("DB_DRIVER must be 'postgres' or 'sqlite', got %q", c.Database.Driver)
 	}
-	if strings.TrimSpace(c.JWT.Secret) == "" {
+	c.Database.Driver = driver
+	trimmedSecret := strings.TrimSpace(c.JWT.Secret)
+	if trimmedSecret == "" {
 		return errors.New("JWT_SECRET must not be empty")
 	}
 	if c.IsProduction() {
-		if _, banned := insecureProductionSecrets[strings.TrimSpace(c.JWT.Secret)]; banned {
+		if _, banned := insecureProductionSecrets[trimmedSecret]; banned {
 			return errors.New("JWT_SECRET must not use a default or placeholder value in production")
 		}
-		if len(c.JWT.Secret) < minProductionJWTSecretLength {
+		if len(trimmedSecret) < minProductionJWTSecretLength {
 			return fmt.Errorf("JWT_SECRET must be at least %d characters in production", minProductionJWTSecretLength)
 		}
 	}
 	if c.JWT.Expiry <= 0 {
 		return errors.New("JWT_EXPIRY_HOURS must be positive")
+	}
+	if c.RateLimit.LoginWindow <= 0 {
+		return errors.New("RATE_LIMIT_LOGIN_WINDOW_SECONDS must be positive")
+	}
+	if c.RateLimit.LookupWindow <= 0 {
+		return errors.New("RATE_LIMIT_LOOKUP_WINDOW_SECONDS must be positive")
 	}
 	if c.Database.MaxOpenConns < 1 {
 		return errors.New("DB_MAX_OPEN_CONNS must be >= 1")
@@ -233,7 +247,7 @@ func LoadFromEnv() *Config {
 			ShutdownTimeout:   time.Duration(getEnvPositiveInt("SERVER_SHUTDOWN_TIMEOUT_SECONDS", defaultServerShutdownTimeoutSec)) * time.Second,
 		},
 		Database: DatabaseConfig{
-			Driver:             getEnvString("DB_DRIVER", defaultDBDriver),
+			Driver:             strings.ToLower(getEnvString("DB_DRIVER", defaultDBDriver)),
 			Path:               getEnvString("DB_PATH", defaultDBPath),
 			Host:               getEnvString("DB_HOST", defaultDBHost),
 			Port:               getEnvString("DB_PORT", defaultDBPort),
@@ -261,8 +275,9 @@ func LoadFromEnv() *Config {
 			MaxAge: time.Duration(getEnvPositiveInt("CORS_MAX_AGE_HOURS", defaultCORSMaxAgeHours)) * time.Hour,
 		},
 		Security: SecurityConfig{
-			MaxBodyBytes:   getEnvPositiveInt64("SECURITY_MAX_BODY_BYTES", defaultSecurityMaxBodyBytes),
-			TrustedProxies: getEnvSlice("TRUSTED_PROXIES", nil),
+			MaxBodyBytes:        getEnvPositiveInt64("SECURITY_MAX_BODY_BYTES", defaultSecurityMaxBodyBytes),
+			TrustedProxies:      getEnvSlice("TRUSTED_PROXIES", nil),
+			PrimaryTeacherEmail: strings.ToLower(getEnvString("PRIMARY_TEACHER_EMAIL", defaultPrimaryTeacherEmail)),
 		},
 		RateLimit: RateLimitConfig{
 			Disabled:     getEnvBool("RATE_LIMIT_DISABLED", false),

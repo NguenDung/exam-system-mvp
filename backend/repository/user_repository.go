@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"time"
 
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/models"
 
 	"gorm.io/gorm"
@@ -18,18 +20,18 @@ type UserDirectoryFilter struct {
 
 type UserRepository interface {
 	FindByEmail(ctx context.Context, email string) (*models.User, error)
+	FindByEmailUnscoped(ctx context.Context, email string) (*models.User, error)
 	FindByID(ctx context.Context, id uint) (*models.User, error)
 	FindByStudentCode(ctx context.Context, code string) (*models.User, error)
 	Create(ctx context.Context, user *models.User) error
-	Update(ctx context.Context, user *models.User) error
 	UpdateFields(ctx context.Context, user *models.User, updates map[string]interface{}) error
-	UpdateSession(ctx context.Context, userID uint, sessionID string, tokenVersion uint) error
+	UpdateSession(ctx context.Context, userID uint, sessionID string, expectedTokenVersion uint) (int64, error)
+	SoftDeleteStudentAtomic(ctx context.Context, studentID uint) error
 	UpdateRole(ctx context.Context, id uint, newRole string) error
 	HasOwnedResources(ctx context.Context, userID uint) (bool, error)
 	CreateAuditLog(ctx context.Context, log *models.AuditLog) error
 	FindDirectory(ctx context.Context, filter UserDirectoryFilter) ([]models.User, int64, error)
 	FindStudentsForTeacher(ctx context.Context, teacherID uint, query string, page, pageSize int) ([]models.User, int64, error)
-	IsStudentInTeacherScope(ctx context.Context, teacherID, studentID uint) (bool, error)
 }
 
 type gormUserRepository struct {
@@ -43,6 +45,14 @@ func NewUserRepository(db *gorm.DB) UserRepository {
 func (r *gormUserRepository) FindByEmail(ctx context.Context, email string) (*models.User, error) {
 	var user models.User
 	if err := r.db.WithContext(ctx).Where("email = ?", email).First(&user).Error; err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+func (r *gormUserRepository) FindByEmailUnscoped(ctx context.Context, email string) (*models.User, error) {
+	var user models.User
+	if err := r.db.WithContext(ctx).Unscoped().Where("email = ?", email).First(&user).Error; err != nil {
 		return nil, err
 	}
 	return &user, nil
@@ -68,22 +78,47 @@ func (r *gormUserRepository) Create(ctx context.Context, user *models.User) erro
 	return r.db.WithContext(ctx).Create(user).Error
 }
 
-func (r *gormUserRepository) Update(ctx context.Context, user *models.User) error {
-	return r.db.WithContext(ctx).Save(user).Error
-}
-
 func (r *gormUserRepository) UpdateFields(ctx context.Context, user *models.User, updates map[string]interface{}) error {
 	return r.db.WithContext(ctx).Model(user).Updates(updates).Error
 }
 
-func (r *gormUserRepository) UpdateSession(ctx context.Context, userID uint, sessionID string, tokenVersion uint) error {
-	if tokenVersion == 0 {
-		tokenVersion = 1
+func (r *gormUserRepository) UpdateSession(ctx context.Context, userID uint, sessionID string, expectedTokenVersion uint) (int64, error) {
+	if expectedTokenVersion == 0 {
+		expectedTokenVersion = 1
 	}
-	return r.db.WithContext(ctx).Model(&models.User{}).Where("id = ?", userID).Updates(map[string]interface{}{
+	q := r.db.WithContext(ctx).Model(&models.User{})
+	if expectedTokenVersion == 1 {
+		q = q.Where("id = ? AND (token_version = ? OR token_version = 0) AND deleted_at IS NULL", userID, expectedTokenVersion)
+	} else {
+		q = q.Where("id = ? AND token_version = ? AND deleted_at IS NULL", userID, expectedTokenVersion)
+	}
+	res := q.Updates(map[string]interface{}{
 		"active_session_id": sessionID,
-		"token_version":     tokenVersion,
-	}).Error
+		"token_version":     expectedTokenVersion,
+	})
+	return res.RowsAffected, res.Error
+}
+
+func (r *gormUserRepository) SoftDeleteStudentAtomic(ctx context.Context, studentID uint) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("student_id = ?", studentID).Delete(&models.ClassroomMember{}).Error; err != nil {
+			return err
+		}
+		res := tx.Model(&models.User{}).
+			Where("id = ? AND role = ? AND deleted_at IS NULL", studentID, models.RoleStudent).
+			Updates(map[string]interface{}{
+				"deleted_at":        time.Now(),
+				"active_session_id": "",
+				"token_version":     gorm.Expr("token_version + 1"),
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return apperror.ErrStudentNotFound
+		}
+		return nil
+	})
 }
 
 func (r *gormUserRepository) UpdateRole(ctx context.Context, id uint, newRole string) error {
@@ -188,13 +223,4 @@ func (r *gormUserRepository) FindStudentsForTeacher(ctx context.Context, teacher
 		Limit(pageSize).
 		Find(&users).Error
 	return users, total, err
-}
-
-func (r *gormUserRepository) IsStudentInTeacherScope(ctx context.Context, teacherID, studentID uint) (bool, error) {
-	var count int64
-	err := r.db.WithContext(ctx).Model(&models.User{}).
-		Where("id = ? AND role = ?", studentID, models.RoleStudent).
-		Where(teacherStudentScopeSQL, teacherID, teacherID, teacherID).
-		Count(&count).Error
-	return count > 0, err
 }
