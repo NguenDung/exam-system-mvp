@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
@@ -16,17 +17,17 @@ import (
 )
 
 var (
-	ErrClassroomNotFound     = errors.New("Classroom not found or you do not have permission")
-	ErrClassroomCodeNotFound = errors.New("Classroom not found with this code")
-	ErrAlreadyJoinedClass    = errors.New("You have already joined this classroom")
-	ErrClassroomAccessDenied = errors.New("You do not have access to this classroom")
-	ErrStudentNotEnrolled    = errors.New("You are not enrolled in this classroom")
-	ErrStudentNotFound       = errors.New("Student not found")
-	ErrStudentAlreadyInClass = errors.New("Student is already in this class")
-	ErrStudentNotInClass     = errors.New("Student is not in this class")
-	ErrEmptyClassName        = errors.New("Class name cannot be empty")
-	ErrEmptyClassCode        = errors.New("Class code is required")
-	ErrMissingStudentParam   = errors.New("Please provide student_id, email, or student_code")
+	ErrClassroomNotFound     = apperror.ErrClassroomNotFound
+	ErrClassroomCodeNotFound = apperror.ErrClassroomCodeNotFound
+	ErrAlreadyJoinedClass    = apperror.ErrAlreadyJoinedClass
+	ErrClassroomAccessDenied = apperror.ErrClassroomAccessDenied
+	ErrStudentNotEnrolled    = apperror.ErrStudentNotEnrolled
+	ErrStudentNotFound       = apperror.ErrStudentNotFound
+	ErrStudentAlreadyInClass = apperror.ErrStudentAlreadyInClass
+	ErrStudentNotInClass     = apperror.ErrStudentNotInClass
+	ErrEmptyClassName        = apperror.ErrEmptyClassName
+	ErrEmptyClassCode        = apperror.ErrEmptyClassCode
+	ErrMissingStudentParam   = apperror.ErrMissingStudentParam
 )
 
 type ClassroomService interface {

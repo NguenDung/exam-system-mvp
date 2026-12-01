@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
@@ -19,26 +20,26 @@ import (
 )
 
 var (
-	ErrExamNotFound        = errors.New("Exam not found or you do not have permission")
-	ErrQuestionNotFound    = errors.New("Question not found")
-	ErrAttemptNotFound     = errors.New("Attempt not found")
-	ErrPermissionDenied    = errors.New("Permission denied")
-	ErrEmailAlreadyInUse   = errors.New("Email already in use")
-	ErrExamNotDraft        = errors.New("Exam is already published and questions cannot be modified")
-	ErrInvalidTimeRange    = errors.New("end_time must be after start_time")
-	ErrNoQuestionsInExam   = errors.New("Exam must have at least 1 question before publishing")
-	ErrInvalidDuration     = errors.New("duration must be greater than 0")
-	ErrInvalidClassroom    = errors.New("Classroom not found or you do not have permission")
-	ErrInvalidExamStatus   = errors.New("status must be 'draft' or 'published'")
-	ErrInvalidExamState    = errors.New("Cannot revert exam to draft after students have attempted it")
-	ErrInvalidTitle        = errors.New("title cannot be empty")
-	ErrEmptyQuestions      = errors.New("questions list cannot be empty")
-	ErrInvalidQuestion     = errors.New("Question prompt and all four options are required")
-	ErrInvalidCorrectOpt   = errors.New("correct_option must be A, B, C, or D")
-	ErrInvalidScore        = errors.New("score must be non-negative")
-	ErrAttemptNotCompleted = errors.New("Cannot update score for an attempt that has not been submitted")
-	ErrInvalidStudentName  = errors.New("full_name cannot be empty")
-	ErrInvalidPasswordLen  = errors.New("Password must be between 6 and 72 bytes")
+	ErrExamNotFound        = apperror.ErrExamNotFound
+	ErrQuestionNotFound    = apperror.ErrQuestionNotFound
+	ErrAttemptNotFound     = apperror.ErrAttemptNotFound
+	ErrPermissionDenied    = apperror.ErrPermissionDenied
+	ErrEmailAlreadyInUse   = apperror.ErrEmailAlreadyInUse
+	ErrExamNotDraft        = apperror.ErrExamNotDraft
+	ErrInvalidTimeRange    = apperror.ErrInvalidTimeRange
+	ErrNoQuestionsInExam   = apperror.ErrNoQuestionsInExam
+	ErrInvalidDuration     = apperror.ErrInvalidDuration
+	ErrInvalidClassroom    = apperror.ErrInvalidClassroom
+	ErrInvalidExamStatus   = apperror.ErrInvalidExamStatus
+	ErrInvalidExamState    = apperror.ErrInvalidExamState
+	ErrInvalidTitle        = apperror.ErrInvalidTitle
+	ErrEmptyQuestions      = apperror.ErrEmptyQuestions
+	ErrInvalidQuestion     = apperror.ErrInvalidQuestion
+	ErrInvalidCorrectOpt   = apperror.ErrInvalidCorrectOpt
+	ErrInvalidScore        = apperror.ErrInvalidScore
+	ErrAttemptNotCompleted = apperror.ErrAttemptNotCompleted
+	ErrInvalidStudentName  = apperror.ErrInvalidStudentName
+	ErrInvalidPasswordLen  = apperror.ErrInvalidPassword
 )
 
 func isValidOption(opt string) bool {
@@ -57,13 +58,13 @@ type ExamService interface {
 	UpdateQuestion(teacherID, questionID uint, q dto.QuestionDTO) (*models.Question, error)
 	DeleteQuestion(teacherID, questionID uint) error
 
-	GetResults(teacherID, examID uint) (ginH map[string]interface{}, err error)
+	GetResults(teacherID, examID uint) (*dto.ExamResultsResponse, error)
 	ExportResultsCSV(teacherID, examID uint) ([]byte, string, error)
 
 	UpdateAttemptScore(teacherID, attemptID uint, req dto.UpdateScoreRequest) (*models.ExamAttempt, error)
 	ResetAttempt(teacherID, attemptID uint) error
 
-	ListStudents(teacherID uint, query dto.StudentListQuery) ([]map[string]interface{}, int64, error)
+	ListStudents(teacherID uint, query dto.StudentListQuery) ([]dto.StudentListItem, int64, error)
 	CreateStudent(teacherID uint, req dto.CreateStudentRequest) (*models.User, error)
 	UpdateStudent(teacherID, studentID uint, req dto.UpdateStudentRequest) (*models.User, error)
 	DeleteStudent(teacherID, studentID uint) error
@@ -454,7 +455,7 @@ func (s *examService) DeleteQuestion(teacherID, questionID uint) error {
 	return s.examRepo.DeleteQuestion(questionID)
 }
 
-func (s *examService) GetResults(teacherID, examID uint) (map[string]interface{}, error) {
+func (s *examService) GetResults(teacherID, examID uint) (*dto.ExamResultsResponse, error) {
 	exam, err := s.examRepo.FindExamByID(examID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -471,37 +472,30 @@ func (s *examService) GetResults(teacherID, examID uint) (map[string]interface{}
 		return nil, err
 	}
 
-	type Stats struct {
-		TotalStudents int     `json:"total_students"`
-		AvgScore      float64 `json:"avg_score"`
-		MaxScore      float64 `json:"max_score"`
-		MinScore      float64 `json:"min_score"`
-	}
-	stats := Stats{TotalStudents: len(attempts)}
-
-	resultsList := make([]map[string]interface{}, 0, len(attempts))
+	stats := dto.ExamResultsStatistics{TotalStudents: len(attempts)}
+	resultsList := make([]dto.ExamResultItem, 0, len(attempts))
 	var completed []models.ExamAttempt
 	for _, a := range attempts {
 		if a.Status == "completed" {
 			completed = append(completed, a)
 		}
 
-		resultsList = append(resultsList, map[string]interface{}{
-			"attempt_id":      a.ID,
-			"user_id":         a.UserID,
-			"student_id":      a.UserID,
-			"full_name":       a.User.FullName,
-			"student_name":    a.User.FullName,
-			"email":           a.User.Email,
-			"student_email":   a.User.Email,
-			"status":          a.Status,
-			"score":           a.Score,
-			"teacher_note":    a.TeacherNote,
-			"violation_count": a.ViolationCount,
-			"correct_count":   a.CorrectCount,
-			"wrong_count":     a.WrongCount,
-			"started_at":      a.StartedAt,
-			"submitted_at":    a.SubmittedAt,
+		resultsList = append(resultsList, dto.ExamResultItem{
+			AttemptID:      a.ID,
+			UserID:         a.UserID,
+			StudentID:      a.UserID,
+			FullName:       a.User.FullName,
+			StudentName:    a.User.FullName,
+			Email:          a.User.Email,
+			StudentEmail:   a.User.Email,
+			Status:         a.Status,
+			Score:          a.Score,
+			TeacherNote:    a.TeacherNote,
+			ViolationCount: a.ViolationCount,
+			CorrectCount:   a.CorrectCount,
+			WrongCount:     a.WrongCount,
+			StartedAt:      a.StartedAt,
+			SubmittedAt:    a.SubmittedAt,
 		})
 	}
 
@@ -521,17 +515,17 @@ func (s *examService) GetResults(teacherID, examID uint) (map[string]interface{}
 		stats.AvgScore = sum / float64(len(completed))
 	}
 
-	return map[string]interface{}{
-		"exam":       exam,
-		"statistics": stats,
-		"stats": map[string]interface{}{
-			"total_attempts": len(attempts),
-			"completed":      len(completed),
-			"average_score":  stats.AvgScore,
-			"highest_score":  stats.MaxScore,
-			"lowest_score":   stats.MinScore,
+	return &dto.ExamResultsResponse{
+		Exam:       exam,
+		Statistics: stats,
+		Stats: dto.ExamResultsStatsSummary{
+			TotalAttempts: len(attempts),
+			Completed:     len(completed),
+			AverageScore:  stats.AvgScore,
+			HighestScore:  stats.MaxScore,
+			LowestScore:   stats.MinScore,
 		},
-		"results": resultsList,
+		Results: resultsList,
 	}, nil
 }
 
@@ -685,7 +679,7 @@ func (s *examService) ResetAttempt(teacherID, attemptID uint) error {
 	return nil
 }
 
-func (s *examService) ListStudents(teacherID uint, query dto.StudentListQuery) ([]map[string]interface{}, int64, error) {
+func (s *examService) ListStudents(teacherID uint, query dto.StudentListQuery) ([]dto.StudentListItem, int64, error) {
 	query.Normalize(20)
 	users, total, err := s.userRepo.FindDirectory(repository.UserDirectoryFilter{
 		Query:    strings.ToLower(strings.TrimSpace(query.Query)),
@@ -697,18 +691,18 @@ func (s *examService) ListStudents(teacherID uint, query dto.StudentListQuery) (
 		return nil, 0, err
 	}
 
-	res := make([]map[string]interface{}, 0, len(users))
+	res := make([]dto.StudentListItem, 0, len(users))
 	for _, u := range users {
 		attempts, _ := s.examRepo.ListAttemptsByUserID(u.ID)
-		res = append(res, map[string]interface{}{
-			"id":           u.ID,
-			"full_name":    u.FullName,
-			"email":        u.Email,
-			"student_code": u.StudentCode,
-			"department":   u.Department,
-			"avatar_url":   u.AvatarURL,
-			"exams_taken":  len(attempts),
-			"created_at":   u.CreatedAt,
+		res = append(res, dto.StudentListItem{
+			ID:          u.ID,
+			FullName:    u.FullName,
+			Email:       u.Email,
+			StudentCode: u.StudentCode,
+			Department:  u.Department,
+			AvatarURL:   u.AvatarURL,
+			ExamsTaken:  len(attempts),
+			CreatedAt:   u.CreatedAt,
 		})
 	}
 	return res, total, nil

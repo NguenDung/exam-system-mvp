@@ -98,3 +98,165 @@ type StartExamResponse struct {
 	AutoSubmitted    bool                   `json:"auto_submitted,omitempty"`
 	Message          string                 `json:"message,omitempty"`
 }
+
+type ExamResultsStatistics struct {
+	TotalStudents int     `json:"total_students"`
+	AvgScore      float64 `json:"avg_score"`
+	MaxScore      float64 `json:"max_score"`
+	MinScore      float64 `json:"min_score"`
+}
+
+type ExamResultsStatsSummary struct {
+	TotalAttempts int     `json:"total_attempts"`
+	Completed     int     `json:"completed"`
+	AverageScore  float64 `json:"average_score"`
+	HighestScore  float64 `json:"highest_score"`
+	LowestScore   float64 `json:"lowest_score"`
+}
+
+type ExamResultItem struct {
+	AttemptID      uint       `json:"attempt_id"`
+	UserID         uint       `json:"user_id"`
+	StudentID      uint       `json:"student_id"`
+	FullName       string     `json:"full_name"`
+	StudentName    string     `json:"student_name"`
+	Email          string     `json:"email"`
+	StudentEmail   string     `json:"student_email"`
+	Status         string     `json:"status"`
+	Score          float64    `json:"score"`
+	TeacherNote    string     `json:"teacher_note"`
+	ViolationCount int        `json:"violation_count"`
+	CorrectCount   int        `json:"correct_count"`
+	WrongCount     int        `json:"wrong_count"`
+	StartedAt      time.Time  `json:"started_at"`
+	SubmittedAt    *time.Time `json:"submitted_at"`
+}
+
+type ExamResultsResponse struct {
+	Exam       *models.Exam            `json:"exam"`
+	Statistics ExamResultsStatistics   `json:"statistics"`
+	Stats      ExamResultsStatsSummary `json:"stats"`
+	Results    []ExamResultItem        `json:"results"`
+}
+
+type StudentListItem struct {
+	ID          uint      `json:"id"`
+	FullName    string    `json:"full_name"`
+	Email       string    `json:"email"`
+	StudentCode string    `json:"student_code"`
+	Department  string    `json:"department"`
+	AvatarURL   string    `json:"avatar_url"`
+	ExamsTaken  int       `json:"exams_taken"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type AvailableExamItem struct {
+	ID            uint                `json:"id"`
+	ExamCode      string              `json:"exam_code"`
+	Title         string              `json:"title"`
+	Description   string              `json:"description"`
+	Duration      int                 `json:"duration"`
+	StartTime     time.Time           `json:"start_time"`
+	EndTime       time.Time           `json:"end_time"`
+	QuestionCount int64               `json:"question_count"`
+	TotalPoints   float64             `json:"total_points"`
+	ExamStatus    string              `json:"exam_status"`
+	AttemptStatus string              `json:"attempt_status"`
+	Attempt       *models.ExamAttempt `json:"attempt,omitempty"`
+}
+
+type LookupExamResponse struct {
+	Exam          *models.Exam        `json:"exam"`
+	QuestionCount int64               `json:"question_count"`
+	TotalPoints   float64             `json:"total_points"`
+	ExamStatus    string              `json:"exam_status"`
+	AttemptStatus string              `json:"attempt_status"`
+	Attempt       *models.ExamAttempt `json:"attempt,omitempty"`
+}
+
+type ViolationResponse struct {
+	Message        string             `json:"message"`
+	ViolationCount int                `json:"violation_count"`
+	AutoSubmitted  bool               `json:"auto_submitted"`
+	Attempt        models.ExamAttempt `json:"attempt"`
+	MaxViolations  int                `json:"max_violations"`
+}
+
+type ExamResultAnswerDetail struct {
+	QuestionID    uint    `json:"question_id"`
+	Prompt        string  `json:"prompt"`
+	OptionA       string  `json:"option_a"`
+	OptionB       string  `json:"option_b"`
+	OptionC       string  `json:"option_c"`
+	OptionD       string  `json:"option_d"`
+	CorrectOption *string `json:"correct_option,omitempty"`
+	ChosenOption  *string `json:"chosen_option"`
+	IsCorrect     bool    `json:"is_correct"`
+	PointsAwarded float64 `json:"points_awarded"`
+	Points        float64 `json:"points"`
+}
+
+type StudentExamResultResponse struct {
+	Attempt            *models.ExamAttempt      `json:"attempt"`
+	Exam               *models.Exam             `json:"exam"`
+	ShowCorrectAnswers bool                     `json:"show_correct_answers"`
+	Answers            []ExamResultAnswerDetail `json:"answers"`
+}
+
+type StudentAttemptListItem struct {
+	ID             uint       `json:"id"`
+	ExamID         uint       `json:"exam_id"`
+	UserID         uint       `json:"user_id"`
+	Status         string     `json:"status"`
+	Score          float64    `json:"score"`
+	TotalPoints    float64    `json:"total_points"`
+	TeacherNote    string     `json:"teacher_note"`
+	ViolationCount int        `json:"violation_count"`
+	CorrectCount   int        `json:"correct_count"`
+	WrongCount     int        `json:"wrong_count"`
+	StartedAt      time.Time  `json:"started_at"`
+	LastSavedAt    *time.Time `json:"last_saved_at"`
+	SubmittedAt    *time.Time `json:"submitted_at"`
+	ExamTitle      string     `json:"exam_title"`
+	ExamCode       string     `json:"exam_code"`
+	ExamDuration   int        `json:"exam_duration"`
+}
+
+type ExamScheduleItem struct {
+	ID               uint      `json:"id"`
+	ExamCode         string    `json:"exam_code"`
+	Title            string    `json:"title"`
+	Description      string    `json:"description"`
+	Duration         int       `json:"duration"`
+	StartTime        time.Time `json:"start_time"`
+	EndTime          time.Time `json:"end_time"`
+	Status           string    `json:"status"`
+	ClassroomID      *uint     `json:"classroom_id"`
+	ClassroomName    string    `json:"classroom_name"`
+	ClassroomCode    string    `json:"classroom_code"`
+	TeacherID        uint      `json:"teacher_id"`
+	TeacherName      string    `json:"teacher_name"`
+	QuestionCount    int64     `json:"question_count"`
+	TotalPoints      float64   `json:"total_points"`
+	CountdownSeconds int64     `json:"countdown_seconds"`
+	TimeStatus       string    `json:"time_status"`
+	TotalAttempts    *int64    `json:"total_attempts,omitempty"`
+	AttemptID        *uint     `json:"attempt_id,omitempty"`
+	AttemptStatus    string    `json:"attempt_status,omitempty"`
+	Score            *float64  `json:"score,omitempty"`
+}
+
+type ExamScheduleSummary struct {
+	OngoingCount  int `json:"ongoing_count"`
+	UpcomingCount int `json:"upcoming_count"`
+	PastCount     int `json:"past_count"`
+	Total         int `json:"total"`
+}
+
+type ExamScheduleResponse struct {
+	Role     string              `json:"role"`
+	Ongoing  []ExamScheduleItem  `json:"ongoing"`
+	Upcoming []ExamScheduleItem  `json:"upcoming"`
+	Past     []ExamScheduleItem  `json:"past"`
+	Summary  ExamScheduleSummary `json:"summary"`
+}

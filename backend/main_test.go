@@ -486,8 +486,8 @@ func TestMVP_FullFlow(t *testing.T) {
 				},
 			},
 		})
-		if w.Code != http.StatusBadRequest {
-			t.Fatalf("should reject adding question to published exam: want 400, got %d — %s", w.Code, w.Body)
+		if w.Code != http.StatusConflict {
+			t.Fatalf("should reject adding question to published exam: want 409, got %d — %s", w.Code, w.Body)
 		}
 	})
 
@@ -653,8 +653,8 @@ func TestMVP_FullFlow(t *testing.T) {
 	t.Run("UC05_Cannot_Submit_Twice", func(t *testing.T) {
 		url := fmt.Sprintf("/api/student/attempts/%.0f/submit", attemptID)
 		w := do(t, srv, "POST", url, studentToken, map[string]interface{}{})
-		if w.Code != http.StatusBadRequest {
-			t.Fatalf("double submit: want 400, got %d", w.Code)
+		if w.Code != http.StatusConflict {
+			t.Fatalf("double submit: want 409, got %d", w.Code)
 		}
 	})
 
@@ -792,8 +792,8 @@ func TestTeacher_ExamLifecycle(t *testing.T) {
 
 	// Cannot publish with no questions
 	w = do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/exams/%.0f/publish", id), token, nil)
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("publish with 0 questions: want 400, got %d", w.Code)
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("publish with 0 questions: want 422, got %d", w.Code)
 	}
 
 	// Add 1 question
@@ -1234,8 +1234,8 @@ func TestStudent_ConsentAndDeadlineAutograding(t *testing.T) {
 	w = do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/save", attemptID), studentToken, map[string]interface{}{
 		"question_id": question.ID, "chosen_option": question.CorrectOption,
 	})
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("save after auto-submit: want 400, got %d — %s", w.Code, w.Body)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("save after auto-submit: want 409, got %d — %s", w.Code, w.Body)
 	}
 
 	w = do(t, srv, "GET", fmt.Sprintf("/api/student/attempts/%d/result", attemptID), studentToken, nil)
@@ -1354,12 +1354,12 @@ func TestStudentHistoryAndAppealsOwnershipAndWorkflow(t *testing.T) {
 		})
 	}
 	w = createAppeal("Quá ngắn")
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("short appeal: want 400, got %d — %s", w.Code, w.Body)
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("short appeal: want 422, got %d — %s", w.Code, w.Body)
 	}
 	w = createAppeal(strings.Repeat("x", 1001))
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("long appeal: want 400, got %d — %s", w.Code, w.Body)
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("long appeal: want 422, got %d — %s", w.Code, w.Body)
 	}
 	w = do(t, srv, "POST", "/api/student/appeals", otherToken, map[string]interface{}{
 		"submissionId": attemptID, "content": "Tôi muốn khiếu nại điểm bài thi này.",
@@ -1847,10 +1847,10 @@ func TestAntiCheat_QuestionShufflingAndViolationLimit(t *testing.T) {
 		t.Errorf("expected status completed, got %v", attObj["status"])
 	}
 
-	// Violation 4 on completed attempt -> should fail 400
+	// Violation 4 on completed attempt -> should fail 409
 	w = do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/violation", attemptID), studentToken, map[string]interface{}{})
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("violation on completed attempt should return 400, got %d", w.Code)
+	if w.Code != http.StatusConflict {
+		t.Errorf("violation on completed attempt should return 409, got %d", w.Code)
 	}
 }
 
@@ -2219,8 +2219,8 @@ func TestTeacher_UserRoleManagement(t *testing.T) {
 	wSelf := do(t, srv, "PATCH", "/api/teacher/users/1/role", teacherToken, gin.H{
 		"role": "student",
 	})
-	if wSelf.Code != http.StatusBadRequest {
-		t.Errorf("expected 400 when changing own role, got %d", wSelf.Code)
+	if wSelf.Code != http.StatusForbidden {
+		t.Errorf("expected 403 when changing own role, got %d", wSelf.Code)
 	}
 }
 
@@ -2458,13 +2458,13 @@ func TestRegression_UpdateScoreZeroAndValidation(t *testing.T) {
 	}
 	attemptID := uint(parseJSON(t, wStart)["attempt"].(map[string]interface{})["id"].(float64))
 
-	// Updating score while still in_progress must fail with 400
+	// Updating score while still in_progress must fail with 409
 	wInProgress := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/attempts/%d/score", attemptID), teacherToken, gin.H{
 		"score": 4.0,
 		"note":  "Chưa nộp bài",
 	})
-	if wInProgress.Code != http.StatusBadRequest {
-		t.Fatalf("update score in_progress: want 400, got %d — %s", wInProgress.Code, wInProgress.Body)
+	if wInProgress.Code != http.StatusConflict {
+		t.Fatalf("update score in_progress: want 409, got %d — %s", wInProgress.Code, wInProgress.Body)
 	}
 
 	wSub := do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/submit", attemptID), studentToken, gin.H{})
@@ -2545,10 +2545,10 @@ func TestRegression_ExamValidationUnlinkAndQuestionOrdering(t *testing.T) {
 	}
 	examID := uint(parseJSON(t, wCreate)["exam"].(map[string]interface{})["id"].(float64))
 
-	// Publishing empty exam via PUT status must fail with 400
+	// Publishing empty exam via PUT status must fail with 422
 	wEmptyPub := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/exams/%d", examID), teacherToken, gin.H{"status": "published"})
-	if wEmptyPub.Code != http.StatusBadRequest {
-		t.Fatalf("publish empty exam via PUT: want 400, got %d — %s", wEmptyPub.Code, wEmptyPub.Body)
+	if wEmptyPub.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("publish empty exam via PUT: want 422, got %d — %s", wEmptyPub.Code, wEmptyPub.Body)
 	}
 
 	// Invalid end_time via PUT must fail with 400
@@ -2801,5 +2801,160 @@ func TestPagination_ListEndpoints(t *testing.T) {
 		if !ok || int(pag["page"].(float64)) != 1 || int(pag["page_size"].(float64)) != 5 {
 			t.Fatalf("GET %s missing/invalid pagination: %+v", tc.url, body["pagination"])
 		}
+	}
+}
+
+func TestErrorCatalog_HTTPStatusCodes_And_I18n(t *testing.T) {
+	srv := setupTestServer(t)
+
+	doLang := func(method, path, token, acceptLang string, body interface{}) *httptest.ResponseRecorder {
+		var reader *bytes.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			reader = bytes.NewReader(b)
+		} else {
+			reader = bytes.NewReader(nil)
+		}
+		req := httptest.NewRequest(method, path, reader)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if acceptLang != "" {
+			req.Header.Set("Accept-Language", acceptLang)
+		}
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, req)
+		return w
+	}
+
+	// 1. Accept-Language default (vi) vs explicit vi vs explicit en on 401 & 404 & 201
+	wDefault := doLang("POST", "/api/auth/login", "", "", gin.H{"email": "teacher@test.com", "password": "wrongpassword"})
+	if wDefault.Code != http.StatusUnauthorized {
+		t.Fatalf("login wrong pass default: want 401, got %d", wDefault.Code)
+	}
+	if wDefault.Header().Get("Content-Language") != "vi" {
+		t.Errorf("default Content-Language = %q, want vi", wDefault.Header().Get("Content-Language"))
+	}
+	resDefault := parseJSON(t, wDefault)
+	if resDefault["code"] != "AUTH_INVALID_CREDENTIALS" || resDefault["error"] != "Email hoặc mật khẩu không chính xác" {
+		t.Errorf("unexpected default VI 401 payload: %+v", resDefault)
+	}
+	if resDefault["request_id"] == "" || resDefault["trace_id"] == "" {
+		t.Errorf("expected request_id and trace_id on 401 payload: %+v", resDefault)
+	}
+
+	wEN := doLang("POST", "/api/auth/login", "", "en-US,en;q=0.9", gin.H{"email": "teacher@test.com", "password": "wrongpassword"})
+	if wEN.Code != http.StatusUnauthorized || wEN.Header().Get("Content-Language") != "en" {
+		t.Fatalf("login wrong pass EN: status=%d lang=%q", wEN.Code, wEN.Header().Get("Content-Language"))
+	}
+	resEN := parseJSON(t, wEN)
+	if resEN["error"] != "Invalid email or password" {
+		t.Errorf("unexpected EN 401 error = %q", resEN["error"])
+	}
+
+	// Register localized success message (VI vs EN)
+	wRegVI := doLang("POST", "/api/auth/register", "", "vi", gin.H{
+		"full_name": "Sinh Viên VI", "email": "i18n-vi@test.com", "password": "password123",
+	})
+	if wRegVI.Code != http.StatusCreated || parseJSON(t, wRegVI)["message"] != "Đăng ký tài khoản thành công" {
+		t.Fatalf("register VI failed: %d %s", wRegVI.Code, wRegVI.Body.String())
+	}
+	wRegEN := doLang("POST", "/api/auth/register", "", "en", gin.H{
+		"full_name": "Student EN", "email": "i18n-en@test.com", "password": "password123",
+	})
+	if wRegEN.Code != http.StatusCreated || parseJSON(t, wRegEN)["message"] != "Registration successful" {
+		t.Fatalf("register EN failed: %d %s", wRegEN.Code, wRegEN.Body.String())
+	}
+
+	// 2. CORS Allow-Headers includes Accept-Language
+	reqPreflight := httptest.NewRequest(http.MethodOptions, "/api/auth/login", nil)
+	reqPreflight.Header.Set("Origin", "http://localhost:5173")
+	reqPreflight.Header.Set("Access-Control-Request-Method", "POST")
+	reqPreflight.Header.Set("Access-Control-Request-Headers", "Accept-Language, Content-Type")
+	wPreflight := httptest.NewRecorder()
+	srv.ServeHTTP(wPreflight, reqPreflight)
+	if !strings.Contains(strings.ToLower(wPreflight.Header().Get("Access-Control-Allow-Headers")), "accept-language") {
+		t.Errorf("CORS Access-Control-Allow-Headers missing Accept-Language: %q", wPreflight.Header().Get("Access-Control-Allow-Headers"))
+	}
+
+	// 3. Body > 2MB returns 413 Payload Too Large with code + request_id + trace_id
+	oversizedJSON := []byte(`{"email":"teacher@test.com","password":"` + strings.Repeat("a", 2*1024*1024+128) + `"}`)
+	reqBig := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewReader(oversizedJSON))
+	reqBig.Header.Set("Content-Type", "application/json")
+	reqBig.Header.Set("Accept-Language", "en")
+	wBig := httptest.NewRecorder()
+	srv.ServeHTTP(wBig, reqBig)
+	if wBig.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized JSON body: want 413, got %d (%s)", wBig.Code, wBig.Body.String())
+	}
+	resBig := parseJSON(t, wBig)
+	if resBig["code"] != "PAYLOAD_TOO_LARGE" || resBig["request_id"] == "" || resBig["trace_id"] == "" {
+		t.Errorf("unexpected 413 response: %+v", resBig)
+	}
+
+	// 4. ErrPermissionDenied returns 403 Forbidden (not 404) when Teacher B tries to edit/delete Teacher A's question or attempt
+	teacherAToken := loginUser(t, srv, "teacher@test.com", "123456")
+	otherHash, _ := bcrypt.GenerateFromPassword([]byte("123456"), bcrypt.DefaultCost)
+	teacherB := models.User{Email: "teacher-b-403@test.com", PasswordHash: string(otherHash), FullName: "Teacher B", Role: models.RoleTeacher}
+	config.DB.Create(&teacherB)
+	teacherBToken := loginUser(t, srv, "teacher-b-403@test.com", "123456")
+
+	now := time.Now()
+	wExam := do(t, srv, "POST", "/api/teacher/exams", teacherAToken, gin.H{
+		"title": "Exam Owned By A", "duration": 30,
+		"start_time": now.Add(-time.Minute), "end_time": now.Add(time.Hour),
+	})
+	examID := uint(parseJSON(t, wExam)["exam"].(map[string]interface{})["id"].(float64))
+	wQ := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions", examID), teacherAToken, gin.H{
+		"questions": []gin.H{{
+			"prompt": "Q1?", "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "correct_option": "A", "points": 1,
+		}},
+	})
+	qID := uint(parseJSON(t, wQ)["questions"].([]interface{})[0].(map[string]interface{})["id"].(float64))
+
+	// Teacher B tries to update/delete Teacher A's question -> 403 PERMISSION_DENIED
+	wEditQ := doLang("PUT", fmt.Sprintf("/api/teacher/questions/%d", qID), teacherBToken, "en", gin.H{
+		"prompt": "Hijack?", "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "correct_option": "A", "points": 1,
+	})
+	if wEditQ.Code != http.StatusForbidden || parseJSON(t, wEditQ)["code"] != "PERMISSION_DENIED" {
+		t.Fatalf("foreign update question: want 403 PERMISSION_DENIED, got %d (%s)", wEditQ.Code, wEditQ.Body.String())
+	}
+	wDelQ := doLang("DELETE", fmt.Sprintf("/api/teacher/questions/%d", qID), teacherBToken, "vi", nil)
+	if wDelQ.Code != http.StatusForbidden || parseJSON(t, wDelQ)["code"] != "PERMISSION_DENIED" {
+		t.Fatalf("foreign delete question: want 403 PERMISSION_DENIED, got %d (%s)", wDelQ.Code, wDelQ.Body.String())
+	}
+
+	// Publish & let student start, then Teacher B tries to update score / reset -> 403 PERMISSION_DENIED
+	do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/exams/%d/publish", examID), teacherAToken, nil)
+	studentToken := loginUser(t, srv, "student@test.com", "123456")
+	wStart := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examID), studentToken, gin.H{"confirmed": true})
+	attemptID := uint(parseJSON(t, wStart)["attempt"].(map[string]interface{})["id"].(float64))
+
+	wScore := doLang("PATCH", fmt.Sprintf("/api/teacher/attempts/%d/score", attemptID), teacherBToken, "en", gin.H{"score": 5})
+	if wScore.Code != http.StatusForbidden || parseJSON(t, wScore)["code"] != "PERMISSION_DENIED" {
+		t.Fatalf("foreign update score: want 403 PERMISSION_DENIED, got %d (%s)", wScore.Code, wScore.Body.String())
+	}
+	wReset := doLang("DELETE", fmt.Sprintf("/api/teacher/attempts/%d", attemptID), teacherBToken, "en", nil)
+	if wReset.Code != http.StatusForbidden || parseJSON(t, wReset)["code"] != "PERMISSION_DENIED" {
+		t.Fatalf("foreign reset attempt: want 403 PERMISSION_DENIED, got %d (%s)", wReset.Code, wReset.Body.String())
+	}
+
+	// 5. AutoSubmittedErrorResponse (409) includes request_id, trace_id, code, auto_submitted and localized error
+	config.DB.Model(&models.ExamAttempt{}).Where("id = ?", attemptID).
+		Update("started_at", time.Now().Add(-2*time.Hour))
+	wLateSave := doLang("POST", fmt.Sprintf("/api/student/attempts/%d/save", attemptID), studentToken, "en", gin.H{
+		"question_id": qID, "chosen_option": "A",
+	})
+	if wLateSave.Code != http.StatusConflict {
+		t.Fatalf("late save: want 409, got %d (%s)", wLateSave.Code, wLateSave.Body.String())
+	}
+	resLate := parseJSON(t, wLateSave)
+	if resLate["auto_submitted"] != true || resLate["code"] != "EXAM_SUBMISSION_WINDOW_CLOSED" ||
+		resLate["request_id"] == "" || resLate["trace_id"] == "" ||
+		resLate["error"] != "Time is up. Your exam has been automatically submitted." {
+		t.Errorf("unexpected 409 AutoSubmittedErrorResponse: %+v", resLate)
 	}
 }

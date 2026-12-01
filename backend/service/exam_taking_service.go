@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
@@ -15,36 +16,36 @@ import (
 )
 
 var (
-	ErrParticipationNotConfirmed = errors.New("Confirm participation before starting the exam")
-	ErrExamCodeRequired          = errors.New("Query parameter 'code' is required")
-	ErrExamNotFoundOrUnpublished = errors.New("Exam not found or not published")
-	ErrExamNotPublished          = errors.New("Exam is not published")
-	ErrExamNotStarted            = errors.New("Exam has not started yet")
-	ErrExamEnded                 = errors.New("Exam has already ended")
-	ErrExamNotEnrolled           = errors.New("You are not enrolled in the classroom for this exam")
-	ErrExamAlreadySubmitted      = errors.New("You have already submitted this exam")
-	ErrAttemptAlreadySubmitted   = errors.New("Attempt is already submitted")
-	ErrExamAlreadySubmittedShort = errors.New("Exam already submitted")
-	ErrExamNotSubmitted          = errors.New("Exam not yet submitted")
-	ErrSubmissionWindowClosed    = errors.New("Submission window closed")
-	ErrNoAnswersProvided         = errors.New("No answers provided")
-	ErrQuestionNotInExam         = errors.New("Question does not belong to this exam")
-	ErrInvalidChosenOption       = errors.New("Invalid chosen option: must be A, B, C, or D")
+	ErrParticipationNotConfirmed = apperror.ErrParticipationNotConfirmed
+	ErrExamCodeRequired          = apperror.ErrExamCodeRequired
+	ErrExamNotFoundOrUnpublished = apperror.ErrExamNotFoundOrUnpublished
+	ErrExamNotPublished          = apperror.ErrExamNotPublished
+	ErrExamNotStarted            = apperror.ErrExamNotStarted
+	ErrExamEnded                 = apperror.ErrExamEnded
+	ErrExamNotEnrolled           = apperror.ErrExamNotEnrolled
+	ErrExamAlreadySubmitted      = apperror.ErrExamAlreadySubmitted
+	ErrAttemptAlreadySubmitted   = apperror.ErrExamAlreadySubmitted
+	ErrExamAlreadySubmittedShort = apperror.ErrExamAlreadySubmitted
+	ErrExamNotSubmitted          = apperror.ErrExamNotSubmitted
+	ErrSubmissionWindowClosed    = apperror.ErrSubmissionWindowClosed
+	ErrNoAnswersProvided         = apperror.ErrNoAnswersProvided
+	ErrQuestionNotInExam         = apperror.ErrQuestionNotInExam
+	ErrInvalidChosenOption       = apperror.ErrInvalidChosenOption
 )
 
 const saveGracePeriod = 5 * time.Second
 
 type ExamTakingService interface {
-	GetAvailableExams(studentID uint, query dto.PaginationQuery) ([]map[string]interface{}, int64, error)
-	LookupExam(studentID uint, query dto.LookupExamQuery) (map[string]interface{}, error)
+	GetAvailableExams(studentID uint, query dto.PaginationQuery) ([]dto.AvailableExamItem, int64, error)
+	LookupExam(studentID uint, query dto.LookupExamQuery) (*dto.LookupExamResponse, error)
 	StartExam(studentID, examID uint, req dto.StartExamRequest) (*dto.StartExamResponse, error)
 	SaveAnswers(studentID, attemptID uint, req dto.SaveAnswersRequest) error
-	RecordViolation(studentID, attemptID uint, req dto.ViolationRequest) (map[string]interface{}, error)
+	RecordViolation(studentID, attemptID uint, req dto.ViolationRequest) (*dto.ViolationResponse, error)
 	SubmitExam(studentID, attemptID uint, req dto.SubmitExamRequest) (*models.ExamAttempt, error)
-	GetResult(studentID, attemptID uint) (map[string]interface{}, error)
-	ListAttempts(studentID uint, query dto.PaginationQuery) ([]map[string]interface{}, int64, error)
+	GetResult(studentID, attemptID uint) (*dto.StudentExamResultResponse, error)
+	ListAttempts(studentID uint, query dto.PaginationQuery) ([]dto.StudentAttemptListItem, int64, error)
 	AutoSubmitExpiredAttempts() error
-	GetExamSchedule(userID uint, role string) (map[string]interface{}, error)
+	GetExamSchedule(userID uint, role string) (*dto.ExamScheduleResponse, error)
 }
 
 type examTakingService struct {
@@ -143,7 +144,7 @@ func (s *examTakingService) gradeAttemptInTransaction(attemptID uint) error {
 	return s.examRepo.GradeAttemptAtomic(attemptID, updatedAnswers, attempt)
 }
 
-func (s *examTakingService) GetAvailableExams(studentID uint, query dto.PaginationQuery) ([]map[string]interface{}, int64, error) {
+func (s *examTakingService) GetAvailableExams(studentID uint, query dto.PaginationQuery) ([]dto.AvailableExamItem, int64, error) {
 	query.Normalize(20)
 
 	// Auto submit expired attempts for student
@@ -171,7 +172,7 @@ func (s *examTakingService) GetAvailableExams(studentID uint, query dto.Paginati
 	}
 
 	now := time.Now()
-	items := make([]map[string]interface{}, 0, len(exams))
+	items := make([]dto.AvailableExamItem, 0, len(exams))
 
 	for _, exam := range exams {
 		var examTimeStatus string
@@ -205,21 +206,21 @@ func (s *examTakingService) GetAvailableExams(studentID uint, query dto.Paginati
 
 		qCount, qPoints, _ := s.examRepo.GetQuestionStats(exam.ID)
 
-		item := map[string]interface{}{
-			"id":             exam.ID,
-			"exam_code":      exam.ExamCode,
-			"title":          exam.Title,
-			"description":    exam.Description,
-			"duration":       exam.Duration,
-			"start_time":     exam.StartTime,
-			"end_time":       exam.EndTime,
-			"question_count": qCount,
-			"total_points":   qPoints,
-			"exam_status":    examTimeStatus,
-			"attempt_status": attemptStatus,
+		item := dto.AvailableExamItem{
+			ID:            exam.ID,
+			ExamCode:      exam.ExamCode,
+			Title:         exam.Title,
+			Description:   exam.Description,
+			Duration:      exam.Duration,
+			StartTime:     exam.StartTime,
+			EndTime:       exam.EndTime,
+			QuestionCount: qCount,
+			TotalPoints:   qPoints,
+			ExamStatus:    examTimeStatus,
+			AttemptStatus: attemptStatus,
 		}
 		if hasAttempt {
-			item["attempt"] = attempt
+			item.Attempt = attempt
 		}
 		items = append(items, item)
 	}
@@ -227,7 +228,7 @@ func (s *examTakingService) GetAvailableExams(studentID uint, query dto.Paginati
 	return items, total, nil
 }
 
-func (s *examTakingService) LookupExam(studentID uint, query dto.LookupExamQuery) (map[string]interface{}, error) {
+func (s *examTakingService) LookupExam(studentID uint, query dto.LookupExamQuery) (*dto.LookupExamResponse, error) {
 	code := strings.ToUpper(strings.TrimSpace(query.Code))
 	if code == "" {
 		return nil, ErrExamCodeRequired
@@ -295,15 +296,15 @@ func (s *examTakingService) LookupExam(studentID uint, query dto.LookupExamQuery
 
 	qCount, qPoints, _ := s.examRepo.GetQuestionStats(exam.ID)
 
-	res := map[string]interface{}{
-		"exam":           exam,
-		"question_count": qCount,
-		"total_points":   qPoints,
-		"exam_status":    examTimeStatus,
-		"attempt_status": attemptStatus,
+	res := &dto.LookupExamResponse{
+		Exam:          exam,
+		QuestionCount: qCount,
+		TotalPoints:   qPoints,
+		ExamStatus:    examTimeStatus,
+		AttemptStatus: attemptStatus,
 	}
 	if hasAttempt {
-		res["attempt"] = attempt
+		res.Attempt = attempt
 	}
 	return res, nil
 }
@@ -517,7 +518,7 @@ func (s *examTakingService) SaveAnswers(studentID, attemptID uint, req dto.SaveA
 	return s.examRepo.UpdateAttempt(attempt)
 }
 
-func (s *examTakingService) RecordViolation(studentID, attemptID uint, req dto.ViolationRequest) (map[string]interface{}, error) {
+func (s *examTakingService) RecordViolation(studentID, attemptID uint, req dto.ViolationRequest) (*dto.ViolationResponse, error) {
 	attempt, err := s.examRepo.FindAttemptByID(attemptID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -552,12 +553,12 @@ func (s *examTakingService) RecordViolation(studentID, attemptID uint, req dto.V
 		_ = s.examRepo.UpdateAttempt(attempt)
 	}
 
-	return map[string]interface{}{
-		"message":         "Violation recorded",
-		"violation_count": attempt.ViolationCount,
-		"auto_submitted":  autoSubmitted,
-		"attempt":         *attempt,
-		"max_violations":  3,
+	return &dto.ViolationResponse{
+		Message:        "Violation recorded",
+		ViolationCount: attempt.ViolationCount,
+		AutoSubmitted:  autoSubmitted,
+		Attempt:        *attempt,
+		MaxViolations:  3,
 	}, nil
 }
 
@@ -641,7 +642,7 @@ func (s *examTakingService) SubmitExam(studentID, attemptID uint, req dto.Submit
 	return updated, nil
 }
 
-func (s *examTakingService) GetResult(studentID, attemptID uint) (map[string]interface{}, error) {
+func (s *examTakingService) GetResult(studentID, attemptID uint) (*dto.StudentExamResultResponse, error) {
 	attempt, err := s.examRepo.FindAttemptByID(attemptID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -681,24 +682,10 @@ func (s *examTakingService) GetResult(studentID, attemptID uint) (map[string]int
 		ansMap[a.QuestionID] = a
 	}
 
-	type AnswerDetail struct {
-		QuestionID    uint    `json:"question_id"`
-		Prompt        string  `json:"prompt"`
-		OptionA       string  `json:"option_a"`
-		OptionB       string  `json:"option_b"`
-		OptionC       string  `json:"option_c"`
-		OptionD       string  `json:"option_d"`
-		CorrectOption *string `json:"correct_option,omitempty"`
-		ChosenOption  *string `json:"chosen_option"`
-		IsCorrect     bool    `json:"is_correct"`
-		PointsAwarded float64 `json:"points_awarded"`
-		Points        float64 `json:"points"`
-	}
-
-	answers := make([]AnswerDetail, 0, len(questions))
+	answers := make([]dto.ExamResultAnswerDetail, 0, len(questions))
 	for _, q := range questions {
 		ans, has := ansMap[q.ID]
-		detail := AnswerDetail{
+		detail := dto.ExamResultAnswerDetail{
 			QuestionID: q.ID,
 			Prompt:     q.Prompt,
 			OptionA:    q.OptionA,
@@ -719,22 +706,22 @@ func (s *examTakingService) GetResult(studentID, attemptID uint) (map[string]int
 		answers = append(answers, detail)
 	}
 
-	return map[string]interface{}{
-		"attempt":              attempt,
-		"exam":                 exam,
-		"show_correct_answers": showCorrectAnswers,
-		"answers":              answers,
+	return &dto.StudentExamResultResponse{
+		Attempt:            attempt,
+		Exam:               exam,
+		ShowCorrectAnswers: showCorrectAnswers,
+		Answers:            answers,
 	}, nil
 }
 
-func (s *examTakingService) ListAttempts(studentID uint, query dto.PaginationQuery) ([]map[string]interface{}, int64, error) {
+func (s *examTakingService) ListAttempts(studentID uint, query dto.PaginationQuery) ([]dto.StudentAttemptListItem, int64, error) {
 	query.Normalize(20)
 	attempts, total, err := s.examRepo.ListAttemptsByUserIDPaginated(studentID, query.Page, query.PageSize)
 	if err != nil {
 		return nil, 0, err
 	}
 	pointsCache := make(map[uint]float64)
-	res := make([]map[string]interface{}, 0, len(attempts))
+	res := make([]dto.StudentAttemptListItem, 0, len(attempts))
 	for _, a := range attempts {
 		totalPoints, ok := pointsCache[a.ExamID]
 		if !ok {
@@ -742,23 +729,23 @@ func (s *examTakingService) ListAttempts(studentID uint, query dto.PaginationQue
 			totalPoints = pts
 			pointsCache[a.ExamID] = pts
 		}
-		item := map[string]interface{}{
-			"id":              a.ID,
-			"exam_id":         a.ExamID,
-			"user_id":         a.UserID,
-			"status":          a.Status,
-			"score":           a.Score,
-			"total_points":    totalPoints,
-			"teacher_note":    a.TeacherNote,
-			"violation_count": a.ViolationCount,
-			"correct_count":   a.CorrectCount,
-			"wrong_count":     a.WrongCount,
-			"started_at":      a.StartedAt,
-			"last_saved_at":   a.LastSavedAt,
-			"submitted_at":    a.SubmittedAt,
-			"exam_title":      a.Exam.Title,
-			"exam_code":       a.Exam.ExamCode,
-			"exam_duration":   a.Exam.Duration,
+		item := dto.StudentAttemptListItem{
+			ID:             a.ID,
+			ExamID:         a.ExamID,
+			UserID:         a.UserID,
+			Status:         a.Status,
+			Score:          a.Score,
+			TotalPoints:    totalPoints,
+			TeacherNote:    a.TeacherNote,
+			ViolationCount: a.ViolationCount,
+			CorrectCount:   a.CorrectCount,
+			WrongCount:     a.WrongCount,
+			StartedAt:      a.StartedAt,
+			LastSavedAt:    a.LastSavedAt,
+			SubmittedAt:    a.SubmittedAt,
+			ExamTitle:      a.Exam.Title,
+			ExamCode:       a.Exam.ExamCode,
+			ExamDuration:   a.Exam.Duration,
 		}
 		res = append(res, item)
 	}
@@ -782,7 +769,7 @@ func (s *examTakingService) AutoSubmitExpiredAttempts() error {
 	return nil
 }
 
-func (s *examTakingService) GetExamSchedule(userID uint, role string) (map[string]interface{}, error) {
+func (s *examTakingService) GetExamSchedule(userID uint, role string) (*dto.ExamScheduleResponse, error) {
 	now := time.Now()
 	var exams []models.Exam
 	var err error
@@ -802,9 +789,9 @@ func (s *examTakingService) GetExamSchedule(userID uint, role string) (map[strin
 		return nil, err
 	}
 
-	ongoing := make([]map[string]interface{}, 0)
-	upcoming := make([]map[string]interface{}, 0)
-	past := make([]map[string]interface{}, 0)
+	ongoing := make([]dto.ExamScheduleItem, 0)
+	upcoming := make([]dto.ExamScheduleItem, 0)
+	past := make([]dto.ExamScheduleItem, 0)
 
 	classrooms, _ := s.examRepo.GetAllClassrooms()
 	classMap := make(map[uint]models.Classroom)
@@ -855,29 +842,29 @@ func (s *examTakingService) GetExamSchedule(userID uint, role string) (map[strin
 			}
 		}
 
-		item := map[string]interface{}{
-			"id":                exam.ID,
-			"exam_code":         exam.ExamCode,
-			"title":             exam.Title,
-			"description":       exam.Description,
-			"duration":          exam.Duration,
-			"start_time":        exam.StartTime,
-			"end_time":          exam.EndTime,
-			"status":            exam.Status,
-			"classroom_id":      exam.ClassroomID,
-			"classroom_name":    className,
-			"classroom_code":    classCode,
-			"teacher_id":        exam.TeacherID,
-			"teacher_name":      teacherName,
-			"question_count":    qCount,
-			"total_points":      qPoints,
-			"countdown_seconds": countdownSeconds,
-			"time_status":       timeStatus,
+		item := dto.ExamScheduleItem{
+			ID:               exam.ID,
+			ExamCode:         exam.ExamCode,
+			Title:            exam.Title,
+			Description:      exam.Description,
+			Duration:         exam.Duration,
+			StartTime:        exam.StartTime,
+			EndTime:          exam.EndTime,
+			Status:           exam.Status,
+			ClassroomID:      exam.ClassroomID,
+			ClassroomName:    className,
+			ClassroomCode:    classCode,
+			TeacherID:        exam.TeacherID,
+			TeacherName:      teacherName,
+			QuestionCount:    qCount,
+			TotalPoints:      qPoints,
+			CountdownSeconds: countdownSeconds,
+			TimeStatus:       timeStatus,
 		}
 
 		if role == models.RoleTeacher {
 			attemptsCount, _ := s.examRepo.CountAttemptsByExamID(exam.ID)
-			item["total_attempts"] = attemptsCount
+			item.TotalAttempts = &attemptsCount
 		} else {
 			attempt, err := s.examRepo.FindAttemptByExamAndUser(exam.ID, userID)
 			if err == nil && attempt != nil {
@@ -888,20 +875,22 @@ func (s *examTakingService) GetExamSchedule(userID uint, role string) (map[strin
 						}
 					}
 				}
-				item["attempt_id"] = attempt.ID
+				attemptID := attempt.ID
+				item.AttemptID = &attemptID
 				if attempt.Status == "completed" {
-					item["attempt_status"] = "submitted"
-					item["score"] = attempt.Score
+					item.AttemptStatus = "submitted"
+					score := attempt.Score
+					item.Score = &score
 				} else {
 					deadline := attemptDeadline(attempt.StartedAt, exam)
 					if !now.Before(deadline) {
-						item["attempt_status"] = "time_up"
+						item.AttemptStatus = "time_up"
 					} else {
-						item["attempt_status"] = "in_progress"
+						item.AttemptStatus = "in_progress"
 					}
 				}
 			} else {
-				item["attempt_status"] = "not_attempted"
+				item.AttemptStatus = "not_attempted"
 			}
 		}
 
@@ -915,16 +904,16 @@ func (s *examTakingService) GetExamSchedule(userID uint, role string) (map[strin
 		}
 	}
 
-	return map[string]interface{}{
-		"role":     role,
-		"ongoing":  ongoing,
-		"upcoming": upcoming,
-		"past":     past,
-		"summary": map[string]interface{}{
-			"ongoing_count":  len(ongoing),
-			"upcoming_count": len(upcoming),
-			"past_count":     len(past),
-			"total":          len(ongoing) + len(upcoming) + len(past),
+	return &dto.ExamScheduleResponse{
+		Role:     role,
+		Ongoing:  ongoing,
+		Upcoming: upcoming,
+		Past:     past,
+		Summary: dto.ExamScheduleSummary{
+			OngoingCount:  len(ongoing),
+			UpcomingCount: len(upcoming),
+			PastCount:     len(past),
+			Total:         len(ongoing) + len(upcoming) + len(past),
 		},
 	}, nil
 }

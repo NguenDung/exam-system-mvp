@@ -35,9 +35,9 @@ type AppealRepository interface {
 	UpdateAppeal(appeal *models.Appeal) error
 	ListAppealsByExam(filter ExamAppealsFilter) ([]models.Appeal, int64, error)
 	ListTeacherAppealsByExam(filter ExamAppealsFilter) ([]dto.TeacherAppealItem, int64, error)
-	GetTeacherAppealDetail(appealID, teacherID uint) (map[string]interface{}, error)
-	GetStudentHistory(filter StudentHistoryFilter) ([]map[string]interface{}, int64, error)
-	GetSubmissionDetail(submissionID, studentID uint) (*models.ExamAttempt, *models.Exam, []map[string]interface{}, []models.Appeal, float64, error)
+	GetTeacherAppealDetail(appealID, teacherID uint) (*dto.TeacherAppealDetailResponse, error)
+	GetStudentHistory(filter StudentHistoryFilter) ([]dto.StudentHistoryItem, int64, error)
+	GetSubmissionDetail(submissionID, studentID uint) (*models.ExamAttempt, *models.Exam, []dto.StudentHistoryAnswerDetail, []models.Appeal, float64, error)
 }
 
 type gormAppealRepository struct {
@@ -148,7 +148,7 @@ func (r *gormAppealRepository) ListTeacherAppealsByExam(filter ExamAppealsFilter
 	return items, total, nil
 }
 
-func (r *gormAppealRepository) GetTeacherAppealDetail(appealID, teacherID uint) (map[string]interface{}, error) {
+func (r *gormAppealRepository) GetTeacherAppealDetail(appealID, teacherID uint) (*dto.TeacherAppealDetailResponse, error) {
 	var appeal models.Appeal
 	if err := r.db.Where(`
 		id = ? AND teacher_id = ?
@@ -177,21 +177,7 @@ func (r *gormAppealRepository) GetTeacherAppealDetail(appealID, teacherID uint) 
 	_ = r.db.Model(&models.Question{}).Where("exam_id = ?", exam.ID).
 		Select("COALESCE(SUM(points), 0)").Scan(&maxScore)
 
-	type TeacherAppealAnswer struct {
-		QuestionID    uint    `json:"question_id"`
-		SortOrder     int     `json:"sort_order"`
-		Prompt        string  `json:"prompt"`
-		OptionA       string  `json:"option_a"`
-		OptionB       string  `json:"option_b"`
-		OptionC       string  `json:"option_c"`
-		OptionD       string  `json:"option_d"`
-		ChosenOption  *string `json:"chosen_option"`
-		CorrectOption string  `json:"correct_option"`
-		IsCorrect     bool    `json:"is_correct"`
-		Points        float64 `json:"points"`
-	}
-
-	answers := make([]TeacherAppealAnswer, 0)
+	answers := make([]dto.TeacherAppealAnswerDetail, 0)
 	_ = r.db.Table("questions q").
 		Select(`
 			q.id AS question_id, q.sort_order, q.prompt,
@@ -203,25 +189,25 @@ func (r *gormAppealRepository) GetTeacherAppealDetail(appealID, teacherID uint) 
 		Order("q.sort_order ASC, q.id ASC").
 		Scan(&answers)
 
-	return map[string]interface{}{
-		"appeal":  appeal,
-		"student": student,
-		"exam": map[string]interface{}{
-			"id":    exam.ID,
-			"title": exam.Title,
+	return &dto.TeacherAppealDetailResponse{
+		Appeal:  appeal,
+		Student: student,
+		Exam: dto.TeacherAppealExamSummary{
+			ID:    exam.ID,
+			Title: exam.Title,
 		},
-		"submission": map[string]interface{}{
-			"id":           attempt.ID,
-			"score":        attempt.Score,
-			"max_score":    maxScore,
-			"started_at":   attempt.StartedAt,
-			"submitted_at": attempt.SubmittedAt,
+		Submission: dto.TeacherAppealSubmissionSummary{
+			ID:          attempt.ID,
+			Score:       attempt.Score,
+			MaxScore:    maxScore,
+			StartedAt:   attempt.StartedAt,
+			SubmittedAt: attempt.SubmittedAt,
 		},
-		"answers": answers,
+		Answers: answers,
 	}, nil
 }
 
-func (r *gormAppealRepository) GetStudentHistory(filter StudentHistoryFilter) ([]map[string]interface{}, int64, error) {
+func (r *gormAppealRepository) GetStudentHistory(filter StudentHistoryFilter) ([]dto.StudentHistoryItem, int64, error) {
 	query := r.db.Table("exam_attempts ea").
 		Joins("JOIN exams e ON e.id = ea.exam_id").
 		Where("ea.user_id = ? AND ea.status = ?", filter.StudentID, "completed")
@@ -282,30 +268,30 @@ func (r *gormAppealRepository) GetStudentHistory(filter StudentHistoryFilter) ([
 		return nil, 0, err
 	}
 
-	res := make([]map[string]interface{}, 0, len(rows))
+	res := make([]dto.StudentHistoryItem, 0, len(rows))
 	for _, rRow := range rows {
 		appealStatus := rRow.AppealStatus
 		if appealStatus == "" {
 			appealStatus = "NOT_SUBMITTED"
 		}
-		res = append(res, map[string]interface{}{
-			"submission_id": rRow.SubmissionID,
-			"exam_id":       rRow.ExamID,
-			"exam_title":    rRow.ExamTitle,
-			"published_at":  rRow.PublishedAt,
-			"started_at":    rRow.StartedAt,
-			"submitted_at":  rRow.SubmittedAt,
-			"score":         rRow.Score,
-			"max_score":     rRow.MaxScore,
-			"appeal_status": appealStatus,
-			"appeal_count":  rRow.AppealCount,
+		res = append(res, dto.StudentHistoryItem{
+			SubmissionID: rRow.SubmissionID,
+			ExamID:       rRow.ExamID,
+			ExamTitle:    rRow.ExamTitle,
+			PublishedAt:  rRow.PublishedAt,
+			StartedAt:    rRow.StartedAt,
+			SubmittedAt:  rRow.SubmittedAt,
+			Score:        rRow.Score,
+			MaxScore:     rRow.MaxScore,
+			AppealStatus: appealStatus,
+			AppealCount:  rRow.AppealCount,
 		})
 	}
 
 	return res, total, nil
 }
 
-func (r *gormAppealRepository) GetSubmissionDetail(submissionID, studentID uint) (*models.ExamAttempt, *models.Exam, []map[string]interface{}, []models.Appeal, float64, error) {
+func (r *gormAppealRepository) GetSubmissionDetail(submissionID, studentID uint) (*models.ExamAttempt, *models.Exam, []dto.StudentHistoryAnswerDetail, []models.Appeal, float64, error) {
 	var attempt models.ExamAttempt
 	if err := r.db.Where("id = ? AND user_id = ? AND status = 'completed'", submissionID, studentID).First(&attempt).Error; err != nil {
 		return nil, nil, nil, nil, 0, err
@@ -316,22 +302,22 @@ func (r *gormAppealRepository) GetSubmissionDetail(submissionID, studentID uint)
 		return nil, nil, nil, nil, 0, err
 	}
 
-	type HistoryAnswer struct {
-		QuestionID    uint    `json:"question_id"`
-		SortOrder     int     `json:"sort_order"`
-		Prompt        string  `json:"prompt"`
-		OptionA       string  `json:"option_a"`
-		OptionB       string  `json:"option_b"`
-		OptionC       string  `json:"option_c"`
-		OptionD       string  `json:"option_d"`
-		ChosenOption  *string `json:"chosen_option"`
-		CorrectOption string  `json:"correct_option"`
-		IsCorrect     bool    `json:"is_correct"`
-		Points        float64 `json:"points"`
-		PointsAwarded float64 `json:"points_awarded"`
+	type historyAnswerRow struct {
+		QuestionID    uint
+		SortOrder     int
+		Prompt        string
+		OptionA       string
+		OptionB       string
+		OptionC       string
+		OptionD       string
+		ChosenOption  *string
+		CorrectOption string
+		IsCorrect     bool
+		Points        float64
+		PointsAwarded float64
 	}
 
-	var answers []HistoryAnswer
+	var answers []historyAnswerRow
 	err := r.db.Table("questions q").
 		Select(`
 			q.id AS question_id, q.sort_order, q.prompt,
@@ -355,21 +341,22 @@ func (r *gormAppealRepository) GetSubmissionDetail(submissionID, studentID uint)
 	_ = r.db.Where("submission_id = ? AND student_id = ?", attempt.ID, studentID).
 		Order("created_at DESC, id DESC").Find(&appeals)
 
-	ansList := make([]map[string]interface{}, 0, len(answers))
+	ansList := make([]dto.StudentHistoryAnswerDetail, 0, len(answers))
 	for _, a := range answers {
-		ansList = append(ansList, map[string]interface{}{
-			"question_id":    a.QuestionID,
-			"sort_order":     a.SortOrder,
-			"prompt":         a.Prompt,
-			"option_a":       a.OptionA,
-			"option_b":       a.OptionB,
-			"option_c":       a.OptionC,
-			"option_d":       a.OptionD,
-			"chosen_option":  a.ChosenOption,
-			"correct_option": a.CorrectOption,
-			"is_correct":     a.IsCorrect,
-			"points":         a.Points,
-			"points_awarded": a.PointsAwarded,
+		cOpt := a.CorrectOption
+		ansList = append(ansList, dto.StudentHistoryAnswerDetail{
+			QuestionID:    a.QuestionID,
+			SortOrder:     a.SortOrder,
+			Prompt:        a.Prompt,
+			OptionA:       a.OptionA,
+			OptionB:       a.OptionB,
+			OptionC:       a.OptionC,
+			OptionD:       a.OptionD,
+			ChosenOption:  a.ChosenOption,
+			CorrectOption: &cOpt,
+			IsCorrect:     a.IsCorrect,
+			Points:        a.Points,
+			PointsAwarded: a.PointsAwarded,
 		})
 	}
 

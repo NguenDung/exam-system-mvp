@@ -1,8 +1,7 @@
 package handlers
 
 import (
-	"errors"
-
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/response"
@@ -46,18 +45,14 @@ func toUserProfileResponse(user *models.User) dto.UserProfileResponse {
 func (h *UserHandler) GetProfile(c *gin.Context) {
 	userIDVal, exists := c.Get("user_id")
 	if !exists {
-		response.Unauthorized(c, "Unauthorized")
+		response.FromError(c, apperror.ErrUnauthorized)
 		return
 	}
 	userID := userIDVal.(uint)
 
 	user, err := h.userService.GetProfile(userID)
 	if err != nil {
-		if errors.Is(err, service.ErrUserNotFound) {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err, "Failed to load user profile")
+		response.FromError(c, err)
 		return
 	}
 
@@ -76,11 +71,12 @@ func (h *UserHandler) GetProfile(c *gin.Context) {
 // @Success 200 {object} dto.UserProfileEnvelope
 // @Failure 400 {object} dto.ErrorResponse
 // @Failure 404 {object} dto.ErrorResponse
+// @Failure 413 {object} dto.ErrorResponse
 // @Router /api/profile [put]
 func (h *UserHandler) UpdateProfile(c *gin.Context) {
 	userIDVal, exists := c.Get("user_id")
 	if !exists {
-		response.Unauthorized(c, "Unauthorized")
+		response.FromError(c, apperror.ErrUnauthorized)
 		return
 	}
 	userID := userIDVal.(uint)
@@ -93,19 +89,12 @@ func (h *UserHandler) UpdateProfile(c *gin.Context) {
 
 	user, err := h.userService.UpdateProfile(userID, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrUserNotFound):
-			response.NotFound(c, err.Error())
-		case errors.Is(err, service.ErrEmptyFullName), errors.Is(err, service.ErrInvalidPassword):
-			response.BadRequest(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to update profile")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.OK(c, dto.UserProfileEnvelope{
-		Message: "Profile updated successfully",
+		Message: response.T(c, "msg.user.profile_updated"),
 		User:    toUserProfileResponse(user),
 	})
 }
@@ -134,7 +123,7 @@ func (h *UserHandler) GetDirectory(c *gin.Context) {
 
 	users, total, err := h.userService.GetDirectory(query)
 	if err != nil {
-		response.InternalError(c, err, "Failed to fetch directory")
+		response.FromError(c, err)
 		return
 	}
 
@@ -175,23 +164,12 @@ func (h *UserHandler) TeacherUpdateUserRole(c *gin.Context) {
 
 	user, err := h.userService.UpdateUserRole(teacherID, targetID, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrCannotChangeOwnRole), errors.Is(err, service.ErrInvalidRole):
-			response.BadRequest(c, err.Error())
-		case errors.Is(err, service.ErrCannotDemotePrimaryTeacher):
-			response.Forbidden(c, err.Error())
-		case errors.Is(err, service.ErrTeacherHasOwnedResources):
-			response.Conflict(c, err.Error())
-		case errors.Is(err, service.ErrUserNotFound):
-			response.NotFound(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to update user role")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.OK(c, dto.UserRoleUpdatedResponse{
-		Message: "User role updated successfully",
+		Message: response.T(c, "msg.user.role_updated"),
 		User: dto.UserSummaryResponse{
 			ID:       user.ID,
 			FullName: user.FullName,

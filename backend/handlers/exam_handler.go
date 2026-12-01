@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -42,19 +41,12 @@ func (h *ExamHandler) TeacherCreateExam(c *gin.Context) {
 
 	exam, err := h.examService.CreateExam(teacherID, req)
 	if err != nil {
-		if errors.Is(err, service.ErrInvalidTimeRange) ||
-			errors.Is(err, service.ErrInvalidDuration) ||
-			errors.Is(err, service.ErrInvalidClassroom) ||
-			errors.Is(err, service.ErrInvalidTitle) {
-			response.BadRequest(c, err.Error())
-		} else {
-			response.InternalError(c, err, "Failed to create exam")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.Created(c, dto.ExamEnvelope{
-		Message: "Exam created successfully",
+		Message: response.T(c, "msg.exam.created"),
 		Exam:    exam,
 	})
 }
@@ -82,7 +74,7 @@ func (h *ExamHandler) TeacherListExams(c *gin.Context) {
 
 	exams, total, err := h.examService.ListExams(teacherID, query)
 	if err != nil {
-		response.InternalError(c, err, "Failed to load exams")
+		response.FromError(c, err)
 		return
 	}
 
@@ -112,11 +104,7 @@ func (h *ExamHandler) TeacherGetExam(c *gin.Context) {
 
 	exam, err := h.examService.GetExam(teacherID, examID)
 	if err != nil {
-		if errors.Is(err, service.ErrExamNotFound) {
-			response.NotFound(c, "Exam not found")
-			return
-		}
-		response.InternalError(c, err, "Failed to load exam")
+		response.FromError(c, err)
 		return
 	}
 
@@ -134,6 +122,8 @@ func (h *ExamHandler) TeacherGetExam(c *gin.Context) {
 // @Success 200 {object} dto.ExamEnvelope
 // @Failure 400 {object} dto.ErrorResponse
 // @Failure 404 {object} dto.ErrorResponse
+// @Failure 409 {object} dto.ErrorResponse
+// @Failure 422 {object} dto.ErrorResponse
 // @Router /api/teacher/exams/{id} [put]
 func (h *ExamHandler) TeacherUpdateExam(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
@@ -152,25 +142,12 @@ func (h *ExamHandler) TeacherUpdateExam(c *gin.Context) {
 
 	exam, err := h.examService.UpdateExam(teacherID, examID, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrExamNotFound):
-			response.NotFound(c, "Exam not found")
-		case errors.Is(err, service.ErrInvalidTimeRange),
-			errors.Is(err, service.ErrInvalidDuration),
-			errors.Is(err, service.ErrInvalidClassroom),
-			errors.Is(err, service.ErrInvalidExamStatus),
-			errors.Is(err, service.ErrInvalidExamState),
-			errors.Is(err, service.ErrNoQuestionsInExam),
-			errors.Is(err, service.ErrInvalidTitle):
-			response.BadRequest(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to update exam")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.OK(c, dto.ExamEnvelope{
-		Message: "Exam updated successfully",
+		Message: response.T(c, "msg.exam.updated"),
 		Exam:    exam,
 	})
 }
@@ -194,15 +171,11 @@ func (h *ExamHandler) TeacherDeleteExam(c *gin.Context) {
 	}
 
 	if err := h.examService.DeleteExam(teacherID, examID); err != nil {
-		if errors.Is(err, service.ErrExamNotFound) {
-			response.NotFound(c, "Exam not found")
-			return
-		}
-		response.InternalError(c, err, "Failed to delete exam")
+		response.FromError(c, err)
 		return
 	}
 
-	response.Message(c, "Exam deleted successfully")
+	response.MessageKey(c, "msg.exam.deleted")
 }
 
 // TeacherPublishExam godoc
@@ -212,8 +185,8 @@ func (h *ExamHandler) TeacherDeleteExam(c *gin.Context) {
 // @Security BearerAuth
 // @Param id path int true "ID đề thi"
 // @Success 200 {object} dto.ExamEnvelope
-// @Failure 400 {object} dto.ErrorResponse
 // @Failure 404 {object} dto.ErrorResponse
+// @Failure 422 {object} dto.ErrorResponse
 // @Router /api/teacher/exams/{id}/publish [patch]
 func (h *ExamHandler) TeacherPublishExam(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
@@ -226,19 +199,12 @@ func (h *ExamHandler) TeacherPublishExam(c *gin.Context) {
 
 	exam, err := h.examService.PublishExam(teacherID, examID)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrNoQuestionsInExam):
-			response.BadRequest(c, err.Error())
-		case errors.Is(err, service.ErrExamNotFound):
-			response.NotFound(c, "Exam not found")
-		default:
-			response.InternalError(c, err, "Failed to publish exam")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.OK(c, dto.ExamEnvelope{
-		Message: "Exam published successfully",
+		Message: response.T(c, "msg.exam.published"),
 		Exam:    exam,
 	})
 }
@@ -253,6 +219,8 @@ func (h *ExamHandler) TeacherPublishExam(c *gin.Context) {
 // @Param request body dto.AddQuestionsRequest true "Danh sách câu hỏi"
 // @Success 201 {object} dto.QuestionsListResponse
 // @Failure 400 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Failure 409 {object} dto.ErrorResponse
 // @Router /api/teacher/exams/{id}/questions [post]
 func (h *ExamHandler) TeacherAddQuestions(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
@@ -271,22 +239,12 @@ func (h *ExamHandler) TeacherAddQuestions(c *gin.Context) {
 
 	createdQuestions, err := h.examService.AddQuestions(teacherID, examID, req.Questions)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrExamNotFound):
-			response.NotFound(c, err.Error())
-		case errors.Is(err, service.ErrExamNotDraft),
-			errors.Is(err, service.ErrEmptyQuestions),
-			errors.Is(err, service.ErrInvalidQuestion),
-			errors.Is(err, service.ErrInvalidCorrectOpt):
-			response.BadRequest(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to add questions")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.Created(c, dto.QuestionsListResponse{
-		Message:   "Questions added successfully",
+		Message:   response.T(c, "msg.exam.questions_added"),
 		Questions: createdQuestions,
 	})
 }
@@ -297,7 +255,7 @@ func (h *ExamHandler) TeacherAddQuestions(c *gin.Context) {
 // @Produce json
 // @Security BearerAuth
 // @Param id path int true "ID đề thi"
-// @Success 200 {object} map[string]interface{}
+// @Success 200 {object} dto.ExamResultsResponse
 // @Failure 404 {object} dto.ErrorResponse
 // @Router /api/teacher/exams/{id}/results [get]
 func (h *ExamHandler) TeacherGetResults(c *gin.Context) {
@@ -311,11 +269,7 @@ func (h *ExamHandler) TeacherGetResults(c *gin.Context) {
 
 	res, err := h.examService.GetResults(teacherID, examID)
 	if err != nil {
-		if errors.Is(err, service.ErrExamNotFound) {
-			response.NotFound(c, "Exam not found")
-			return
-		}
-		response.InternalError(c, err, "Failed to load exam results")
+		response.FromError(c, err)
 		return
 	}
 
@@ -342,11 +296,7 @@ func (h *ExamHandler) TeacherExportResultsCSV(c *gin.Context) {
 
 	bytesData, fileName, err := h.examService.ExportResultsCSV(teacherID, examID)
 	if err != nil {
-		if errors.Is(err, service.ErrExamNotFound) {
-			response.NotFound(c, "Exam not found")
-			return
-		}
-		response.InternalError(c, err, "Failed to export exam results")
+		response.FromError(c, err)
 		return
 	}
 
@@ -364,7 +314,9 @@ func (h *ExamHandler) TeacherExportResultsCSV(c *gin.Context) {
 // @Param request body dto.UpdateScoreRequest true "Điểm mới và ghi chú"
 // @Success 200 {object} dto.AttemptEnvelope
 // @Failure 400 {object} dto.ErrorResponse
+// @Failure 403 {object} dto.ErrorResponse
 // @Failure 404 {object} dto.ErrorResponse
+// @Failure 409 {object} dto.ErrorResponse
 // @Router /api/teacher/attempts/{id}/score [patch]
 func (h *ExamHandler) TeacherUpdateAttemptScore(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
@@ -383,19 +335,12 @@ func (h *ExamHandler) TeacherUpdateAttemptScore(c *gin.Context) {
 
 	attempt, err := h.examService.UpdateAttemptScore(teacherID, attemptID, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrInvalidScore), errors.Is(err, service.ErrAttemptNotCompleted):
-			response.BadRequest(c, err.Error())
-		case errors.Is(err, service.ErrAttemptNotFound), errors.Is(err, service.ErrPermissionDenied):
-			response.NotFound(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to update attempt score")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.OK(c, dto.AttemptEnvelope{
-		Message: "Attempt score updated successfully",
+		Message: response.T(c, "msg.exam.score_updated"),
 		Attempt: attempt,
 	})
 }
@@ -407,6 +352,7 @@ func (h *ExamHandler) TeacherUpdateAttemptScore(c *gin.Context) {
 // @Security BearerAuth
 // @Param id path int true "ID lượt thi"
 // @Success 200 {object} dto.MessageResponse
+// @Failure 403 {object} dto.ErrorResponse
 // @Failure 404 {object} dto.ErrorResponse
 // @Router /api/teacher/attempts/{id} [delete]
 func (h *ExamHandler) TeacherResetAttempt(c *gin.Context) {
@@ -419,15 +365,11 @@ func (h *ExamHandler) TeacherResetAttempt(c *gin.Context) {
 	}
 
 	if err := h.examService.ResetAttempt(teacherID, attemptID); err != nil {
-		if errors.Is(err, service.ErrAttemptNotFound) || errors.Is(err, service.ErrPermissionDenied) {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err, "Failed to reset attempt")
+		response.FromError(c, err)
 		return
 	}
 
-	response.Message(c, "Attempt reset successfully")
+	response.MessageKey(c, "msg.exam.attempt_reset")
 }
 
 // TeacherBulkAddQuestions godoc
@@ -440,6 +382,8 @@ func (h *ExamHandler) TeacherResetAttempt(c *gin.Context) {
 // @Param request body dto.AddQuestionsRequest true "Danh sách câu hỏi"
 // @Success 201 {object} dto.QuestionsListResponse
 // @Failure 400 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Failure 409 {object} dto.ErrorResponse
 // @Router /api/teacher/exams/{id}/questions/bulk [post]
 func (h *ExamHandler) TeacherBulkAddQuestions(c *gin.Context) {
 	h.TeacherAddQuestions(c)
@@ -455,7 +399,9 @@ func (h *ExamHandler) TeacherBulkAddQuestions(c *gin.Context) {
 // @Param request body dto.QuestionDTO true "Thông tin câu hỏi"
 // @Success 200 {object} dto.QuestionEnvelope
 // @Failure 400 {object} dto.ErrorResponse
+// @Failure 403 {object} dto.ErrorResponse
 // @Failure 404 {object} dto.ErrorResponse
+// @Failure 409 {object} dto.ErrorResponse
 // @Router /api/teacher/questions/{id} [put]
 func (h *ExamHandler) TeacherUpdateQuestion(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
@@ -474,21 +420,12 @@ func (h *ExamHandler) TeacherUpdateQuestion(c *gin.Context) {
 
 	q, err := h.examService.UpdateQuestion(teacherID, questionID, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrExamNotDraft),
-			errors.Is(err, service.ErrInvalidQuestion),
-			errors.Is(err, service.ErrInvalidCorrectOpt):
-			response.BadRequest(c, err.Error())
-		case errors.Is(err, service.ErrQuestionNotFound), errors.Is(err, service.ErrPermissionDenied):
-			response.NotFound(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to update question")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.OK(c, dto.QuestionEnvelope{
-		Message:  "Question updated successfully",
+		Message:  response.T(c, "msg.exam.question_updated"),
 		Question: q,
 	})
 }
@@ -501,7 +438,9 @@ func (h *ExamHandler) TeacherUpdateQuestion(c *gin.Context) {
 // @Param question_id path int true "ID câu hỏi"
 // @Success 200 {object} dto.MessageResponse
 // @Failure 400 {object} dto.ErrorResponse
+// @Failure 403 {object} dto.ErrorResponse
 // @Failure 404 {object} dto.ErrorResponse
+// @Failure 409 {object} dto.ErrorResponse
 // @Router /api/teacher/questions/{question_id} [delete]
 func (h *ExamHandler) TeacherDeleteQuestion(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
@@ -513,18 +452,11 @@ func (h *ExamHandler) TeacherDeleteQuestion(c *gin.Context) {
 	}
 
 	if err := h.examService.DeleteQuestion(teacherID, questionID); err != nil {
-		switch {
-		case errors.Is(err, service.ErrExamNotDraft):
-			response.BadRequest(c, err.Error())
-		case errors.Is(err, service.ErrQuestionNotFound), errors.Is(err, service.ErrPermissionDenied):
-			response.NotFound(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to delete question")
-		}
+		response.FromError(c, err)
 		return
 	}
 
-	response.Message(c, "Question deleted successfully")
+	response.MessageKey(c, "msg.exam.question_deleted")
 }
 
 // TeacherListStudents godoc
@@ -551,7 +483,7 @@ func (h *ExamHandler) TeacherListStudents(c *gin.Context) {
 
 	students, total, err := h.examService.ListStudents(teacherID, query)
 	if err != nil {
-		response.InternalError(c, err, "Failed to load students")
+		response.FromError(c, err)
 		return
 	}
 
@@ -584,21 +516,12 @@ func (h *ExamHandler) TeacherCreateStudent(c *gin.Context) {
 
 	student, err := h.examService.CreateStudent(teacherID, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrEmailAlreadyExists):
-			response.Conflict(c, err.Error())
-		case errors.Is(err, service.ErrInvalidStudentName),
-			errors.Is(err, service.ErrInvalidEmail),
-			errors.Is(err, service.ErrInvalidPasswordLen):
-			response.BadRequest(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to create student")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.Created(c, dto.StudentEnvelope{
-		Message: "Student created successfully",
+		Message: response.T(c, "msg.exam.student_created"),
 		Student: student,
 	})
 }
@@ -633,23 +556,12 @@ func (h *ExamHandler) TeacherUpdateStudent(c *gin.Context) {
 
 	student, err := h.examService.UpdateStudent(teacherID, studentID, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrEmailAlreadyInUse):
-			response.Conflict(c, err.Error())
-		case errors.Is(err, service.ErrInvalidEmail),
-			errors.Is(err, service.ErrInvalidStudentName),
-			errors.Is(err, service.ErrInvalidPasswordLen):
-			response.BadRequest(c, err.Error())
-		case errors.Is(err, service.ErrStudentNotFound):
-			response.NotFound(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to update student")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.OK(c, dto.StudentEnvelope{
-		Message: "Student updated successfully",
+		Message: response.T(c, "msg.exam.student_updated"),
 		Student: student,
 	})
 }
@@ -673,15 +585,11 @@ func (h *ExamHandler) TeacherDeleteStudent(c *gin.Context) {
 	}
 
 	if err := h.examService.DeleteStudent(teacherID, studentID); err != nil {
-		if errors.Is(err, service.ErrStudentNotFound) {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err, "Failed to delete student")
+		response.FromError(c, err)
 		return
 	}
 
-	response.Message(c, "Student deleted successfully")
+	response.MessageKey(c, "msg.exam.student_deleted")
 }
 
 // TeacherGetAuditLogs godoc
@@ -707,7 +615,7 @@ func (h *ExamHandler) TeacherGetAuditLogs(c *gin.Context) {
 
 	logs, total, err := h.examService.GetAuditLogs(teacherID, query)
 	if err != nil {
-		response.InternalError(c, err, "Failed to load audit logs")
+		response.FromError(c, err)
 		return
 	}
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/response"
 	"exam-system-mvp/validator"
 
@@ -13,7 +14,7 @@ import (
 func parseUintParam(c *gin.Context, param string) (uint, bool) {
 	id, err := validator.ParseID(c.Param(param))
 	if err != nil {
-		response.BadRequest(c, "Invalid "+param)
+		response.FromError(c, apperror.ErrInvalidParam.WithArgs(param))
 		return 0, false
 	}
 	return id, true

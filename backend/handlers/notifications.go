@@ -1,8 +1,7 @@
 package handlers
 
 import (
-	"errors"
-
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/dto"
 	"exam-system-mvp/response"
 	"exam-system-mvp/service"
@@ -32,7 +31,7 @@ func NewNotificationHandler(svc service.NotificationService) *NotificationHandle
 func (h *NotificationHandler) GetNotifications(c *gin.Context) {
 	userIDVal, exists := c.Get("user_id")
 	if !exists {
-		response.Unauthorized(c, "Unauthorized")
+		response.FromError(c, apperror.ErrUnauthorized)
 		return
 	}
 	userID := userIDVal.(uint)
@@ -46,7 +45,7 @@ func (h *NotificationHandler) GetNotifications(c *gin.Context) {
 
 	res, err := h.service.GetNotifications(userID, query)
 	if err != nil {
-		response.InternalError(c, err, "Failed to load notifications")
+		response.FromError(c, err)
 		return
 	}
 
@@ -65,7 +64,7 @@ func (h *NotificationHandler) GetNotifications(c *gin.Context) {
 func (h *NotificationHandler) MarkNotificationAsRead(c *gin.Context) {
 	userIDVal, exists := c.Get("user_id")
 	if !exists {
-		response.Unauthorized(c, "Unauthorized")
+		response.FromError(c, apperror.ErrUnauthorized)
 		return
 	}
 	userID := userIDVal.(uint)
@@ -75,17 +74,12 @@ func (h *NotificationHandler) MarkNotificationAsRead(c *gin.Context) {
 		return
 	}
 
-	err := h.service.MarkAsRead(notifID, userID)
-	if err != nil {
-		if errors.Is(err, service.ErrNotificationNotFound) {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err, "Failed to update notification")
+	if err := h.service.MarkAsRead(notifID, userID); err != nil {
+		response.FromError(c, err)
 		return
 	}
 
-	response.Message(c, "Notification marked as read")
+	response.MessageKey(c, "msg.notification.marked_read")
 }
 
 // MarkAllNotificationsAsRead godoc
@@ -98,17 +92,17 @@ func (h *NotificationHandler) MarkNotificationAsRead(c *gin.Context) {
 func (h *NotificationHandler) MarkAllNotificationsAsRead(c *gin.Context) {
 	userIDVal, exists := c.Get("user_id")
 	if !exists {
-		response.Unauthorized(c, "Unauthorized")
+		response.FromError(c, apperror.ErrUnauthorized)
 		return
 	}
 	userID := userIDVal.(uint)
 
 	if err := h.service.MarkAllAsRead(userID); err != nil {
-		response.InternalError(c, err, "Failed to mark notifications as read")
+		response.FromError(c, err)
 		return
 	}
 
-	response.Message(c, "All notifications marked as read")
+	response.MessageKey(c, "msg.notification.all_marked_read")
 }
 
 // DeleteNotification godoc
@@ -123,7 +117,7 @@ func (h *NotificationHandler) MarkAllNotificationsAsRead(c *gin.Context) {
 func (h *NotificationHandler) DeleteNotification(c *gin.Context) {
 	userIDVal, exists := c.Get("user_id")
 	if !exists {
-		response.Unauthorized(c, "Unauthorized")
+		response.FromError(c, apperror.ErrUnauthorized)
 		return
 	}
 	userID := userIDVal.(uint)
@@ -133,17 +127,12 @@ func (h *NotificationHandler) DeleteNotification(c *gin.Context) {
 		return
 	}
 
-	err := h.service.DeleteNotification(notifID, userID)
-	if err != nil {
-		if errors.Is(err, service.ErrNotificationNotFound) {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err, "Failed to delete notification")
+	if err := h.service.DeleteNotification(notifID, userID); err != nil {
+		response.FromError(c, err)
 		return
 	}
 
-	response.Message(c, "Notification deleted successfully")
+	response.MessageKey(c, "msg.notification.deleted")
 }
 
 // ClearReadNotifications godoc
@@ -156,15 +145,15 @@ func (h *NotificationHandler) DeleteNotification(c *gin.Context) {
 func (h *NotificationHandler) ClearReadNotifications(c *gin.Context) {
 	userIDVal, exists := c.Get("user_id")
 	if !exists {
-		response.Unauthorized(c, "Unauthorized")
+		response.FromError(c, apperror.ErrUnauthorized)
 		return
 	}
 	userID := userIDVal.(uint)
 
 	if err := h.service.ClearReadNotifications(userID); err != nil {
-		response.InternalError(c, err, "Failed to clear read notifications")
+		response.FromError(c, err)
 		return
 	}
 
-	response.Message(c, "Read notifications cleared successfully")
+	response.MessageKey(c, "msg.notification.cleared_read")
 }

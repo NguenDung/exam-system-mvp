@@ -70,7 +70,10 @@ func TestUserHandler_GetProfile_DistinguishesNotFoundFromDBError(t *testing.T) {
 	if err := json.Unmarshal(w500.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal 500 response: %v", err)
 	}
-	if resp.Error != "Failed to load user profile" {
+	if resp.Code != "INTERNAL_ERROR" {
+		t.Errorf("expected code INTERNAL_ERROR, got %q", resp.Code)
+	}
+	if resp.Error == "" || resp.Error == "dial tcp: database connection refused" {
 		t.Errorf("expected generic 500 error message without leaking DB error, got %q", resp.Error)
 	}
 }

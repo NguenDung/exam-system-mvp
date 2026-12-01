@@ -1,11 +1,16 @@
 package response
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"exam-system-mvp/apperror"
+	"exam-system-mvp/i18n"
 
 	"github.com/gin-gonic/gin"
 )
@@ -58,7 +63,7 @@ func TestResponseHelpers_StandardizedPayloads(t *testing.T) {
 	if err := json.Unmarshal(wNF.Body.Bytes(), &nfResp); err != nil {
 		t.Fatalf("unmarshal 404: %v", err)
 	}
-	if nfResp.Status != http.StatusNotFound || nfResp.Error != "Resource not found" || nfResp.RequestID != "req-test-1" {
+	if nfResp.Status != http.StatusNotFound || nfResp.Error != "Resource not found" || nfResp.RequestID != "req-test-1" || nfResp.TraceID != "req-test-1" {
 		t.Errorf("unexpected 404 ErrorResponse: %+v", nfResp)
 	}
 
@@ -80,7 +85,7 @@ func TestResponseHelpers_StandardizedPayloads(t *testing.T) {
 	}
 }
 
-func TestValidationError_FormatsFieldDetails(t *testing.T) {
+func TestValidationError_FormatsFieldDetailsAndMaxBytes413(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	type samplePayload struct {
@@ -88,6 +93,11 @@ func TestValidationError_FormatsFieldDetails(t *testing.T) {
 	}
 
 	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("request_id", "req-val-1")
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64)
+		c.Next()
+	})
 	r.POST("/validate", func(c *gin.Context) {
 		var req samplePayload
 		if err := c.ShouldBindJSON(&req); err != nil {
@@ -97,18 +107,119 @@ func TestValidationError_FormatsFieldDetails(t *testing.T) {
 		OK(c, req)
 	})
 
-	req := httptest.NewRequest(http.MethodPost, "/validate", nil)
-	wEmpty := httptest.NewRecorder()
-	r.ServeHTTP(wEmpty, req)
-	if wEmpty.Code != http.StatusBadRequest {
-		t.Fatalf("empty body: want 400, got %d", wEmpty.Code)
+	// 1. Default Accept-Language (vi) empty body -> 400 with Vietnamese message
+	wEmptyVI := httptest.NewRecorder()
+	r.ServeHTTP(wEmptyVI, httptest.NewRequest(http.MethodPost, "/validate", nil))
+	if wEmptyVI.Code != http.StatusBadRequest {
+		t.Fatalf("empty body vi: want 400, got %d", wEmptyVI.Code)
+	}
+	var emptyVI ErrorResponse
+	if err := json.Unmarshal(wEmptyVI.Body.Bytes(), &emptyVI); err != nil {
+		t.Fatalf("unmarshal vi: %v", err)
+	}
+	if emptyVI.Code != apperror.ErrInvalidPayload.Code || emptyVI.Error != i18n.T(i18n.LangVI, "err.invalid_payload") {
+		t.Errorf("unexpected vi empty body response: %+v", emptyVI)
 	}
 
-	var emptyResp ErrorResponse
-	if err := json.Unmarshal(wEmpty.Body.Bytes(), &emptyResp); err != nil {
-		t.Fatalf("unmarshal validation error: %v", err)
+	// 2. Accept-Language: en empty body -> 400 with English message
+	reqEmptyEN := httptest.NewRequest(http.MethodPost, "/validate", nil)
+	reqEmptyEN.Header.Set("Accept-Language", "en")
+	wEmptyEN := httptest.NewRecorder()
+	r.ServeHTTP(wEmptyEN, reqEmptyEN)
+	var emptyEN ErrorResponse
+	if err := json.Unmarshal(wEmptyEN.Body.Bytes(), &emptyEN); err != nil {
+		t.Fatalf("unmarshal en: %v", err)
 	}
-	if emptyResp.Error != "Invalid request payload" {
-		t.Errorf("empty body error = %q, want %q", emptyResp.Error, "Invalid request payload")
+	if emptyEN.Error != i18n.T(i18n.LangEN, "err.invalid_payload") {
+		t.Errorf("en empty body error = %q, want %q", emptyEN.Error, i18n.T(i18n.LangEN, "err.invalid_payload"))
+	}
+
+	// 3. Oversized valid JSON payload -> 413 Payload Too Large
+	bigBody := []byte(`{"role":"` + strings.Repeat("a", 128) + `"}`)
+	reqBig := httptest.NewRequest(http.MethodPost, "/validate", bytes.NewReader(bigBody))
+	reqBig.Header.Set("Content-Type", "application/json")
+	reqBig.Header.Set("Accept-Language", "en")
+	wBig := httptest.NewRecorder()
+	r.ServeHTTP(wBig, reqBig)
+	if wBig.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized body: want 413, got %d (%s)", wBig.Code, wBig.Body.String())
+	}
+	var bigResp ErrorResponse
+	if err := json.Unmarshal(wBig.Body.Bytes(), &bigResp); err != nil {
+		t.Fatalf("unmarshal 413: %v", err)
+	}
+	if bigResp.Code != apperror.ErrPayloadTooLarge.Code || bigResp.RequestID != "req-val-1" || bigResp.TraceID != "req-val-1" {
+		t.Errorf("unexpected 413 response: %+v", bigResp)
+	}
+}
+
+func TestFromError_DistinguishesClientAndInternalErrors_WithI18n(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	var lastCtxErr error
+	r := gin.New()
+	r.Use(i18n.Middleware())
+	r.Use(func(c *gin.Context) {
+		c.Set("request_id", "req-err-1")
+		c.Next()
+	})
+	r.GET("/forbidden", func(c *gin.Context) {
+		FromError(c, apperror.ErrPermissionDenied)
+	})
+	r.GET("/db-fail", func(c *gin.Context) {
+		FromError(c, apperror.ErrDatabase.Wrap(errors.New("ERROR: relation exams does not exist")))
+		if len(c.Errors) > 0 {
+			lastCtxErr = c.Errors.Last().Err
+		}
+	})
+	r.GET("/raw-fail", func(c *gin.Context) {
+		FromError(c, errors.New("secret postgres password=1234"))
+	})
+
+	// 1. Client error in VI (default) vs EN
+	wVI := httptest.NewRecorder()
+	r.ServeHTTP(wVI, httptest.NewRequest(http.MethodGet, "/forbidden", nil))
+	if wVI.Code != http.StatusForbidden {
+		t.Fatalf("want 403, got %d", wVI.Code)
+	}
+	var respVI ErrorResponse
+	_ = json.Unmarshal(wVI.Body.Bytes(), &respVI)
+	if respVI.Code != "PERMISSION_DENIED" || respVI.Error != i18n.T(i18n.LangVI, "err.permission_denied") {
+		t.Errorf("unexpected VI forbidden response: %+v", respVI)
+	}
+
+	reqEN := httptest.NewRequest(http.MethodGet, "/forbidden", nil)
+	reqEN.Header.Set("Accept-Language", "en-US")
+	wEN := httptest.NewRecorder()
+	r.ServeHTTP(wEN, reqEN)
+	var respEN ErrorResponse
+	_ = json.Unmarshal(wEN.Body.Bytes(), &respEN)
+	if respEN.Error != i18n.T(i18n.LangEN, "err.permission_denied") {
+		t.Errorf("unexpected EN forbidden response: %+v", respEN)
+	}
+
+	// 2. Internal catalog error: logs full cause, hides DB details from client
+	wDB := httptest.NewRecorder()
+	r.ServeHTTP(wDB, httptest.NewRequest(http.MethodGet, "/db-fail", nil))
+	if wDB.Code != http.StatusInternalServerError {
+		t.Fatalf("want 500, got %d", wDB.Code)
+	}
+	var respDB ErrorResponse
+	_ = json.Unmarshal(wDB.Body.Bytes(), &respDB)
+	if respDB.Code != "DATABASE_ERROR" || strings.Contains(respDB.Error, "relation exams") || respDB.TraceID != "req-err-1" {
+		t.Errorf("unexpected DB error response: %+v", respDB)
+	}
+	if lastCtxErr == nil || !strings.Contains(lastCtxErr.Error(), "relation exams") {
+		t.Errorf("expected full DB error logged to gin.Context, got %v", lastCtxErr)
+	}
+
+	// 3. Raw unexpected error: never leaked
+	wRaw := httptest.NewRecorder()
+	r.ServeHTTP(wRaw, httptest.NewRequest(http.MethodGet, "/raw-fail", nil))
+	if wRaw.Code != http.StatusInternalServerError {
+		t.Fatalf("want 500, got %d", wRaw.Code)
+	}
+	if strings.Contains(wRaw.Body.String(), "password=1234") {
+		t.Fatalf("raw internal error leaked to client: %s", wRaw.Body.String())
 	}
 }

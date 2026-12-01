@@ -1,6 +1,10 @@
 package dto
 
-import "time"
+import (
+	"time"
+
+	"exam-system-mvp/models"
+)
 
 type StudentHistoryQuery struct {
 	PaginationQuery
@@ -41,4 +45,88 @@ type TeacherAppealItem struct {
 	Status       string    `json:"status"`
 	CreatedAt    time.Time `json:"created_at"`
 	Score        float64   `json:"score"`
+}
+
+type StudentHistoryItem struct {
+	SubmissionID uint       `json:"submission_id"`
+	ExamID       uint       `json:"exam_id"`
+	ExamTitle    string     `json:"exam_title"`
+	PublishedAt  *time.Time `json:"published_at"`
+	StartedAt    time.Time  `json:"started_at"`
+	SubmittedAt  *time.Time `json:"submitted_at"`
+	Score        float64    `json:"score"`
+	MaxScore     float64    `json:"max_score"`
+	AppealStatus string     `json:"appeal_status"`
+	AppealCount  int        `json:"appeal_count"`
+}
+
+type StudentHistoryExamSummary struct {
+	ID       uint      `json:"id"`
+	Title    string    `json:"title"`
+	ExamCode string    `json:"exam_code"`
+	Duration int       `json:"duration"`
+	EndTime  time.Time `json:"end_time"`
+}
+
+type StudentHistoryAnswerDetail struct {
+	QuestionID    uint    `json:"question_id"`
+	SortOrder     int     `json:"sort_order"`
+	Prompt        string  `json:"prompt"`
+	OptionA       string  `json:"option_a"`
+	OptionB       string  `json:"option_b"`
+	OptionC       string  `json:"option_c"`
+	OptionD       string  `json:"option_d"`
+	ChosenOption  *string `json:"chosen_option"`
+	CorrectOption *string `json:"correct_option,omitempty"`
+	IsCorrect     bool    `json:"is_correct"`
+	Points        float64 `json:"points"`
+	PointsAwarded float64 `json:"points_awarded"`
+}
+
+type StudentHistoryDetailResponse struct {
+	SubmissionID       uint                         `json:"submission_id"`
+	Exam               StudentHistoryExamSummary    `json:"exam"`
+	Score              float64                      `json:"score"`
+	MaxScore           float64                      `json:"max_score"`
+	TeacherNote        string                       `json:"teacher_note"`
+	ShowCorrectAnswers bool                         `json:"show_correct_answers"`
+	StartedAt          time.Time                    `json:"started_at"`
+	SubmittedAt        *time.Time                   `json:"submitted_at"`
+	Answers            []StudentHistoryAnswerDetail `json:"answers"`
+	Appeals            []models.Appeal              `json:"appeals"`
+}
+
+type TeacherAppealExamSummary struct {
+	ID    uint   `json:"id"`
+	Title string `json:"title"`
+}
+
+type TeacherAppealSubmissionSummary struct {
+	ID          uint       `json:"id"`
+	Score       float64    `json:"score"`
+	MaxScore    float64    `json:"max_score"`
+	StartedAt   time.Time  `json:"started_at"`
+	SubmittedAt *time.Time `json:"submitted_at"`
+}
+
+type TeacherAppealAnswerDetail struct {
+	QuestionID    uint    `json:"question_id"`
+	SortOrder     int     `json:"sort_order"`
+	Prompt        string  `json:"prompt"`
+	OptionA       string  `json:"option_a"`
+	OptionB       string  `json:"option_b"`
+	OptionC       string  `json:"option_c"`
+	OptionD       string  `json:"option_d"`
+	ChosenOption  *string `json:"chosen_option"`
+	CorrectOption string  `json:"correct_option"`
+	IsCorrect     bool    `json:"is_correct"`
+	Points        float64 `json:"points"`
+}
+
+type TeacherAppealDetailResponse struct {
+	Appeal     models.Appeal                  `json:"appeal"`
+	Student    models.User                    `json:"student"`
+	Exam       TeacherAppealExamSummary       `json:"exam"`
+	Submission TeacherAppealSubmissionSummary `json:"submission"`
+	Answers    []TeacherAppealAnswerDetail    `json:"answers"`
 }

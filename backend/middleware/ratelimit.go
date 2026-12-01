@@ -1,10 +1,10 @@
 package middleware
 
 import (
-	"net/http"
 	"sync"
 	"time"
 
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/response"
 
 	"github.com/gin-gonic/gin"
@@ -89,7 +89,7 @@ func IPRateLimit(limit int, window time.Duration, disabled bool) gin.HandlerFunc
 
 		clientIP := c.ClientIP()
 		if !limiter.allow(clientIP) {
-			response.AbortError(c, http.StatusTooManyRequests, "Quá nhiều yêu cầu. Vui lòng thử lại sau.")
+			response.AbortFromError(c, apperror.ErrTooManyRequests)
 			return
 		}
 		c.Next()

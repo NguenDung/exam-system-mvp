@@ -7,9 +7,12 @@ import (
 )
 
 type ErrorResponse struct {
-	Status    int    `json:"status,omitempty"`
-	Error     string `json:"error"`
-	RequestID string `json:"request_id,omitempty"`
+	Status    int      `json:"status,omitempty"`
+	Code      string   `json:"code,omitempty"`
+	Error     string   `json:"error"`
+	Details   []string `json:"details,omitempty"`
+	RequestID string   `json:"request_id,omitempty"`
+	TraceID   string   `json:"trace_id,omitempty"`
 }
 
 type MessageResponse struct {
@@ -139,9 +142,9 @@ type TeacherAppealsResponse struct {
 }
 
 type StudentHistoryResponse struct {
-	Items      []map[string]interface{} `json:"items"`
-	History    []map[string]interface{} `json:"history"`
-	Pagination PaginationMeta           `json:"pagination"`
+	Items      []StudentHistoryItem `json:"items"`
+	History    []StudentHistoryItem `json:"history"`
+	Pagination PaginationMeta       `json:"pagination"`
 }
 
 type UserRoleUpdatedResponse struct {
@@ -155,24 +158,27 @@ type StudentEnvelope struct {
 }
 
 type StudentsListResponse struct {
-	Students   []map[string]interface{} `json:"students"`
-	Pagination PaginationMeta           `json:"pagination"`
+	Students   []StudentListItem `json:"students"`
+	Pagination PaginationMeta    `json:"pagination"`
 }
 
 type AvailableExamsResponse struct {
-	Exams      []map[string]interface{} `json:"exams"`
-	Pagination PaginationMeta           `json:"pagination"`
+	Exams      []AvailableExamItem `json:"exams"`
+	Pagination PaginationMeta      `json:"pagination"`
 }
 
 type StudentAttemptsResponse struct {
-	Attempts   []map[string]interface{} `json:"attempts"`
+	Attempts   []StudentAttemptListItem `json:"attempts"`
 	Pagination PaginationMeta           `json:"pagination"`
 }
 
 type AutoSubmittedErrorResponse struct {
 	Status        int    `json:"status"`
+	Code          string `json:"code,omitempty"`
 	Error         string `json:"error"`
 	AutoSubmitted bool   `json:"auto_submitted"`
+	RequestID     string `json:"request_id,omitempty"`
+	TraceID       string `json:"trace_id,omitempty"`
 }
 
 type ClassMemberStudentSummary struct {

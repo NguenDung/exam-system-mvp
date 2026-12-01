@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
@@ -15,24 +16,24 @@ import (
 )
 
 var (
-	ErrAppealClosed           = errors.New("appeal is already closed")
-	ErrAppealNotFound         = errors.New("Appeal not found")
-	ErrSubmissionNotFound     = errors.New("Submission not found")
-	ErrAppealContentLength    = errors.New("content must contain between 10 and 1000 characters")
-	ErrAppealTitleTooLong     = errors.New("title must be at most 255 characters")
-	ErrSubmissionNotCompleted = errors.New("Can only appeal a completed submission")
-	ErrAppealPendingExists    = errors.New("Bạn đã có khiếu nại đang chờ xử lý cho bài thi này.")
-	ErrAppealWindowExpired    = errors.New("Thời hạn nhận đơn phúc khảo cho kỳ thi này đã kết thúc (tối đa 14 ngày sau khi kết thúc kỳ thi).")
+	ErrAppealClosed           = apperror.ErrAppealClosed
+	ErrAppealNotFound         = apperror.ErrAppealNotFound
+	ErrSubmissionNotFound     = apperror.ErrSubmissionNotFound
+	ErrAppealContentLength    = apperror.ErrAppealContentLength
+	ErrAppealTitleTooLong     = apperror.ErrAppealTitleTooLong
+	ErrSubmissionNotCompleted = apperror.ErrSubmissionNotCompleted
+	ErrAppealPendingExists    = apperror.ErrAppealPendingExists
+	ErrAppealWindowExpired    = apperror.ErrAppealWindowExpired
 )
 
 type AppealService interface {
-	GetHistory(studentID uint, query dto.StudentHistoryQuery) ([]map[string]interface{}, int64, error)
-	GetHistoryDetail(submissionID, studentID uint) (map[string]interface{}, error)
+	GetHistory(studentID uint, query dto.StudentHistoryQuery) ([]dto.StudentHistoryItem, int64, error)
+	GetHistoryDetail(submissionID, studentID uint) (*dto.StudentHistoryDetailResponse, error)
 	CreateAppeal(studentID uint, req dto.CreateAppealRequest) (*models.Appeal, error)
 
 	ListExamAppeals(examID, teacherID uint, query dto.ExamAppealsQuery) ([]dto.TeacherAppealItem, int64, error)
 	GetAppeal(appealID, teacherID uint) (*models.Appeal, error)
-	GetAppealDetail(appealID, teacherID uint) (map[string]interface{}, error)
+	GetAppealDetail(appealID, teacherID uint) (*dto.TeacherAppealDetailResponse, error)
 	ReplyAppeal(appealID, teacherID uint, req dto.ReplyAppealRequest) (*models.Appeal, error)
 	RejectAppeal(appealID, teacherID uint, req dto.ActionAppealRequest) (*models.Appeal, error)
 	ResolveAppeal(appealID, teacherID uint, req dto.ActionAppealRequest) (*models.Appeal, error)
@@ -56,7 +57,7 @@ func NewAppealService(
 	}
 }
 
-func (s *appealService) GetHistory(studentID uint, query dto.StudentHistoryQuery) ([]map[string]interface{}, int64, error) {
+func (s *appealService) GetHistory(studentID uint, query dto.StudentHistoryQuery) ([]dto.StudentHistoryItem, int64, error) {
 	query.Normalize(10)
 	return s.appealRepo.GetStudentHistory(repository.StudentHistoryFilter{
 		StudentID: studentID,
@@ -67,7 +68,7 @@ func (s *appealService) GetHistory(studentID uint, query dto.StudentHistoryQuery
 	})
 }
 
-func (s *appealService) GetHistoryDetail(submissionID, studentID uint) (map[string]interface{}, error) {
+func (s *appealService) GetHistoryDetail(submissionID, studentID uint) (*dto.StudentHistoryDetailResponse, error) {
 	attempt, exam, answers, appeals, maxScore, err := s.appealRepo.GetSubmissionDetail(submissionID, studentID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -78,31 +79,29 @@ func (s *appealService) GetHistoryDetail(submissionID, studentID uint) (map[stri
 
 	showCorrectAnswers := time.Now().After(exam.EndTime)
 	if !showCorrectAnswers {
-		for _, ans := range answers {
-			delete(ans, "correct_option")
+		for i := range answers {
+			answers[i].CorrectOption = nil
 		}
 	}
 
-	res := map[string]interface{}{
-		"submission_id":        attempt.ID,
-		"exam": map[string]interface{}{
-			"id":        exam.ID,
-			"title":     exam.Title,
-			"exam_code": exam.ExamCode,
-			"duration":  exam.Duration,
-			"end_time":  exam.EndTime,
+	return &dto.StudentHistoryDetailResponse{
+		SubmissionID: attempt.ID,
+		Exam: dto.StudentHistoryExamSummary{
+			ID:       exam.ID,
+			Title:    exam.Title,
+			ExamCode: exam.ExamCode,
+			Duration: exam.Duration,
+			EndTime:  exam.EndTime,
 		},
-		"score":                attempt.Score,
-		"max_score":            maxScore,
-		"teacher_note":         attempt.TeacherNote,
-		"show_correct_answers": showCorrectAnswers,
-		"started_at":           attempt.StartedAt,
-		"submitted_at":         attempt.SubmittedAt,
-		"answers":              answers,
-		"appeals":              appeals,
-	}
-
-	return res, nil
+		Score:              attempt.Score,
+		MaxScore:           maxScore,
+		TeacherNote:        attempt.TeacherNote,
+		ShowCorrectAnswers: showCorrectAnswers,
+		StartedAt:          attempt.StartedAt,
+		SubmittedAt:        attempt.SubmittedAt,
+		Answers:            answers,
+		Appeals:            appeals,
+	}, nil
 }
 
 func (s *appealService) CreateAppeal(studentID uint, req dto.CreateAppealRequest) (*models.Appeal, error) {
@@ -205,7 +204,7 @@ func (s *appealService) ListExamAppeals(examID, teacherID uint, query dto.ExamAp
 	})
 }
 
-func (s *appealService) GetAppealDetail(appealID, teacherID uint) (map[string]interface{}, error) {
+func (s *appealService) GetAppealDetail(appealID, teacherID uint) (*dto.TeacherAppealDetailResponse, error) {
 	detail, err := s.appealRepo.GetTeacherAppealDetail(appealID, teacherID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

@@ -5,6 +5,7 @@ import (
 	"log"
 	"time"
 
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
@@ -13,7 +14,7 @@ import (
 )
 
 var (
-	ErrNotificationNotFound = errors.New("Notification not found")
+	ErrNotificationNotFound = apperror.ErrNotificationNotFound
 )
 
 type NotificationService interface {

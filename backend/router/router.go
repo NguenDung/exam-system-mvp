@@ -2,12 +2,13 @@ package router
 
 import (
 	"log/slog"
-	"net/http"
 
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/config"
 	_ "exam-system-mvp/docs"
 	"exam-system-mvp/dto"
 	"exam-system-mvp/handlers"
+	"exam-system-mvp/i18n"
 	"exam-system-mvp/middleware"
 	"exam-system-mvp/models"
 	"exam-system-mvp/response"
@@ -54,20 +55,21 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 	r := gin.New()
 	r.HandleMethodNotAllowed = true
 	r.Use(middleware.RequestIDMiddleware())
+	r.Use(i18n.Middleware())
 	r.Use(middleware.LoggerMiddleware(logger))
 	r.Use(middleware.RecoveryMiddleware(logger))
 	r.NoRoute(func(c *gin.Context) {
-		response.NotFound(c, "Route not found")
+		response.FromError(c, apperror.ErrRouteNotFound)
 	})
 	r.NoMethod(func(c *gin.Context) {
-		response.Error(c, http.StatusMethodNotAllowed, "Method not allowed")
+		response.FromError(c, apperror.ErrMethodNotAllowed)
 	})
 
 	r.Use(cors.New(cors.Config{
 		AllowOrigins:     cfg.CORS.AllowOrigins,
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "Accept", middleware.RequestIDHeader},
-		ExposeHeaders:    []string{"Content-Length", middleware.RequestIDHeader},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "Accept", "Accept-Language", middleware.RequestIDHeader},
+		ExposeHeaders:    []string{"Content-Length", "Content-Language", middleware.RequestIDHeader},
 		AllowCredentials: true,
 		MaxAge:           cfg.CORS.MaxAge,
 	}))

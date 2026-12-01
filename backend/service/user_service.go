@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
@@ -16,13 +17,13 @@ import (
 )
 
 var (
-	ErrUserNotFound               = errors.New("User not found")
-	ErrEmptyFullName              = errors.New("Full name cannot be empty")
-	ErrInvalidPassword            = errors.New("Password must be between 6 and 72 bytes")
-	ErrCannotChangeOwnRole        = errors.New("Cannot change your own role")
-	ErrCannotDemotePrimaryTeacher = errors.New("Cannot demote the primary teacher account")
-	ErrTeacherHasOwnedResources   = errors.New("Cannot demote a teacher who owns existing exams or classrooms")
-	ErrInvalidRole                = errors.New("Role must be either 'teacher' or 'student'")
+	ErrUserNotFound               = apperror.ErrUserNotFound
+	ErrEmptyFullName              = apperror.ErrEmptyFullName
+	ErrInvalidPassword            = apperror.ErrInvalidPassword
+	ErrCannotChangeOwnRole        = apperror.ErrCannotChangeOwnRole
+	ErrCannotDemotePrimaryTeacher = apperror.ErrCannotDemotePrimaryTeacher
+	ErrTeacherHasOwnedResources   = apperror.ErrTeacherHasOwnedResources
+	ErrInvalidRole                = apperror.ErrInvalidRole
 )
 
 type UserService interface {
@@ -166,7 +167,7 @@ func (s *userService) UpdateUserRole(actorID, targetID uint, req dto.UpdateUserR
 		}
 		hasOwned, err := s.userRepo.HasOwnedResources(targetID)
 		if err != nil {
-			return nil, errors.New("Failed to verify teacher resources")
+			return nil, apperror.ErrDatabase.Wrap(err)
 		}
 		if hasOwned {
 			return nil, ErrTeacherHasOwnedResources
@@ -175,7 +176,7 @@ func (s *userService) UpdateUserRole(actorID, targetID uint, req dto.UpdateUserR
 
 	oldRole := targetUser.Role
 	if err := s.userRepo.UpdateRole(targetID, newRole); err != nil {
-		return nil, errors.New("Failed to update role")
+		return nil, apperror.ErrDatabase.Wrap(err)
 	}
 
 	_ = s.userRepo.CreateAuditLog(&models.AuditLog{

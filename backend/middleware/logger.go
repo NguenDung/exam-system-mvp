@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/response"
 
 	"github.com/gin-gonic/gin"
@@ -170,7 +171,7 @@ func RecoveryMiddleware(logger *slog.Logger) gin.HandlerFunc {
 					slog.String("stack", string(debug.Stack())),
 				)
 
-				response.AbortError(c, http.StatusInternalServerError, "Internal server error")
+				response.AbortFromError(c, apperror.ErrInternal)
 			}
 		}()
 

@@ -1,8 +1,6 @@
 package handlers
 
 import (
-	"errors"
-
 	"exam-system-mvp/dto"
 	"exam-system-mvp/response"
 	"exam-system-mvp/service"
@@ -37,19 +35,11 @@ func (h *AuthHandler) Register(c *gin.Context) {
 
 	res, err := h.authService.Register(req)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrInvalidFullName),
-			errors.Is(err, service.ErrInvalidEmail),
-			errors.Is(err, service.ErrPasswordTooLong):
-			response.BadRequest(c, err.Error())
-		case errors.Is(err, service.ErrEmailAlreadyExists):
-			response.Conflict(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to register user")
-		}
+		response.FromError(c, err)
 		return
 	}
 
+	res.Message = response.T(c, "msg.auth.register_success")
 	response.Created(c, res)
 }
 
@@ -73,14 +63,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 	res, err := h.authService.Login(req)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrInvalidEmail):
-			response.BadRequest(c, err.Error())
-		case errors.Is(err, service.ErrInvalidCredentials):
-			response.Unauthorized(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to authenticate user")
-		}
+		response.FromError(c, err)
 		return
 	}
 

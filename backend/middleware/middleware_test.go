@@ -140,8 +140,11 @@ func TestRecoveryMiddleware_LogsPanicAndReturns500(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("parse 500 body: %v", err)
 	}
-	if resp["error"] != "Internal server error" || resp["request_id"] != "req-panic-1" {
+	if resp["code"] != "INTERNAL_ERROR" || resp["request_id"] != "req-panic-1" || resp["trace_id"] != "req-panic-1" {
 		t.Fatalf("unexpected 500 body: %+v", resp)
+	}
+	if errMsg, _ := resp["error"].(string); errMsg == "" || strings.Contains(errMsg, "nil dereference") {
+		t.Fatalf("unexpected or leaking panic error message: %q", errMsg)
 	}
 
 	var logEntry map[string]interface{}

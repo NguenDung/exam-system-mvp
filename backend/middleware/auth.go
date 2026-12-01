@@ -2,9 +2,9 @@ package middleware
 
 import (
 	"errors"
-	"net/http"
 	"strings"
 
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/models"
 	"exam-system-mvp/response"
 	"exam-system-mvp/utils"
@@ -22,13 +22,13 @@ func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader("Authorization")
 		if authHeader == "" {
-			response.AbortError(c, http.StatusUnauthorized, "Authorization header required")
+			response.AbortFromError(c, apperror.ErrAuthHeaderRequired)
 			return
 		}
 
 		parts := strings.SplitN(authHeader, " ", 2)
 		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-			response.AbortError(c, http.StatusUnauthorized, "Invalid Authorization header format")
+			response.AbortFromError(c, apperror.ErrAuthHeaderInvalid)
 			return
 		}
 
@@ -43,7 +43,7 @@ func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
 		})
 
 		if err != nil || !token.Valid {
-			response.AbortError(c, http.StatusUnauthorized, "Invalid or expired token")
+			response.AbortFromError(c, apperror.ErrInvalidToken)
 			return
 		}
 
@@ -53,10 +53,9 @@ func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
 			var user models.User
 			if err := db.Select("id, email, role").Where("id = ?", claims.UserID).First(&user).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
-					response.AbortError(c, http.StatusUnauthorized, "User account not found or deactivated")
+					response.AbortFromError(c, apperror.ErrUserInactive)
 				} else {
-					_ = c.Error(err)
-					response.AbortError(c, http.StatusInternalServerError, "Failed to verify user session")
+					response.AbortFromError(c, apperror.ErrSessionVerifyError.Wrap(err))
 				}
 				return
 			}
@@ -82,7 +81,7 @@ func RequireRole(roles ...string) gin.HandlerFunc {
 		role, _ := c.Get("role")
 		roleStr, _ := role.(string)
 		if _, ok := allowed[roleStr]; !ok {
-			response.AbortError(c, http.StatusForbidden, "Access denied: insufficient role")
+			response.AbortFromError(c, apperror.ErrInsufficientRole)
 			return
 		}
 		c.Next()

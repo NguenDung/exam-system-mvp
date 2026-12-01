@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/config"
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
@@ -18,14 +19,14 @@ import (
 )
 
 var (
-	ErrInvalidFullName    = errors.New("Full name must contain between 2 and 100 characters")
-	ErrInvalidEmail       = errors.New("Invalid email format")
-	ErrPasswordTooLong    = errors.New("Password must be at most 72 bytes")
-	ErrEmailAlreadyExists = errors.New("Email already registered")
-	ErrInvalidCredentials = errors.New("Invalid email or password")
-	ErrFailedToHash       = errors.New("Failed to hash password")
-	ErrFailedToCreateUser = errors.New("Failed to create user")
-	ErrFailedToGenToken   = errors.New("Failed to generate token")
+	ErrInvalidFullName    = apperror.ErrInvalidFullName
+	ErrInvalidEmail       = apperror.ErrInvalidEmail
+	ErrPasswordTooLong    = apperror.ErrPasswordTooLong
+	ErrEmailAlreadyExists = apperror.ErrEmailAlreadyExists
+	ErrInvalidCredentials = apperror.ErrInvalidCredentials
+	ErrFailedToHash       = apperror.ErrFailedToHash
+	ErrFailedToCreateUser = apperror.ErrFailedToCreateUser
+	ErrFailedToGenToken   = apperror.ErrFailedToGenToken
 )
 
 type AuthService interface {
@@ -73,7 +74,7 @@ func (s *authService) Register(req dto.RegisterRequest) (*dto.RegisterResponse, 
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
-		return nil, ErrFailedToHash
+		return nil, ErrFailedToHash.Wrap(err)
 	}
 
 	user := models.User{
@@ -84,7 +85,7 @@ func (s *authService) Register(req dto.RegisterRequest) (*dto.RegisterResponse, 
 	}
 
 	if err := s.userRepo.Create(&user); err != nil {
-		return nil, ErrFailedToCreateUser
+		return nil, ErrFailedToCreateUser.Wrap(err)
 	}
 
 	return &dto.RegisterResponse{
@@ -124,7 +125,7 @@ func (s *authService) Login(req dto.LoginRequest) (*dto.LoginResponse, error) {
 
 	token, err := utils.GenerateJWT(user.ID, user.Email, user.Role, s.jwtCfg.Secret, s.jwtCfg.Expiry)
 	if err != nil {
-		return nil, ErrFailedToGenToken
+		return nil, ErrFailedToGenToken.Wrap(err)
 	}
 
 	return &dto.LoginResponse{

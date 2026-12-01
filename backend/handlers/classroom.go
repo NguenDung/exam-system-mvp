@@ -1,8 +1,6 @@
 package handlers
 
 import (
-	"errors"
-
 	"exam-system-mvp/dto"
 	"exam-system-mvp/response"
 	"exam-system-mvp/service"
@@ -40,16 +38,12 @@ func (h *ClassroomHandler) TeacherCreateClass(c *gin.Context) {
 
 	class, err := h.service.CreateClass(teacherID, req)
 	if err != nil {
-		if errors.Is(err, service.ErrEmptyClassName) {
-			response.BadRequest(c, err.Error())
-			return
-		}
-		response.InternalError(c, err, "Failed to create classroom")
+		response.FromError(c, err)
 		return
 	}
 
 	response.Created(c, dto.ClassEnvelope{
-		Message: "Class created successfully",
+		Message: response.T(c, "msg.classroom.created"),
 		Class:   class,
 	})
 }
@@ -83,19 +77,12 @@ func (h *ClassroomHandler) TeacherUpdateClass(c *gin.Context) {
 
 	class, err := h.service.UpdateClass(teacherID, classID, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrEmptyClassName):
-			response.BadRequest(c, err.Error())
-		case errors.Is(err, service.ErrClassroomNotFound):
-			response.NotFound(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to update classroom")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.OK(c, dto.ClassEnvelope{
-		Message: "Class updated successfully",
+		Message: response.T(c, "msg.classroom.updated"),
 		Class:   class,
 	})
 }
@@ -118,17 +105,12 @@ func (h *ClassroomHandler) TeacherDeleteClass(c *gin.Context) {
 		return
 	}
 
-	err := h.service.DeleteClass(teacherID, classID)
-	if err != nil {
-		if errors.Is(err, service.ErrClassroomNotFound) {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err, "Failed to delete classroom")
+	if err := h.service.DeleteClass(teacherID, classID); err != nil {
+		response.FromError(c, err)
 		return
 	}
 
-	response.Message(c, "Classroom deleted successfully")
+	response.MessageKey(c, "msg.classroom.deleted")
 }
 
 // TeacherAddClassMember godoc
@@ -161,21 +143,12 @@ func (h *ClassroomHandler) TeacherAddClassMember(c *gin.Context) {
 
 	member, err := h.service.AddMember(teacherID, classID, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrMissingStudentParam):
-			response.BadRequest(c, err.Error())
-		case errors.Is(err, service.ErrStudentNotFound), errors.Is(err, service.ErrClassroomNotFound):
-			response.NotFound(c, err.Error())
-		case errors.Is(err, service.ErrStudentAlreadyInClass):
-			response.Conflict(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to add member to classroom")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.Created(c, dto.AddClassMemberResponse{
-		Message: "Student added to class successfully",
+		Message: response.T(c, "msg.classroom.member_added"),
 		Member: dto.ClassMemberDetail{
 			ID:          member.ID,
 			ClassroomID: classID,
@@ -216,17 +189,12 @@ func (h *ClassroomHandler) TeacherRemoveClassMember(c *gin.Context) {
 		return
 	}
 
-	err := h.service.RemoveMember(teacherID, classID, studentID)
-	if err != nil {
-		if errors.Is(err, service.ErrClassroomNotFound) || errors.Is(err, service.ErrStudentNotInClass) {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err, "Failed to remove member")
+	if err := h.service.RemoveMember(teacherID, classID, studentID); err != nil {
+		response.FromError(c, err)
 		return
 	}
 
-	response.Message(c, "Member removed from class successfully")
+	response.MessageKey(c, "msg.classroom.member_removed")
 }
 
 // StudentJoinClass godoc
@@ -253,21 +221,12 @@ func (h *ClassroomHandler) StudentJoinClass(c *gin.Context) {
 
 	class, err := h.service.JoinClass(userID, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrEmptyClassCode):
-			response.BadRequest(c, err.Error())
-		case errors.Is(err, service.ErrClassroomCodeNotFound):
-			response.NotFound(c, err.Error())
-		case errors.Is(err, service.ErrAlreadyJoinedClass):
-			response.Conflict(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to join classroom")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.OK(c, dto.ClassEnvelope{
-		Message: "Joined classroom successfully",
+		Message: response.T(c, "msg.classroom.joined"),
 		Class:   class,
 	})
 }
@@ -297,7 +256,7 @@ func (h *ClassroomHandler) ListClasses(c *gin.Context) {
 
 	items, total, err := h.service.ListClasses(userID, role, query)
 	if err != nil {
-		response.InternalError(c, err, "Failed to fetch classes")
+		response.FromError(c, err)
 		return
 	}
 
@@ -330,14 +289,7 @@ func (h *ClassroomHandler) GetClassDetail(c *gin.Context) {
 
 	res, err := h.service.GetClassDetail(userID, role, classID)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrClassroomNotFound):
-			response.NotFound(c, "Classroom not found")
-		case errors.Is(err, service.ErrClassroomAccessDenied), errors.Is(err, service.ErrStudentNotEnrolled):
-			response.Forbidden(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to load class detail")
-		}
+		response.FromError(c, err)
 		return
 	}
 
@@ -364,11 +316,7 @@ func (h *ClassroomHandler) TeacherGetClassGradebook(c *gin.Context) {
 
 	gradebook, err := h.service.GetClassGradebook(teacherID, classID)
 	if err != nil {
-		if errors.Is(err, service.ErrClassroomNotFound) {
-			response.NotFound(c, "Classroom not found or permission denied")
-			return
-		}
-		response.InternalError(c, err, "Failed to load class gradebook")
+		response.FromError(c, err)
 		return
 	}
 

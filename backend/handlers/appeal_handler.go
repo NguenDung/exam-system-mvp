@@ -1,8 +1,7 @@
 package handlers
 
 import (
-	"errors"
-
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/dto"
 	"exam-system-mvp/response"
 	"exam-system-mvp/service"
@@ -43,7 +42,7 @@ func (h *AppealHandler) StudentGetHistory(c *gin.Context) {
 
 	items, total, err := h.appealService.GetHistory(studentID, query)
 	if err != nil {
-		response.InternalError(c, err, "Failed to load exam history")
+		response.FromError(c, err)
 		return
 	}
 
@@ -60,7 +59,7 @@ func (h *AppealHandler) StudentGetHistory(c *gin.Context) {
 // @Produce json
 // @Security BearerAuth
 // @Param submissionId path int true "ID lượt thi"
-// @Success 200 {object} map[string]interface{}
+// @Success 200 {object} dto.StudentHistoryDetailResponse
 // @Failure 404 {object} dto.ErrorResponse
 // @Router /api/student/history/{submissionId} [get]
 func (h *AppealHandler) StudentGetHistoryDetail(c *gin.Context) {
@@ -74,11 +73,7 @@ func (h *AppealHandler) StudentGetHistoryDetail(c *gin.Context) {
 
 	res, err := h.appealService.GetHistoryDetail(submissionID, studentID)
 	if err != nil {
-		if errors.Is(err, service.ErrSubmissionNotFound) {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err, "Failed to load submission detail")
+		response.FromError(c, err)
 		return
 	}
 
@@ -96,6 +91,7 @@ func (h *AppealHandler) StudentGetHistoryDetail(c *gin.Context) {
 // @Failure 400 {object} dto.ErrorResponse
 // @Failure 404 {object} dto.ErrorResponse
 // @Failure 409 {object} dto.ErrorResponse
+// @Failure 422 {object} dto.ErrorResponse
 // @Router /api/student/appeals [post]
 func (h *AppealHandler) StudentCreateAppeal(c *gin.Context) {
 	userIDVal, _ := c.Get("user_id")
@@ -110,30 +106,18 @@ func (h *AppealHandler) StudentCreateAppeal(c *gin.Context) {
 		req.SubmissionID = req.SubmissionId
 	}
 	if req.SubmissionID == 0 {
-		response.BadRequest(c, "submissionId is required")
+		response.FromError(c, apperror.ErrSubmissionIDRequired)
 		return
 	}
 
 	appeal, err := h.appealService.CreateAppeal(studentID, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrAppealPendingExists):
-			response.Conflict(c, err.Error())
-		case errors.Is(err, service.ErrSubmissionNotFound), errors.Is(err, service.ErrExamNotFound):
-			response.NotFound(c, err.Error())
-		case errors.Is(err, service.ErrAppealContentLength),
-			errors.Is(err, service.ErrAppealTitleTooLong),
-			errors.Is(err, service.ErrSubmissionNotCompleted),
-			errors.Is(err, service.ErrAppealWindowExpired):
-			response.BadRequest(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to create appeal")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.Created(c, dto.AppealEnvelope{
-		Message: "Appeal submitted successfully",
+		Message: response.T(c, "msg.appeal.submitted"),
 		Appeal:  appeal,
 	})
 }
@@ -169,11 +153,7 @@ func (h *AppealHandler) TeacherListExamAppeals(c *gin.Context) {
 
 	appeals, total, err := h.appealService.ListExamAppeals(examID, teacherID, query)
 	if err != nil {
-		if errors.Is(err, service.ErrExamNotFound) {
-			response.NotFound(c, "Exam not found")
-			return
-		}
-		response.InternalError(c, err, "Failed to load exam appeals")
+		response.FromError(c, err)
 		return
 	}
 
@@ -190,7 +170,7 @@ func (h *AppealHandler) TeacherListExamAppeals(c *gin.Context) {
 // @Produce json
 // @Security BearerAuth
 // @Param appealId path int true "ID đơn phúc khảo"
-// @Success 200 {object} map[string]interface{}
+// @Success 200 {object} dto.TeacherAppealDetailResponse
 // @Failure 404 {object} dto.ErrorResponse
 // @Router /api/teacher/appeals/{appealId} [get]
 func (h *AppealHandler) TeacherGetAppeal(c *gin.Context) {
@@ -204,11 +184,7 @@ func (h *AppealHandler) TeacherGetAppeal(c *gin.Context) {
 
 	detail, err := h.appealService.GetAppealDetail(appealID, teacherID)
 	if err != nil {
-		if errors.Is(err, service.ErrAppealNotFound) {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err, "Failed to load appeal detail")
+		response.FromError(c, err)
 		return
 	}
 
@@ -245,19 +221,12 @@ func (h *AppealHandler) TeacherReplyAppeal(c *gin.Context) {
 
 	appeal, err := h.appealService.ReplyAppeal(appealID, teacherID, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrAppealClosed):
-			response.Conflict(c, err.Error())
-		case errors.Is(err, service.ErrAppealNotFound):
-			response.NotFound(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to submit appeal response")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.OK(c, dto.AppealEnvelope{
-		Message: "Response submitted",
+		Message: response.T(c, "msg.appeal.replied"),
 		Appeal:  appeal,
 	})
 }
@@ -290,19 +259,12 @@ func (h *AppealHandler) TeacherRejectAppeal(c *gin.Context) {
 
 	appeal, err := h.appealService.RejectAppeal(appealID, teacherID, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrAppealClosed):
-			response.Conflict(c, err.Error())
-		case errors.Is(err, service.ErrAppealNotFound):
-			response.NotFound(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to reject appeal")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.OK(c, dto.AppealEnvelope{
-		Message: "Appeal rejected",
+		Message: response.T(c, "msg.appeal.rejected"),
 		Appeal:  appeal,
 	})
 }
@@ -335,19 +297,12 @@ func (h *AppealHandler) TeacherResolveAppeal(c *gin.Context) {
 
 	appeal, err := h.appealService.ResolveAppeal(appealID, teacherID, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrAppealClosed):
-			response.Conflict(c, err.Error())
-		case errors.Is(err, service.ErrAppealNotFound):
-			response.NotFound(c, err.Error())
-		default:
-			response.InternalError(c, err, "Failed to resolve appeal")
-		}
+		response.FromError(c, err)
 		return
 	}
 
 	response.OK(c, dto.AppealEnvelope{
-		Message: "Appeal resolved",
+		Message: response.T(c, "msg.appeal.resolved"),
 		Appeal:  appeal,
 	})
 }
