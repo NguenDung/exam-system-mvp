@@ -2,7 +2,6 @@ package service
 
 import (
 	"errors"
-	"net/mail"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -12,6 +11,7 @@ import (
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
 	"exam-system-mvp/utils"
+	"exam-system-mvp/validator"
 
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -45,19 +45,6 @@ func NewAuthService(userRepo repository.UserRepository, jwtCfg config.JWTConfig)
 	}
 }
 
-func normalizeEmail(email string) string {
-	return strings.ToLower(strings.TrimSpace(email))
-}
-
-func isValidEmail(email string) bool {
-	addr, err := mail.ParseAddress(email)
-	return err == nil && addr.Address == email
-}
-
-func passwordByteLenOK(password string) bool {
-	return len(password) <= 72 && utf8.ValidString(password)
-}
-
 func (s *authService) Register(req dto.RegisterRequest) (*dto.RegisterResponse, error) {
 	fullName := strings.TrimSpace(req.FullName)
 	nameLen := utf8.RuneCountInString(fullName)
@@ -65,12 +52,15 @@ func (s *authService) Register(req dto.RegisterRequest) (*dto.RegisterResponse, 
 		return nil, ErrInvalidFullName
 	}
 
-	email := normalizeEmail(req.Email)
-	if !isValidEmail(email) {
+	email := validator.NormalizeEmail(req.Email)
+	if !validator.IsValidEmail(email) {
 		return nil, ErrInvalidEmail
 	}
-	if !passwordByteLenOK(req.Password) {
+	if !validator.PasswordBytesOK(req.Password) {
 		return nil, ErrPasswordTooLong
+	}
+	if !validator.IsValidPassword(req.Password) {
+		return nil, ErrInvalidPassword
 	}
 
 	existing, err := s.userRepo.FindByEmail(email)
@@ -109,11 +99,11 @@ func (s *authService) Register(req dto.RegisterRequest) (*dto.RegisterResponse, 
 }
 
 func (s *authService) Login(req dto.LoginRequest) (*dto.LoginResponse, error) {
-	email := normalizeEmail(req.Email)
-	if !isValidEmail(email) {
+	email := validator.NormalizeEmail(req.Email)
+	if !validator.IsValidEmail(email) {
 		return nil, ErrInvalidEmail
 	}
-	if !passwordByteLenOK(req.Password) {
+	if !validator.PasswordBytesOK(req.Password) {
 		return nil, ErrInvalidCredentials
 	}
 

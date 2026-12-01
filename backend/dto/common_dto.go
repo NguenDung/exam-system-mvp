@@ -109,11 +109,14 @@ func NewPaginationMeta(page, pageSize int, total int64) PaginationMeta {
 
 // PaginationQuery is embedded in list query DTOs to bind and validate ?page=&page_size=.
 type PaginationQuery struct {
-	Page     int `form:"page,default=1" binding:"min=1"`
-	PageSize int `form:"page_size,default=20" binding:"min=1,max=100"`
+	Page     int `form:"page,default=1" binding:"min=1,max=10000"`
+	PageSize int `form:"page_size,default=-1" binding:"eq=-1|min=1,max=100"`
 }
 
-// Normalize fills sensible defaults when page or page_size are omitted.
+// Normalize resolves the page size when ?page_size= is omitted. The form tag binds an
+// omitted page_size to the sentinel -1 (instead of a fixed number) so each endpoint can
+// pick its own default (e.g. 10 for history/appeals, 20 elsewhere). Explicit 0 or values
+// above 100 are rejected by validation.
 func (p *PaginationQuery) Normalize(defaultPageSize int) {
 	if defaultPageSize <= 0 {
 		defaultPageSize = 10

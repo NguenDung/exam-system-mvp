@@ -2,11 +2,11 @@ package dto
 
 type UpdateProfileRequest struct {
 	FullName    *string `json:"full_name" binding:"omitempty,max=100"`
-	AvatarURL   *string `json:"avatar_url" binding:"omitempty,max=2097152"`
+	AvatarURL   *string `json:"avatar_url" binding:"omitempty,avatar_url"`
 	Bio         *string `json:"bio" binding:"omitempty,max=500"`
 	Department  *string `json:"department" binding:"omitempty,max=100"`
 	StudentCode *string `json:"student_code" binding:"omitempty,max=50"`
-	Password    *string `json:"password" binding:"omitempty,max=72"`
+	Password    *string `json:"password" binding:"omitempty,password"`
 }
 
 type DirectoryQuery struct {

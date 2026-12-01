@@ -60,8 +60,8 @@ export default function ProfilePage() {
       return;
     }
 
-    if (file.size > 1.4 * 1024 * 1024) {
-      setError('Dung lượng ảnh tối đa là 1.4MB (để đảm bảo dưới giới hạn 2MB sau mã hóa)');
+    if (file.size > 380 * 1024) {
+      setError('Dung lượng ảnh tối đa là 380KB (giới hạn của máy chủ sau khi mã hóa Base64)');
       return;
     }
 

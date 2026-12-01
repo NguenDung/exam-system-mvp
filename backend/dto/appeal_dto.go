@@ -22,7 +22,7 @@ type CreateAppealRequest struct {
 }
 
 type ReplyAppealRequest struct {
-	Response string `json:"response" binding:"required,min=1,max=2000"`
+	Response string `json:"response" binding:"required,notblank,max=2000"`
 }
 
 type ActionAppealRequest struct {

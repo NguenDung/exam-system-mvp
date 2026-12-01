@@ -12,6 +12,7 @@ import (
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
 	"exam-system-mvp/utils"
+	"exam-system-mvp/validator"
 
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -718,11 +719,11 @@ func (s *examService) CreateStudent(teacherID uint, req dto.CreateStudentRequest
 	if fullName == "" {
 		return nil, ErrInvalidStudentName
 	}
-	email := normalizeEmail(req.Email)
-	if !isValidEmail(email) {
+	email := validator.NormalizeEmail(req.Email)
+	if !validator.IsValidEmail(email) {
 		return nil, ErrInvalidEmail
 	}
-	if len(req.Password) < 6 || !passwordByteLenOK(req.Password) {
+	if !validator.IsValidPassword(req.Password) {
 		return nil, ErrInvalidPasswordLen
 	}
 
@@ -773,8 +774,8 @@ func (s *examService) UpdateStudent(teacherID, studentID uint, req dto.UpdateStu
 		updates["full_name"] = fullName
 	}
 	if req.Email != "" {
-		email := normalizeEmail(req.Email)
-		if !isValidEmail(email) {
+		email := validator.NormalizeEmail(req.Email)
+		if !validator.IsValidEmail(email) {
 			return nil, ErrInvalidEmail
 		}
 		if email != student.Email {
@@ -790,7 +791,7 @@ func (s *examService) UpdateStudent(teacherID, studentID uint, req dto.UpdateStu
 	}
 	if req.Password != nil && strings.TrimSpace(*req.Password) != "" {
 		pass := *req.Password
-		if len(pass) < 6 || !passwordByteLenOK(pass) {
+		if !validator.IsValidPassword(pass) {
 			return nil, ErrInvalidPasswordLen
 		}
 		hash, err := bcrypt.GenerateFromPassword([]byte(pass), bcrypt.DefaultCost)

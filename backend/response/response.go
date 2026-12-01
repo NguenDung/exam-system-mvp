@@ -1,13 +1,12 @@
 package response
 
 import (
-	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 
+	"exam-system-mvp/validator"
+
 	"github.com/gin-gonic/gin"
-	"github.com/go-playground/validator/v10"
 )
 
 const requestIDContextKey = "request_id"
@@ -82,16 +81,7 @@ func BadRequest(c *gin.Context, msg string) {
 // ValidationError formats validator.ValidationErrors into clean field-level messages
 // without exposing internal Go struct names.
 func ValidationError(c *gin.Context, err error) {
-	var validationErrs validator.ValidationErrors
-	if errors.As(err, &validationErrs) && len(validationErrs) > 0 {
-		details := make([]string, 0, len(validationErrs))
-		for _, fe := range validationErrs {
-			if fe.Param() != "" {
-				details = append(details, fmt.Sprintf("%s failed '%s=%s' validation", fe.Field(), fe.Tag(), fe.Param()))
-			} else {
-				details = append(details, fmt.Sprintf("%s failed '%s' validation", fe.Field(), fe.Tag()))
-			}
-		}
+	if details, ok := validator.FieldErrors(err); ok {
 		c.JSON(http.StatusBadRequest, ErrorResponse{
 			Status:    http.StatusBadRequest,
 			Error:     "Validation failed: " + strings.Join(details, "; "),

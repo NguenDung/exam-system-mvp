@@ -5,7 +5,7 @@ import "time"
 type RegisterRequest struct {
 	FullName string `json:"full_name" binding:"required,max=100"`
 	Email    string `json:"email" binding:"required,max=255"`
-	Password string `json:"password" binding:"required,min=6,max=72"`
+	Password string `json:"password" binding:"required,password"`
 }
 
 type UserSummaryResponse struct {

@@ -3,20 +3,20 @@ package handlers
 import (
 	"errors"
 	"io"
-	"strconv"
 
 	"exam-system-mvp/response"
+	"exam-system-mvp/validator"
 
 	"github.com/gin-gonic/gin"
 )
 
 func parseUintParam(c *gin.Context, param string) (uint, bool) {
-	v, err := strconv.ParseUint(c.Param(param), 10, 64)
+	id, err := validator.ParseID(c.Param(param))
 	if err != nil {
 		response.BadRequest(c, "Invalid "+param)
 		return 0, false
 	}
-	return uint(v), true
+	return id, true
 }
 
 // bindOptionalJSON binds and validates a JSON request body when present,

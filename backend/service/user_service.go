@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
+	"exam-system-mvp/validator"
 
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -88,7 +88,7 @@ func (s *userService) UpdateProfile(userID uint, req dto.UpdateProfileRequest) (
 	}
 	if req.Password != nil && strings.TrimSpace(*req.Password) != "" {
 		pass := *req.Password
-		if len(pass) < 6 || len(pass) > 72 || !utf8.ValidString(pass) {
+		if !validator.IsValidPassword(pass) {
 			return nil, ErrInvalidPassword
 		}
 		hash, err := bcrypt.GenerateFromPassword([]byte(pass), bcrypt.DefaultCost)
