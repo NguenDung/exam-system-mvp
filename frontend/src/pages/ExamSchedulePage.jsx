@@ -35,7 +35,7 @@ export default function ExamSchedulePage() {
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
 
   const fetchSchedule = useCallback(async () => {
     try {

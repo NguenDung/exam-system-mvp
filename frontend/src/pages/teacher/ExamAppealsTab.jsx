@@ -277,7 +277,7 @@ export default function ExamAppealsTab({ examId }) {
               </thead>
               <tbody>
                 {items.map((item, index) => (
-                  <tr key={item.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50">
+                  <tr key={item.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50 dark:hover:bg-slate-800/60">
                     <td className="px-4 py-3 text-slate-400 font-mono">{(page - 1) * PAGE_SIZE + index + 1}</td>
                     <td className="px-4 py-3">
                       <p className="font-medium text-slate-900">{item.student_name}</p>

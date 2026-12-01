@@ -72,6 +72,11 @@ export default function ClassDetailPage() {
   }, [id, isTeacher]);
 
   useEffect(() => {
+    setGradebookData(null);
+    setGradebookError('');
+  }, [id]);
+
+  useEffect(() => {
     if (activeTab === 'gradebook' && !gradebookData) {
       fetchGradebook();
     }
@@ -81,7 +86,15 @@ export default function ClassDetailPage() {
     if (!gradebookData) return;
     const examsList = gradebookData.exams || [];
     const studentsList = gradebookData.students || [];
-    const escapeCsvCell = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const escapeCsvCell = (val) => {
+      let str = String(val ?? '');
+      // Neutralize CSV Formula Injection (OWASP): prefix leading =, +, -, @, tab, CR
+      // (including after leading whitespace) with a single quote.
+      if (/^[\t\r=+\-@]/.test(str) || /^\s+[=+\-@]/.test(str)) {
+        str = `'${str}`;
+      }
+      return `"${str.replace(/"/g, '""')}"`;
+    };
 
     let csvContent = '\uFEFF'; // UTF-8 BOM for Excel
     const headers = ['STT', 'Mã SV', 'Họ và tên', 'Email', 'Khoa / Bộ môn'];
@@ -152,7 +165,7 @@ export default function ClassDetailPage() {
       const { data } = await classroomAPI.addMember(id, payload);
       setShowAddModal(false);
       setAddInputValue('');
-      setSuccess(`Đã thêm sinh viên ${data.member.student?.full_name || val} vào lớp`);
+      setSuccess(`Đã thêm sinh viên ${data.member?.student?.full_name || data.member?.full_name || val} vào lớp`);
       fetchClassDetail();
       if (gradebookData) {
         fetchGradebook();

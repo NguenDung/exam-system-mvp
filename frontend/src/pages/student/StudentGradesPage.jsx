@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { studentAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
+import { studentAPI, fetchAllPages } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 
 // Map 10-point score to Vietnamese university credit letter grade and 4.0 GPA scale.
@@ -23,7 +23,7 @@ export default function StudentGradesPage() {
   const [loading, setLoading] = useState(true);
   const [attempts, setAttempts] = useState([]);
   const [availableExams, setAvailableExams] = useState([]);
-  const [classes, setClasses] = useState([]);
+  const [loadedAt, setLoadedAt] = useState(() => Date.now());
   const [chartView, setChartView] = useState('subjects');
 
   const [simCredits, setSimCredits] = useState(12);
@@ -33,10 +33,9 @@ export default function StudentGradesPage() {
     async function loadAcademicData() {
       setLoading(true);
       try {
-        const [attRes, exRes, classRes] = await Promise.allSettled([
+        const [attRes, exRes] = await Promise.allSettled([
           fetchAllPages(studentAPI.listAttempts, 'attempts'),
           fetchAllPages(studentAPI.getAvailableExams, 'exams'),
-          fetchAllPages(classroomAPI.list, 'classes'),
         ]);
 
         if (attRes.status === 'fulfilled') {
@@ -45,9 +44,7 @@ export default function StudentGradesPage() {
         if (exRes.status === 'fulfilled') {
           setAvailableExams(exRes.value || []);
         }
-        if (classRes.status === 'fulfilled') {
-          setClasses(classRes.value || []);
-        }
+        setLoadedAt(Date.now());
       } finally {
         setLoading(false);
       }
@@ -57,7 +54,7 @@ export default function StudentGradesPage() {
   }, []);
 
   const processedCourses = useMemo(() => {
-    const now = new Date();
+    const now = new Date(loadedAt);
     const map = new Map();
 
     const scaleToTen = (rawScore, maxPoints) => {
@@ -149,7 +146,7 @@ export default function StudentGradesPage() {
         isFailed,
       };
     });
-  }, [availableExams, attempts]);
+  }, [availableExams, attempts, loadedAt]);
 
   const stats = useMemo(() => {
     const evaluatedCourses = processedCourses.filter((c) => c.isCompleted && c.finalScore !== null);

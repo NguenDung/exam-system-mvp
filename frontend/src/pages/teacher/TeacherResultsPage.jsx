@@ -261,7 +261,7 @@ export default function TeacherResultsPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {results.map((r, i) => (
-                  <tr key={r.attempt_id} className="hover:bg-slate-50 transition-colors">
+                  <tr key={r.attempt_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors">
                     <td className="px-5 py-3.5 text-slate-400 font-mono">{i + 1}</td>
                     <td className="px-5 py-3.5 font-medium text-slate-900">{r.full_name}</td>
                     <td className="px-5 py-3.5 text-slate-500">{r.email}</td>

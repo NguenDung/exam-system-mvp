@@ -198,7 +198,7 @@ export default function TeacherStudentsPage() {
             </thead>
             <tbody className="divide-y divide-slate-200">
               {students.map((student) => (
-                <tr key={student.id} className="hover:bg-slate-50 transition-colors">
+                <tr key={student.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors">
                   <td className="px-6 py-4 font-mono text-xs text-slate-500">{student.student_code || `#${student.id}`}</td>
                   <td className="px-6 py-4 font-medium text-slate-900">{student.full_name}</td>
                   <td className="px-6 py-4 text-slate-600">{student.email}</td>

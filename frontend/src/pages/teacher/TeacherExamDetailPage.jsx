@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
-import { teacherAPI, classroomAPI } from '../../api/endpoints';
+import { teacherAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
+import PaginationBar from '../../components/PaginationBar';
 import ExamAppealsTab from './ExamAppealsTab';
 
 const OPTION_LABELS = ['A', 'B', 'C', 'D'];
@@ -573,21 +574,33 @@ function EditScoreModal({ attempt, onClose, onUpdated }) {
 
 function AuditLogModal({ onClose }) {
   const [logs, setLogs] = useState([]);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, page_size: 20, total: 0, total_pages: 1 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    let active = true;
     (async () => {
+      setLoading(true);
+      setError('');
       try {
-        const { data } = await teacherAPI.getAuditLogs();
-        setLogs(data.logs || []);
+        const { data } = await teacherAPI.getAuditLogs({ page, page_size: 20 });
+        if (!active) return;
+        const list = data.logs || [];
+        setLogs(list);
+        setPagination(data.pagination || { page, page_size: 20, total: list.length, total_pages: 1 });
       } catch (err) {
+        if (!active) return;
         setError(err.response?.data?.error || 'Không thể tải nhật ký thao tác');
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     })();
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [page]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
@@ -621,7 +634,7 @@ function AuditLogModal({ onClose }) {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {logs.map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-50">
+                    <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
                       <td className="py-2.5 px-3 text-slate-500 whitespace-nowrap">
                         {new Date(log.created_at).toLocaleString('vi-VN')}
                       </td>
@@ -649,6 +662,8 @@ function AuditLogModal({ onClose }) {
             </div>
           )}
         </div>
+
+        <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel="nhật ký" loading={loading} />
 
         <div className="flex justify-end pt-3 border-t border-slate-100">
           <button type="button" onClick={onClose} className="btn-secondary btn-sm">
@@ -687,15 +702,39 @@ function EditExamModal({ exam, classes, onClose, onUpdated }) {
     setLoading(true);
     setError('');
     try {
+      // Only send structural/schedule fields when modified so editing title/description
+      // on an exam with existing student attempts (Rule 1A) does not trigger 409 lock.
       const payload = {
         title: form.title,
         description: form.description,
-        duration: parseInt(form.duration, 10),
-        start_time: form.start_time ? new Date(form.start_time).toISOString() : exam.start_time,
-        end_time: form.end_time ? new Date(form.end_time).toISOString() : exam.end_time,
-        status: form.is_published ? 'published' : 'draft',
-        classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : 0,
       };
+
+      const parsedDuration = parseInt(form.duration, 10);
+      if (parsedDuration !== exam.duration) {
+        payload.duration = parsedDuration;
+      }
+
+      const initStart = toLocalDatetimeInputValue(exam.start_time);
+      if (form.start_time && form.start_time !== initStart) {
+        payload.start_time = new Date(form.start_time).toISOString();
+      }
+
+      const initEnd = toLocalDatetimeInputValue(exam.end_time);
+      if (form.end_time && form.end_time !== initEnd) {
+        payload.end_time = new Date(form.end_time).toISOString();
+      }
+
+      const nextStatus = form.is_published ? 'published' : 'draft';
+      if (nextStatus !== exam.status) {
+        payload.status = nextStatus;
+      }
+
+      const nextClassId = form.classroom_id ? parseInt(form.classroom_id, 10) : 0;
+      const prevClassId = exam.classroom_id || 0;
+      if (nextClassId !== prevClassId) {
+        payload.classroom_id = nextClassId;
+      }
+
       const { data } = await teacherAPI.updateExam(exam.id, payload);
       onUpdated(data.exam);
       onClose();
@@ -861,13 +900,13 @@ export default function TeacherExamDetailPage() {
   const fetchData = useCallback(async () => {
     setLoadError('');
     try {
-      const [{ data }, classRes] = await Promise.all([
+      const [{ data }, classList] = await Promise.all([
         teacherAPI.getExam(id),
-        classroomAPI.list().catch(() => ({ data: { classes: [] } })),
+        fetchAllPages(classroomAPI.list, 'classes').catch(() => []),
       ]);
       setExam(data.exam);
       setQuestions(data.exam.questions || []);
-      setClasses(classRes.data?.classes || []);
+      setClasses(classList || []);
     } catch (err) {
       setLoadError(err.response?.data?.error || 'Không thể tải chi tiết đề thi.');
     } finally {
@@ -1266,7 +1305,7 @@ export default function TeacherExamDetailPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {scoreData.results.map((result) => (
-                    <tr key={result.attempt_id} className="hover:bg-slate-50">
+                    <tr key={result.attempt_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
                       <td className="py-3 px-3">
                         <p className="font-medium text-slate-900">{result.full_name}</p>
                         <p className="text-xs text-slate-500">{result.email}</p>

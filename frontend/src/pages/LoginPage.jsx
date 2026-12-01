@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AUTH_NOTICE_KEY } from '../api/axios';
 import { authAPI } from '../api/endpoints';
@@ -13,25 +13,26 @@ const DEMO_ACCOUNTS = [
   { label: 'Sinh viên 3', email: 'student3@test.com', password: '123456', role: 'Student' },
 ];
 
+function consumeInitialSessionNotice() {
+  try {
+    const notice = sessionStorage.getItem(AUTH_NOTICE_KEY);
+    if (notice) {
+      sessionStorage.removeItem(AUTH_NOTICE_KEY);
+      return notice;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return '';
+}
+
 export default function LoginPage() {
   const [form, setForm] = useState({ email: '', password: '' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [sessionNotice, setSessionNotice] = useState('');
+  const [sessionNotice] = useState(consumeInitialSessionNotice);
   const { login } = useAuth();
   const navigate = useNavigate();
-
-  useEffect(() => {
-    try {
-      const notice = sessionStorage.getItem(AUTH_NOTICE_KEY);
-      if (notice) {
-        setSessionNotice(notice);
-        sessionStorage.removeItem(AUTH_NOTICE_KEY);
-      }
-    } catch {
-      // Ignore storage access errors
-    }
-  }, []);
 
   const handleChange = (e) => {
     setForm((f) => ({ ...f, [e.target.name]: e.target.value }));

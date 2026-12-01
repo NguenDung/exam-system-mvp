@@ -210,13 +210,13 @@ export default function DirectoryPage() {
                   )}
                 </div>
 
-                {/* Role Switcher for Teachers */}
-                {currentUser?.role === 'teacher' && !isSelf && (
+                {/* Role Switcher for Admin Teachers */}
+                {currentUser?.is_admin === true && !isSelf && (
                   <div className="pt-3 mt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
                     <span className="text-[11px] text-slate-500 dark:text-slate-400">Phân quyền:</span>
-                    {item.email === 'teacher@test.com' ? (
+                    {item.is_admin ? (
                       <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                        Tài khoản giảng viên gốc
+                        Tài khoản quản trị gốc
                       </span>
                     ) : (
                       <button
