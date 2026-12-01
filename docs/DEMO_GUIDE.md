@@ -1,0 +1,384 @@
+# Hướng Dẫn Demo Trực Tiếp — Hệ Thống Khảo Thí Trực Tuyến (`exam-system-mvp`)
+
+Tài liệu cầm tay chỉ việc dành cho buổi demo **10–15 phút**, đối chiếu trực tiếp theo mã nguồn thực tế của dự án tại thư mục gốc `exam-system-mvp/`.
+
+---
+
+## 1. Chuẩn bị môi trường
+
+### Cách 1: Docker Compose (Khuyên dùng khi demo)
+
+Chạy toàn bộ 3 dịch vụ (`postgres`, `backend`, `frontend`) chỉ với một lệnh tại thư mục gốc dự án:
+
+```powershell
+docker compose up --build
+```
+
+Theo [`docker-compose.yml`](../docker-compose.yml) và [`frontend/nginx.conf`](../frontend/nginx.conf):
+- **PostgreSQL 15** (`exam_mvp_postgres`): cổng `5432`, DB `exam_mvp`, user/pass `postgres` / `postgres`, dữ liệu lưu trong volume `postgres_data`.
+- **Backend Go** (`exam_mvp_backend`): cổng `8081`, chạy ở `APP_ENV=production`, tự động migrate DB, seed dữ liệu mẫu và ghi log JSON ra `logs/app.log` (volume `backend_logs`).
+- **Frontend Nginx** (`exam_mvp_frontend`): cổng `3000` (ánh xạ `3000:80`), phục vụ React SPA và reverse-proxy `/api/` cũng như `/swagger/` tới `http://backend:8081`.
+
+Kiểm tra trạng thái healthy của các container (chờ `postgres` và `backend` báo `healthy`):
+
+```powershell
+docker compose ps
+```
+
+---
+
+### Cách 2: Chạy Local (Go + Vite)
+
+1. **Tạo file cấu hình `backend/.env` từ mẫu [`backend/.env.example`](../backend/.env.example):**
+
+```powershell
+Copy-Item backend\.env.example backend\.env
+```
+
+2. **Chọn cơ sở dữ liệu trong `backend/.env`:**
+   - **Nếu dùng SQLite (nhanh nhất khi demo local không cài PostgreSQL):** sửa 2 dòng sau trong `backend/.env` (giữ nguyên `APP_ENV=development`):
+     ```env
+     DB_DRIVER=sqlite
+     DB_PATH=exam_mvp.db
+     ```
+   - **Nếu dùng PostgreSQL local:** tạo sẵn database `exam_mvp` trên Postgres local và giữ nguyên:
+     ```env
+     DB_DRIVER=postgres
+     DB_HOST=localhost
+     DB_PORT=5432
+     DB_USER=postgres
+     DB_PASSWORD=postgres
+     DB_NAME=exam_mvp
+     ```
+   > **Lưu ý:** File `.env.example` đã cấu hình sẵn `CORS_ALLOW_ORIGINS=http://localhost:5173,http://localhost:3000`, tương thích với cả Vite dev (`5173`) lẫn Docker Nginx (`3000`).
+
+3. **Khởi chạy Backend (Terminal 1):**
+
+```powershell
+cd backend
+go run .
+```
+
+4. **Khởi chạy Frontend (Terminal 2):**
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+*(Khi chạy local với Vite ở `http://localhost:5173`, `frontend/src/api/axios.js` tự trỏ API về `http://localhost:8081/api`.)*
+
+---
+
+### Bảng URL truy cập
+
+| Thành phần | URL (Docker Compose) | URL (Local Go + Vite) | Ghi chú |
+| :--- | :--- | :--- | :--- |
+| **Web UI (Frontend)** | `http://localhost:3000` | `http://localhost:5173` | Giao diện đăng nhập, thi & quản lý |
+| **Backend API Base** | `http://localhost:8081` (hoặc qua proxy `http://localhost:3000/api`) | `http://localhost:8081` | Prefix API là `/api/...` |
+| **Swagger UI** | `http://localhost:8081/swagger/index.html` (hoặc `http://localhost:3000/swagger/index.html`) | `http://localhost:8081/swagger/index.html` | Tài liệu OpenAPI tương tác |
+| **Health Check (Backend)** | `http://localhost:8081/health` | `http://localhost:8081/health` | Trả JSON `{"service":"exam-system-mvp","status":"ok"}` |
+| **Health Check (Nginx)** | `http://localhost:3000/health` | — | Trả text `healthy` |
+
+---
+
+### Bảng tài khoản demo & đề thi mẫu (theo `backend/models/seed.go`)
+
+Tất cả tài khoản seed đều dùng chung mật khẩu **`123456`**. Trên trang `/login` có sẵn 4 nút điền nhanh ở khung **Tài khoản thử nghiệm:**:
+
+| Nhãn trên Login | Email | Mật khẩu | Họ và tên | Role (`role`) | Quản trị gốc (`is_admin`) | Ghi chú |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Giảng viên** | `teacher@test.com` | `123456` | Nguyễn Văn Giáo | `teacher` | `true` | Admin gốc; có quyền phân quyền ở Danh bạ |
+| **Sinh viên 1** | `student@test.com` | `123456` | Trần Thị Học | `student` | `false` | `created_by_teacher_id` gắn với `teacher@test.com` |
+| **Sinh viên 2** | `student2@test.com` | `123456` | Lê Văn Minh | `student` | `false` | `created_by_teacher_id` gắn với `teacher@test.com` |
+| **Sinh viên 3** | `student3@test.com` | `123456` | Phạm Thị Lan | `student` | `false` | Dùng để demo nâng quyền lên Giảng viên (Luồng 5) |
+
+**Đề thi mẫu được seed sẵn (`IT2026`):**
+- **Mã đề (`exam_code`):** `IT2026`
+- **Tiêu đề:** `Kiểm tra Lập trình Web & Mạng máy tính`
+- **Trạng thái:** `published` | **Phạm vi:** Công khai cho tất cả sinh viên (`classroom_id = null`)
+- **Thời lượng:** `15` phút
+- **Cửa sổ thời gian:** `start_time = now - 1 giờ`, `end_time = now + 7 ngày`
+- **Số câu hỏi:** `5` câu trắc nghiệm (`1.0` điểm/câu, tổng `5.0` điểm):
+  1. Câu 1 (HTTPS) → Đáp án đúng: **`C`**
+  2. Câu 2 (Thẻ `<video>` HTML5) → Đáp án đúng: **`B`**
+  3. Câu 3 (Mô hình OSI 7 tầng) → Đáp án đúng: **`D`**
+  4. Câu 4 (`background-color` CSS) → Đáp án đúng: **`B`**
+  5. Câu 5 (Chức năng DNS) → Đáp án đúng: **`C`**
+
+---
+
+## 2. Phần A — Demo sức khỏe hệ thống & Test tự động (~1 phút)
+
+Chạy nhanh trên terminal PowerShell để chứng minh chất lượng mã nguồn Backend & Frontend trước khi demo API/UI.
+
+### Kiểm tra Backend (Go)
+
+```powershell
+cd backend
+go vet ./...
+go build ./...
+go test -count=1 ./...
+```
+
+**Cách đọc kết quả:**
+- `go vet ./...` và `go build ./...`: thoát với mã `0`, không có lỗi cú pháp hay cảnh báo tĩnh.
+- `go test -count=1 ./...` (`-count=1` tắt cache kết quả test của Go): chạy toàn bộ **90 test case PASS trên 10 package có file test** (`exam-system-mvp`, `apperror`, `config`, `handlers`, `i18n`, `logger`, `middleware`, `response`, `server`, `validator`).
+  - Các package `docs`, `dto`, `models`, `repository`, `router`, `service`, `utils` hiển thị `? ... [no test files]` (vì chỉ chứa schema/struct/routing/wiring và được test tích hợp qua `main_test.go`, `concurrency_test.go`, `security_rules_test.go`).
+
+**Chạy Race Detector (kiểm tra tranh chấp dữ liệu đa luồng / concurrency lock):**
+
+```powershell
+cd backend
+go test -race -count=1 ./...
+```
+
+> **Lưu ý trên Windows:** Cờ `-race` yêu cầu `CGO_ENABLED=1` và trình biên dịch `gcc` (như MSYS2/MinGW). Nếu máy demo chưa cài `gcc`, chạy trên Linux/WSL hoặc chạy lại `go test -count=1 ./...`.
+
+### Kiểm tra Frontend (React + Vite)
+
+```powershell
+cd frontend
+npm run lint
+npm run build
+```
+
+**Cách đọc kết quả:**
+- `npm run lint` (`oxlint`): quét **34 file với 104 rules**, kết quả chuẩn là **`0 errors`** (hiện có một số cảnh báo `warnings` của React Compiler về `set-state-in-effect`/`only-export-components`, không chặn build).
+- `npm run build` (`vite build`): transform **110 modules** và xuất bundle production ra `frontend/dist/` thành công.
+
+---
+
+## 3. Phần B — Demo API, Swagger, Postman, i18n EN–VI, Validation & Trace ID (~3 phút)
+
+> **Lưu ý quan trọng cho Windows PowerShell:**
+> Trong PowerShell, lệnh `curl` mặc định là alias của `Invoke-WebRequest`, **không phải** `curl.exe` gốc. Hãy luôn gọi **`curl.exe`** và dùng here-string `@' ... '@ | curl.exe ... --data-binary "@-"` để PowerShell truyền nguyên vẹn chuỗi JSON qua stdin mà không bị lỗi mất dấu ngoặc kép `"` khi escape.
+
+### B1. Demo i18n (`Accept-Language: vi` vs `en`) & `X-Trace-ID`
+
+Gửi cùng một request đăng nhập **sai mật khẩu** tới `/api/auth/login` với 2 ngôn ngữ khác nhau và gắn `X-Trace-ID` tự chọn:
+
+**1) Tiếng Việt (`Accept-Language: vi`):**
+
+```powershell
+@'
+{"email":"teacher@test.com","password":"sai-mat-khau"}
+'@ | curl.exe -s -i -X POST http://localhost:8081/api/auth/login `
+  -H "Content-Type: application/json" `
+  -H "Accept-Language: vi" `
+  -H "X-Trace-ID: demo-trace-vi-001" `
+  --data-binary "@-"
+```
+
+Kết quả kỳ vọng (`HTTP/1.1 401 Unauthorized`):
+- Response headers có `Content-Language: vi`, `X-Trace-ID: demo-trace-vi-001`, `X-Request-Id: demo-trace-vi-001`.
+- Body JSON:
+  ```json
+  {"status":401,"code":"AUTH_INVALID_CREDENTIALS","error":"Email hoặc mật khẩu không chính xác","request_id":"demo-trace-vi-001","trace_id":"demo-trace-vi-001"}
+  ```
+
+**2) Tiếng Anh (`Accept-Language: en`):**
+
+```powershell
+@'
+{"email":"teacher@test.com","password":"wrong-password"}
+'@ | curl.exe -s -i -X POST http://localhost:8081/api/auth/login `
+  -H "Content-Type: application/json" `
+  -H "Accept-Language: en" `
+  -H "X-Trace-ID: demo-trace-en-002" `
+  --data-binary "@-"
+```
+
+Kết quả kỳ vọng (`HTTP/1.1 401 Unauthorized`):
+- Response headers có `Content-Language: en`, `X-Trace-ID: demo-trace-en-002`.
+- Body JSON giữ nguyên mã lỗi máy đọc `code: "AUTH_INVALID_CREDENTIALS"` nhưng đổi thông điệp sang `"Invalid email or password"`.
+
+---
+
+### B2. Demo Validation Package mới (Tên trường JSON chuẩn, không lộ struct Go)
+
+**1) `POST /api/auth/register` với tên toàn dấu cách, email sai định dạng, mật khẩu 6 dấu cách:**
+
+```powershell
+@'
+{"full_name":"   ","email":"khong-hop-le","password":"      "}
+'@ | curl.exe -s -i -X POST http://localhost:8081/api/auth/register `
+  -H "Content-Type: application/json" `
+  -H "Accept-Language: vi" `
+  -H "X-Trace-ID: demo-val-register-001" `
+  --data-binary "@-"
+```
+
+Kết quả kỳ vọng (`HTTP/1.1 400 Bad Request`):
+- Tag `binding:"required,password"` trên `dto.RegisterRequest` chặn ngay mật khẩu toàn khoảng trắng, trả về `code: "VALIDATION_FAILED"`, mảng `details: ["password failed 'password' validation"]`, `error: "Dữ liệu không hợp lệ: password failed 'password' validation"` (chỉ hiện tên trường JSON `password`, không lộ tên struct Go).
+- Nếu thử thay `"password":"123456"` (hợp lệ) nhưng giữ `"full_name":"   "`, service kiểm tra tiếp `full_name` và trả `400` với `code: "AUTH_INVALID_FULL_NAME"` (`"Họ và tên phải có từ 2 đến 100 ký tự"`). Nếu `full_name` hợp lệ mà `"email":"khong-hop-le"`, trả `400` với `code: "AUTH_INVALID_EMAIL"`.
+
+**2) `GET /api/classes?page=0` và `?page_size=-1` (lấy JWT token trước):**
+
+```powershell
+$loginResp = @'
+{"email":"teacher@test.com","password":"123456"}
+'@ | curl.exe -s -X POST http://localhost:8081/api/auth/login -H "Content-Type: application/json" --data-binary "@-" | ConvertFrom-Json
+$TOKEN = $loginResp.token
+
+curl.exe -s "http://localhost:8081/api/classes?page=0" -H "Authorization: Bearer $TOKEN"
+curl.exe -s "http://localhost:8081/api/classes?page_size=-1" -H "Authorization: Bearer $TOKEN"
+```
+
+Kết quả kỳ vọng (`HTTP/1.1 400 Bad Request`):
+- `?page=0` → `code: "VALIDATION_FAILED"`, `details: ["page failed 'min=1' validation"]` (đã loại bỏ hoàn toàn prefix struct nhúng `PaginationQuery.`).
+- `?page_size=-1` → `code: "VALIDATION_FAILED"`, `details: ["page_size failed 'min=1' validation"]`.
+
+---
+
+### B3. Đối chiếu `trace_id` trong Server Log
+
+Tìm lại các request vừa bắn bằng `X-Trace-ID`:
+
+- **Nếu chạy Docker Compose:**
+  ```powershell
+  docker compose logs backend | Select-String "demo-trace-vi-001"
+  ```
+- **Nếu chạy Local (`backend/logs/app.log`):**
+  ```powershell
+  Select-String -Path backend\logs\app.log -Pattern "demo-trace-vi-001"
+  ```
+
+Bạn sẽ thấy bản ghi log JSON có cùng `"trace_id":"demo-trace-vi-001"`, `"request_id":"demo-trace-vi-001"`, `"method":"POST"`, `"path":"/api/auth/login"`, `"status":401`, `"latency_ms":...`, `"level":"WARN"`.
+
+---
+
+### B4. Swagger UI & Postman Collection
+
+1. **Swagger UI:**
+   - Mở trình duyệt tại `http://localhost:8081/swagger/index.html` (hoặc `http://localhost:3000/swagger/index.html` khi chạy Docker).
+   - Bấm nút **Authorize** ở góc trên bên phải → dán token theo đúng định dạng `Bearer <JWT_TOKEN>` (lấy từ `POST /api/auth/login`) → bấm **Authorize** → thử **Try it out** trên `GET /api/profile` hoặc `GET /api/classes`.
+2. **Postman Collection:**
+   - Mở Postman → **Import** file [`docs/exam_system_postman_collection.json`](../docs/exam_system_postman_collection.json).
+   - Collection đã khai báo sẵn biến `baseUrl = http://localhost:8081`.
+   - Chạy thử `0. Health Check -> Health Check`, sau đó chạy `1. Authentication -> Login - Teacher` và `Login - Student`: script `test` gắn sẵn trong collection sẽ tự động trích xuất JWT và lưu vào biến `teacherToken` / `studentToken` cho các request phía sau.
+
+---
+
+## 4. Phần C — Demo trực tiếp trên Web UI (`http://localhost:3000`) (~8–10 phút)
+
+*(Nếu chạy Local Vite thì thay URL thành `http://localhost:5173`. Dùng 2 cửa sổ trình duyệt — ví dụ Chrome thường cho **Giảng viên** và Chrome ẩn danh/Edge cho **Sinh viên** — để thao tác mượt mà.)*
+
+### Luồng 1: Luồng chuẩn E2E (Tạo lớp → Tạo đề → Thi → Xuất CSV an toàn → Bảng điểm/CPA) (~3 phút)
+
+1. **GV tạo lớp học phần:**
+   - Tại `/login`, bấm thẻ thử nghiệm **Giảng viên** (`teacher@test.com` / `123456`) → bấm **Đăng nhập**.
+   - Trên sidebar bên trái, chọn **Lớp học phần** → bấm **Tạo lớp học mới**.
+   - Nhập **Tên lớp học \*** (VD: `An toàn thông tin K18`), **Mô tả lớp học** → bấm **Tạo lớp**.
+   - Ghi lại **mã lớp 6 ký tự** (nút **Chép** nằm ngay cạnh mã lớp trên thẻ lớp).
+2. **GV tạo đề thi gắn với lớp & thêm câu hỏi & xuất bản:**
+   - Trên sidebar, chọn **Ngân hàng đề thi** → bấm **Tạo đề thi**.
+   - Điền **Tên đề thi / môn thi \*** (VD: `Kiểm tra Giữa kỳ ATTT`), ở mục **Gán cho Lớp học (tùy chọn)** chọn lớp vừa tạo, **Thời lượng làm bài (phút) \*** = `15`, **Thời gian bắt đầu \*** = trước giờ hiện tại vài phút, **Thời gian kết thúc \*** = sau giờ hiện tại vài ngày → bấm **Tạo đề thi**.
+   - Hệ thống chuyển vào chi tiết đề thi: chọn tab **Câu hỏi & Đáp án** → bấm **Thêm câu hỏi mới** (hoặc **Nhập nhanh câu hỏi** rồi bấm **Tải văn bản mẫu** để nạp nhanh 2 câu chuẩn format `---` → **Tiến hành nhập dữ liệu**).
+   - Bấm nút **Xuất bản đề** ở góc trên bên phải → xác nhận hộp thoại. Trạng thái đổi thành **Đã xuất bản**. Ghi nhớ **Mã đề**.
+3. **SV tham gia lớp bằng mã & làm bài thi:**
+   - Ở cửa sổ ẩn danh, vào `/login` → bấm thẻ **Sinh viên 1** (`student@test.com`) → **Đăng nhập**.
+   - Chọn menu **Lớp học phần** → bấm **Tham gia lớp học** → nhập **mã lớp 6 ký tự** → bấm **Tham gia**.
+   - Chọn menu **Đề thi của tôi** → tìm đề vừa xuất bản (hoặc nhập vào ô **Nhập mã đề thi...** → **Tra cứu**) → bấm **Bắt đầu làm bài** (hoặc **Vào thi ngay**) → trong modal *Xác nhận vào phòng thi*, bấm **Bắt đầu làm bài**.
+   - Chọn đáp án cho các câu hỏi (góc trên hiện `Đã lưu tự động`), thử bấm **Đặt cờ câu này** → bấm **Nộp bài** (hoặc **Hoàn thành & Nộp bài**) → trong modal *Xác nhận nộp bài thi*, bấm **Xác nhận nộp bài**.
+4. **GV xem bảng điểm, sửa điểm & xuất CSV (chống CSV Formula Injection):**
+   - Quay lại cửa sổ GV → **Ngân hàng đề thi** → bấm **Bảng điểm** trên thẻ đề thi (hoặc vào **Chi tiết & Soạn đề** → tab **Bảng điểm**).
+   - Bấm **Sửa điểm** trên dòng của `Trần Thị Học` → nhập **Điểm số mới \*** và **Ghi chú của giảng viên (Lý do sửa điểm)** → bấm **Lưu điểm số**.
+   - Bấm **Xuất CSV** (hoặc vào **Lớp học phần** → **Vào lớp học** → tab **Sổ điểm tổng hợp** → bấm **Xuất Excel (CSV)** / **Tải bảng điểm CSV (Excel)**).
+   - **Kết quả kỳ vọng:** Tải xuống file `.csv` có UTF-8 BOM (mở Excel không lỗi font tiếng Việt); hàm `sanitizeCSVCell` ở backend/frontend tự thêm dấu `'` trước mọi ô bắt đầu bằng `=`, `+`, `-`, `@`, tab hoặc CR để chống lỗ hổng **CSV Formula Injection**.
+5. **SV xem Bảng điểm & CPA:**
+   - Ở cửa sổ SV, chọn menu **Bảng điểm & GPA** → quan sát 4 thẻ chỉ số (**Điểm tích lũy (CPA)** hệ 4.0 và hệ 10, **Xếp loại học lực dự kiến**, **Tín chỉ tích lũy (Đạt)**, **Môn nợ / Cần thi lại**), biểu đồ **Từng môn học** / **Phân bố học lực**, bảng điểm chi tiết và **Công Cụ Dự Báo Kéo Điểm & Nâng Hạng Tốt Nghiệp (GPA Simulator)**.
+
+---
+
+### Luồng 2: Single Active Session (2A) & Đổi mật khẩu (~1 phút)
+
+1. Mở **Cửa sổ 1** đăng nhập tài khoản `student@test.com`, đứng ở trang **Đề thi của tôi**.
+2. Mở **Cửa sổ 2** (trình duyệt khác hoặc profile khác) đăng nhập **cùng** `student@test.com`.
+3. Quay lại **Cửa sổ 1**, bấm **Làm mới dữ liệu** (hoặc bấm sang menu **Lịch thi** / **Hồ sơ cá nhân**):
+   - **Kết quả kỳ vọng:** API trả `401` (`AUTH_SESSION_REVOKED`), **Cửa sổ 1** lập tức bị đẩy về `/login` và hiện banner cảnh báo màu vàng ở đầu form: *"Phiên đăng nhập đã hết hiệu lực do đăng nhập trên thiết bị khác hoặc mật khẩu đã được thay đổi"*.
+4. Trên **Cửa sổ 2**, vào menu **Hồ sơ cá nhân** → kéo xuống mục **Đổi mật khẩu (tùy chọn)** → nhập **Mật khẩu mới** và **Xác nhận mật khẩu mới** → bấm **Lưu thay đổi**.
+   - **Kết quả kỳ vọng:** `token_version` tăng trong DB, **Cửa sổ 2** tự đăng xuất về `/login` kèm banner: *"Đổi mật khẩu thành công. Toàn bộ phiên đăng nhập cũ đã bị thu hồi — vui lòng đăng nhập lại bằng mật khẩu mới."*
+   - *(Mẹo demo: đổi lại mật khẩu về `123456` nếu muốn tiếp tục dùng `student@test.com` với nút điền nhanh.)*
+
+---
+
+### Luồng 3: Chống lộ đáp án sớm trước `end_time` (3B) (~1 phút)
+
+1. Đăng nhập bằng **Sinh viên 2** (`student2@test.com` / `123456`).
+2. Tại **Đề thi của tôi**, tìm đề mẫu `IT2026` (đề seed mở sẵn 7 ngày nên `end_time` vẫn ở tương lai) → bấm **Bắt đầu làm bài** → **Bắt đầu làm bài**.
+3. Chọn đáp án tùy ý (có thể cố tình chọn sai câu 1 là `A` thay vì `C`) → bấm **Nộp bài** → **Xác nhận nộp bài**.
+4. **Kết quả kỳ vọng:**
+   - Trang **Kết quả bài thi** vẫn hiển thị tổng điểm, `Số câu đúng`, `Số câu sai`, `Bỏ qua`, nhưng hiện cảnh báo vàng: *"Đáp án chuẩn sẽ được hiển thị sau khi kỳ thi chính thức kết thúc thời gian làm bài."*
+   - Danh sách câu hỏi bên dưới hiện tiêu đề `(Chưa mở đáp án đúng)`, mỗi câu chỉ gắn nhãn trung tính **`Chưa mở đáp án`** và đánh dấu `(Bạn chọn)` — tuyệt đối không tô đỏ "Sai" hay hé lộ `(Đáp án)` đúng khi kỳ thi chưa kết thúc.
+
+---
+
+### Luồng 4: Khóa đề đã có lượt thi (1A) (~1 phút)
+
+1. Đăng nhập **Giảng viên** (`teacher@test.com`) → vào **Ngân hàng đề thi** → tìm đề `IT2026` (đã có lượt thi của `student2@test.com` ở Luồng 3).
+2. Bấm **Sửa** trên thẻ đề `IT2026`:
+   - **Sửa hợp lệ:** Chỉ đổi **Tên đề thi / môn thi \*** (VD thêm `[Đã kiểm tra]`) → bấm **Lưu thay đổi** → **Thành công** (vì payload chỉ gửi `title`/`description`).
+   - **Sửa bị khóa (`409`):** Bấm **Sửa** lần nữa → đổi **Thời lượng làm bài (phút) \*** từ `15` sang `25` (hoặc sửa **Thời gian kết thúc \*** / bỏ tích **Xuất bản đề thi**) → bấm **Lưu thay đổi** → **Bị chặn** với lỗi `409` (`EXAM_HAS_ATTEMPTS_LOCKED`): *"Đề thi đã có sinh viên làm bài, chỉ được sửa tiêu đề/mô tả và không thể xóa"*.
+3. Bấm **Xóa** trên thẻ đề `IT2026` → trong modal *Xác nhận xóa đề thi*, bấm **Xóa đề thi** → **Bị chặn `409`** với cùng thông báo bảo vệ dữ liệu thi.
+
+---
+
+### Luồng 5: Phân quyền Admin (`is_admin`) & Cô lập phạm vi GV (4B) (~1.5 phút)
+
+1. Đang đăng nhập Admin (`teacher@test.com`, `is_admin: true`), vào menu **Danh bạ trường**.
+2. Tìm thẻ **Phạm Thị Lan** (`student3@test.com`) → ở chân thẻ mục `Phân quyền:`, bấm **Nâng lên Giảng viên** → trong modal *Xác nhận thay đổi vai trò*, bấm **Xác nhận**.
+   - *(Lưu ý: thẻ của `teacher@test.com` hiện `Tài khoản quản trị gốc` và không thể bị hạ quyền.)*
+3. Đăng xuất (`Đăng xuất tài khoản`) → đăng nhập lại bằng `student3@test.com` / `123456`:
+   - Giao diện mở ra ở **Phân hệ Giảng viên**.
+   - Vào **Danh bạ trường**: **không** thấy nút `Nâng lên Giảng viên` / `Chuyển sang Sinh viên` (vì `student3@test.com` chỉ là giảng viên thường, `is_admin: false`).
+   - Vào **Quản lý sinh viên**: không thấy các sinh viên thuộc phạm vi tạo/lớp/đề của `teacher@test.com` (nếu gọi API sửa/xóa sinh viên của GV khác sẽ bị chặn `403 PERMISSION_DENIED`).
+   - Vào **Ngân hàng đề thi**: danh sách đề và **Nhật ký can thiệp** (Audit Log) tách biệt hoàn toàn với `teacher@test.com`.
+
+---
+
+### Luồng 6: Quy tắc Phúc khảo (5A) (~45 giây)
+
+1. Đăng nhập **Sinh viên 2** (`student2@test.com`, đã nộp bài `IT2026` ở Luồng 3).
+2. Vào menu **Lịch sử làm bài** → tại dòng bài `IT2026`, bấm nút **Phúc khảo**.
+3. Nhập **Tiêu đề (tùy chọn)** và **Nội dung giải trình \*** (tối thiểu 10 ký tự) → bấm **Gửi đơn phúc khảo**.
+4. **Kết quả kỳ vọng:** Vì đề `IT2026` chưa tới `end_time` (còn mở 7 ngày), backend trả `409` (`APPEAL_BEFORE_EXAM_END`) với thông báo: *"Chỉ được gửi đơn phúc khảo sau khi kết thúc thời gian làm bài của đề thi"*.
+5. *(Ghi chú bổ sung khi trình bày)*: Sau khi qua `end_time` (trong vòng `14` ngày), sinh viên chỉ gửi được **tối đa 1 đơn phúc khảo/bài thi** (nút chuyển sang **Đang phúc khảo** / **Đã phúc khảo** ở trạng thái disabled); giảng viên xử lý tại **Chi tiết đề thi** → tab **Phúc khảo** (**Xem chi tiết** → **Gửi phản hồi** / **Chấp thuận** / **Từ chối phúc khảo**).
+
+---
+
+### Luồng 7: Bảo vệ lớp học đang gắn đề công bố (6A) (~30 giây)
+
+1. Đăng nhập **Giảng viên** (`teacher@test.com`) → vào menu **Lớp học phần**.
+2. Tìm lớp học đã tạo ở Luồng 1 (đang gắn đề thi trạng thái `published`).
+3. Bấm **Xóa** ở góc dưới bên phải thẻ lớp → bấm **OK** trong hộp thoại xác nhận.
+4. **Kết quả kỳ vọng:** Hệ thống chặn với mã `409` (`CLASSROOM_HAS_ACTIVE_EXAMS`) và hiển thị thông báo đỏ: *"Không thể xóa lớp học khi vẫn còn đề thi đã công bố hoặc đã có sinh viên làm bài"*.
+
+---
+
+### Luồng 8: Anti-cheat (chuyển tab 3 lần) & Phân trang (`PaginationBar`) (~1 phút)
+
+1. **Chuẩn bị thí sinh thi thử Anti-cheat:**
+   - Dùng một tài khoản SV chưa thi `IT2026` (ví dụ bấm **Đăng ký sinh viên mới** ở `/login` để tạo nhanh `sv_anticheat@test.com`, hoặc dùng GV vào bảng điểm `IT2026` bấm **Cho thi lại** cho `student2@test.com`).
+2. **Kích hoạt cảnh báo chuyển tab / mất focus:**
+   - Vào thi đề `IT2026` (`Bắt đầu làm bài` → `Bắt đầu làm bài`).
+   - Chuyển sang tab trình duyệt khác (hoặc click sang ứng dụng khác, chờ tối thiểu 2 giây giữa mỗi lần vì frontend có throttle 2s chống double-event):
+     - **Lần 1 & Lần 2:** Quay lại tab thi thấy modal **Cảnh báo vi phạm quy chế thi** ghi `Số lần vi phạm đã ghi nhận: 1 / 3 lần` (rồi `2 / 3 lần`) → bấm **Tôi đã hiểu và tiếp tục làm bài**.
+     - **Lần 3:** Hệ thống tự động khóa và thu bài ngay lập tức (`auto_submitted: true`), chuyển sang **Kết quả bài thi** kèm banner đỏ: *"Bài thi đã tự động khóa và thu bài do phát hiện rời khỏi màn hình làm bài thi 3 lần."*
+3. **Kiểm tra Audit Log phía Giảng viên:**
+   - Đăng nhập `teacher@test.com` → **Ngân hàng đề thi** → **Chi tiết & Soạn đề** của `IT2026` → tab **Bảng điểm** thấy cột `Số lần vi phạm` hiện badge đỏ **`3 (Đình chỉ)`** → bấm **Nhật ký can thiệp** thấy bản ghi `CHEATING_VIOLATION_AUTO_SUBMIT`.
+4. **Phân trang (`PaginationBar`):**
+   - Các màn **Ngân hàng đề thi**, **Lớp học phần**, **Quản lý sinh viên**, **Danh bạ trường**, **Đề thi của tôi**, **Nhật ký can thiệp** đều tích hợp `PaginationBar` (mặc định `page_size=20`; tự hiển thị `Tổng số: X <mục> · Trang 1/Y` cùng nút **Trước** / **Sau** khi `total_pages > 1`, và ẩn gọn khi dữ liệu vừa 1 trang).
+
+---
+
+## 5. Xử lý sự cố thường gặp khi demo
+
+| Sự cố | Nguyên nhân | Cách khắc phục nhanh trên PowerShell |
+| :--- | :--- | :--- |
+| **Đụng cổng `3000`, `8081` hoặc `5432`** | Đã có tiến trình cũ (Vite, `go run`, Postgres Windows service) chiếm cổng | Kiểm tra PID: `Get-NetTCPConnection -LocalPort 3000,8081,5432 -State Listen \| Select-Object LocalPort,OwningProcess`<br>Dừng tiến trình: `Stop-Process -Id <PID> -Force` (hoặc tắt dịch vụ PostgreSQL local nếu dùng Docker Postgres `5432`). |
+| **Muốn reset sạch DB để seed lại từ đầu** | Dữ liệu test từ lần demo trước còn lưu trong volume/file DB | **Docker:** `docker compose down -v` rồi `docker compose up --build`<br>**Local SQLite:** Dừng backend → xóa `backend\exam_mvp.db*` (`Remove-Item backend\exam_mvp.db*`) → chạy lại `go run .`. |
+| **Chạy local báo `Failed to connect database`** | Quên tạo `backend/.env` nên `DB_DRIVER` mặc định dùng `postgres` ở `localhost:5432` | `Copy-Item backend\.env.example backend\.env`, rồi đổi `DB_DRIVER=sqlite` trong `backend/.env` (hoặc bật Postgres local và tạo DB `exam_mvp`). |
+| **Sửa code nhưng Docker vẫn chạy bản cũ** | Docker layer cache giữ binary/dist cũ | Build lại không dùng cache: `docker compose build --no-cache` rồi `docker compose up -d`. |
+| **Backend thoát ngay khi `APP_ENV=production`** | `config.Validate()` chặn `JWT_SECRET` yếu/mặc định (`change_me_in_production`, `exam_mvp_super_secret_key_2026`, `changeme`, `secret`, hoặc `< 32` ký tự) | Khi chạy local hãy để `APP_ENV=development`; nếu chạy `APP_ENV=production`, đặt `JWT_SECRET` ngẫu nhiên tối thiểu **32 ký tự** trong `.env` hoặc biến môi trường. |
