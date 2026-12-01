@@ -29,6 +29,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      APP_ENV: production
       DB_DRIVER: postgres
       DB_HOST: postgres
       DB_PORT: "5432"
@@ -37,8 +38,14 @@ services:
       DB_NAME: exam_mvp
       DB_SSLMODE: disable
       SERVER_PORT: "8081"
-      JWT_SECRET: "exam_mvp_cmc_ccyber_super_secret_key_2026"
+      JWT_SECRET: ${JWT_SECRET:-exam_mvp_cmc_ccyber_super_secret_key_2026}
+      PRIMARY_TEACHER_EMAIL: ${PRIMARY_TEACHER_EMAIL:-teacher@test.com}
+      TRUSTED_PROXIES: "172.16.0.0/12,10.0.0.0/8,127.0.0.1"
       RATE_LIMIT_DISABLED: "false"
+      LOG_FORMAT: json
+      LOG_FILE_PATH: logs/app.log
+    volumes:
+      - backend_logs:/app/logs
     ports:
       - "8081:8081"
     healthcheck:
@@ -70,4 +77,6 @@ networks:
 
 volumes:
   postgres_data:
+    driver: local
+  backend_logs:
     driver: local

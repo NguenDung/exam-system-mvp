@@ -17,20 +17,20 @@
 - **Tải ảnh đại diện**: Hỗ trợ dán URL ảnh trực tiếp hoặc tải tệp ảnh từ máy tính (ảnh được chuyển đổi sang chuẩn Base64 Data URI lưu trữ an toàn trong cơ sở dữ liệu).
 - **Đổi mật khẩu**: Người dùng tự đổi mật khẩu với xác thực tối thiểu 6 ký tự, mã hóa an toàn qua thuật toán Bcrypt.
 - **Danh bạ người dùng**: Tra cứu thông tin giảng viên và sinh viên toàn trường, tìm kiếm đa trường (tên, email, mã số, khoa bộ môn), lọc theo vai trò.
-- **Phân quyền người dùng**: Giảng viên có quyền chuyển đổi vai trò của tài khoản (Giảng viên <-> Sinh viên), có chặn thao tác tự đổi vai trò của chính mình.
+- **Phân quyền người dùng (`is_admin`)**: Chỉ tài khoản giảng viên quản trị (`is_admin = true`, khởi tạo qua `PRIMARY_TEACHER_EMAIL`) mới có quyền chuyển đổi vai trò người dùng (Giảng viên <-> Sinh viên); cấm tự đổi vai trò chính mình và cấm hạ quyền tài khoản `is_admin`.
 
 ### 3. Quản lý đề thi và câu hỏi (CRUD)
-- **Đề thi**: Tạo, sửa thông tin (tiêu đề, mô tả, thời lượng, khung giờ mở/đóng ca thi, lớp học phần phụ trách), xuất bản đề thi và xóa đề thi. Khi xóa đề thi, hệ thống dùng database transaction để dọn sạch các câu hỏi, lượt làm bài và đơn phúc khảo liên quan (cascade delete).
+- **Đề thi**: Tạo, sửa thông tin (tiêu đề, mô tả, thời lượng, khung giờ mở/đóng ca thi, lớp học phần phụ trách), xuất bản đề thi và xóa đề thi (khi chưa có sinh viên nào làm bài, kèm ghi nhật ký `DELETE_EXAM`). Khi đề đã có lượt thi `in_progress`/`completed` (quy tắc **1A**), hệ thống khóa sửa cấu trúc/thời gian/lớp/trạng thái (chỉ cho sửa tiêu đề và mô tả) và cấm xóa đề (`409 EXAM_HAS_ATTEMPTS_LOCKED`).
 - **Câu hỏi**: Thêm câu hỏi thủ công (nội dung, 4 đáp án A/B/C/D, đáp án đúng, điểm số), sửa câu hỏi, xóa câu hỏi khi đề còn ở trạng thái nháp (`draft`).
 - **Nhập câu hỏi hàng loạt (Bulk Import)**: Hỗ trợ copy/paste văn bản phân cách bằng dấu `---` hoặc mảng JSON để nhập nhiều câu hỏi cùng lúc qua API `POST /api/teacher/exams/:id/questions/bulk`.
 
 ### 4. Quản lý điểm số và lượt làm bài
-- **Sửa điểm**: Giảng viên có thể điều chỉnh điểm của sinh viên kèm lý do vào trường `teacher_note`. Thao tác này được lưu vết tự động vào `audit_logs` và gửi thông báo đến sinh viên.
-- **Cho thi lại (Reset Attempt)**: Xóa lượt làm bài trong transaction để giải phóng ràng buộc `UNIQUE (exam_id, user_id)`. Sinh viên được phép vào thi lại từ đầu khi gặp sự cố mạng hoặc lỗi thiết bị. Thao tác này cũng được ghi vết vào audit log.
+- **Sửa điểm**: Giảng viên có thể điều chỉnh điểm của sinh viên kèm lý do vào trường `teacher_note`. Thao tác này chạy trong transaction `FOR UPDATE` kèm lưu vết `audit_logs` nguyên tử và gửi thông báo đến sinh viên.
+- **Cho thi lại (Reset Attempt)**: Xóa lượt làm bài (kèm `Appeal` và `AttemptAnswer`) trong transaction `FOR UPDATE` để giải phóng ràng buộc `UNIQUE (exam_id, user_id)` và ghi vết `RESET_ATTEMPT` trong cùng transaction. Sinh viên được phép vào thi lại từ đầu khi gặp sự cố mạng hoặc lỗi thiết bị.
 
 ### 5. Quản lý tài khoản sinh viên
-- Giảng viên có thể xem danh sách sinh viên, tìm kiếm theo tên hoặc email (`?q=...`), xem số lượt thi và số bài đã nộp.
-- Hỗ trợ thêm tài khoản sinh viên mới, cập nhật thông tin/đặt lại mật khẩu và xóa tài khoản (kèm dọn dẹp dữ liệu bài làm trong transaction).
+- Giảng viên có thể xem danh sách sinh viên trong phạm vi phụ trách (lớp/đề/tự tạo), tìm kiếm theo tên/email/mã SV (`?q=...`), và xem số lượt thi trên các đề của mình.
+- Hỗ trợ thêm tài khoản sinh viên mới, cập nhật thông tin/đặt lại mật khẩu và xóa mềm tài khoản (thu hồi phiên đăng nhập ngay lập tức, dọn `classroom_members` trong transaction và giữ nguyên lịch sử bài thi/phúc khảo). Chỉ giảng viên quản trị (`is_admin`) hoặc đúng giảng viên đã tạo tài khoản SV đó mới được sửa/xóa tài khoản toàn cục.
 
 ### 6. Phòng thi trực tuyến và giao diện làm bài
 - **Trang chủ sinh viên**: Hiển thị các đề thi đang mở kèm trạng thái làm bài tương ứng (`not_attempted`, `in_progress`, `submitted`, `time_up`). Hỗ trợ tìm đề thi nhanh bằng mã đề.
@@ -62,7 +62,7 @@
 - **Rate Limiting & Trusted Proxies**: Giới hạn 15 request/phút/IP trên `/api/auth/login` và `/api/student/exams/lookup` bằng sliding window in-memory; cấu hình `r.SetTrustedProxies` (mặc định `nil` qua `TRUSTED_PROXIES`) để ngăn giả mạo `X-Forwarded-For`.
 - **Single Active Session & Revocation (`2A`)**: Mỗi lần đăng nhập tạo `session_id` + `token_version` trong JWT và DB; đăng nhập ở thiết bị mới lập tức vô hiệu hóa phiên cũ (`401 AUTH_SESSION_REVOKED`); đổi mật khẩu hoặc bị GV đặt lại mật khẩu sẽ tăng `token_version` để thu hồi toàn bộ token cũ.
 - **Khóa đề khi đã có thí sinh (`1A`) & Bảo vệ lớp học (`6A`)**: Khi đề đã có sinh viên `in_progress`/`completed`, chỉ cho phép sửa tiêu đề/mô tả và cấm xóa (`409 EXAM_HAS_ATTEMPTS_LOCKED`); khi xóa đề hợp lệ sẽ ghi nhật ký `DELETE_EXAM`. Cấm xóa lớp học khi còn đề đã xuất bản hoặc đã có lượt làm bài (`409 CLASSROOM_HAS_ACTIVE_EXAMS`).
-- **Phân quyền ngang theo phạm vi GV (`4B`)**: Giảng viên chỉ xem/quản lý đề thi, lớp học, sinh viên trong phạm vi mình phụ trách và chỉ xem `AuditLog` thuộc phạm vi của mình.
+- **Phân quyền ngang theo phạm vi GV (`4B`) & Quản trị (`is_admin`)**: Giảng viên chỉ xem/quản lý đề thi, lớp học, sinh viên và `AuditLog` trong phạm vi của mình; thao tác sửa/xóa tài khoản SV chỉ cho phép `is_admin` hoặc đúng GV tạo tài khoản đó; thao tác đổi vai trò (`PATCH /api/teacher/users/:id/role`) chỉ dành cho `is_admin`.
 - **Ẩn đáp án trước giờ đóng ca (`3B`) & Quy chế phúc khảo (`5A`)**: Trước `exam.end_time`, cả kết quả tức thì và lịch sử thi đều ẩn `correct_option`, `is_correct`, `points_awarded`; đơn phúc khảo chỉ được gửi sau `exam.end_time` (tối đa `APPEAL_WINDOW_DAYS`, mặc định 14 ngày) và tối đa **1 đơn / bài thi** (`UNIQUE (submission_id)`).
 - **HTTP Security Headers & Body Limit**: Middleware gắn `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, giới hạn body tối đa 2MB (vượt ngưỡng trả `413 PAYLOAD_TOO_LARGE`).
 - **SQLite Integrity & Concurrency**: Bật `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode=WAL`, `PRAGMA busy_timeout=5000` và `_txlock=immediate` để test song song bắt đủ lỗi khóa ngoại như PostgreSQL và không gặp deadlock `SQLITE_BUSY`.
@@ -222,10 +222,10 @@ Sao chép `backend/.env.example` thành `backend/.env` khi chạy local hoặc c
 | **HTTP Server** | `SERVER_PORT`, `SERVER_*_TIMEOUT_SECONDS` | `8081`, `10`/`30`/`30`/`60`/`5` | Cổng và timeout `ReadHeader`, `Read`, `Write`, `Idle`, `Shutdown` |
 | **Database** | `DB_DRIVER`, `DB_PATH`, `DB_HOST`..`DB_NAME` | `postgres` (Docker) / `sqlite` | Driver CSDL và thông số kết nối |
 | **DB Pool / SQLite** | `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_BUSY_TIMEOUT_MS`, `DB_SLOW_QUERY_THRESHOLD_MS` | `25`, `5`, `5000`, `200` | Giới hạn connection pool, SQLite `busy_timeout`, ngưỡng log slow query (ms) |
-| **JWT** | `JWT_SECRET`, `JWT_EXPIRY_HOURS` | `change_me_in_production`, `24` | Khóa ký HS256 (bắt buộc tối thiểu 32 ký tự và khác mặc định ở `production`) |
-| **Bảo mật & Proxy** | `SECURITY_MAX_BODY_BYTES`, `TRUSTED_PROXIES`, `RATE_LIMIT_*` | `2097152`, rỗng, `15`/`60s` | Giới hạn body (2MB), danh sách IP/CIDR proxy tin cậy, ngưỡng rate limit |
+| **JWT** | `JWT_SECRET`, `JWT_EXPIRY_HOURS` | dev default / `change_me_in_production` (`.env.example`), `24` | Khóa ký HS256 (bắt buộc tối thiểu 32 ký tự và khác mặc định ở `production`) |
+| **Bảo mật & Proxy** | `SECURITY_MAX_BODY_BYTES`, `TRUSTED_PROXIES`, `PRIMARY_TEACHER_EMAIL`, `RATE_LIMIT_*` | `2097152`, rỗng, `teacher@test.com`, `15`/`60s` | Giới hạn body (2MB), danh sách IP/CIDR proxy tin cậy, email GV quản trị `is_admin` khi seed, ngưỡng rate limit |
 | **Nghiệp vụ thi** | `EXAM_SAVE_GRACE_PERIOD_SECONDS`, `EXAM_MAX_VIOLATIONS`, `APPEAL_WINDOW_DAYS` | `5`, `3`, `14` | Thời gian ân hạn lưu bài, ngưỡng vi phạm thu bài, số ngày mở phúc khảo |
-| **Logging** | `LOG_LEVEL`, `LOG_FORMAT`, `LOG_FILE_PATH`, `LOG_MAX_SIZE_MB`, `LOG_MAX_BACKUPS` | `info`, `json`, `logs/app.log`, `10`, `5` | Mức log, định dạng `json`/`text`, file log ghi song song stdout + xoay vòng |
+| **Logging** | `LOG_LEVEL`, `LOG_FORMAT`, `LOG_FILE_PATH`, `LOG_MAX_SIZE_MB`, `LOG_MAX_BACKUPS` | `info`, `json`, rỗng (`main.go` dùng `logs/app.log`), `10`, `5` | Mức log, định dạng `json`/`text`, file log ghi song song stdout + xoay vòng |
 
 ---
 
@@ -234,7 +234,7 @@ Sao chép `backend/.env.example` thành `backend/.env` khi chạy local hoặc c
 - **Backend**: Golang 1.22+ (Gin Web Framework, GORM ORM, `golang-jwt/jwt/v5`, `bcrypt`).
 - **Cơ sở dữ liệu**: PostgreSQL 15 (Docker), hỗ trợ transaction ACID, khóa dòng `SELECT ... FOR UPDATE`, lệnh nguyên tử `ON CONFLICT DO UPDATE` và cascade foreign key.
 - **Frontend**: React 19, Vite, TailwindCSS, React Router v7, Axios.
-- **Kiểm thử**: Gói `testing` và `net/http/httptest` của Go, chạy 26 kịch bản kiểm thử tích hợp trên SQLite với WAL mode.
+- **Kiểm thử**: Gói `testing` và `net/http/httptest` của Go, chạy 90 hàm kiểm thử đơn vị, tích hợp, concurrency và bảo mật trên SQLite với `PRAGMA foreign_keys = ON` và WAL mode.
 
 ---
 
@@ -296,12 +296,12 @@ Hệ thống có sẵn các tài khoản demo:
 
 | Vai trò | Email | Mật khẩu | Mô tả quyền hạn |
 | :--- | :--- | :--- | :--- |
-| **Giảng viên** | `teacher@test.com` | `123456` | Quản lý đề thi, câu hỏi, lớp học, điểm số, sinh viên, phúc khảo, danh bạ |
+| **Giảng viên (Admin)** | `teacher@test.com` | `123456` | Tài khoản quản trị (`is_admin=true`): toàn quyền quản lý đề thi, lớp học, sinh viên, phúc khảo và đổi vai trò trong danh bạ |
 | **Sinh viên 1** | `student@test.com` | `123456` | Làm bài thi, Question Palette, tự động lưu, tham gia lớp học, xem lịch sử và phúc khảo |
 | **Sinh viên 2** | `student2@test.com` | `123456` | Tài khoản sinh viên thử nghiệm |
 | **Sinh viên 3** | `student3@test.com` | `123456` | Tài khoản sinh viên thử nghiệm |
 
-Mã đề thi mẫu có sẵn: **`IT2026`** (Kiểm tra Kiến thức Lập trình & Cơ sở dữ liệu).
+Mã đề thi mẫu có sẵn: **`IT2026`** (Kiểm tra Lập trình Web & Mạng máy tính).
 
 ---
 
