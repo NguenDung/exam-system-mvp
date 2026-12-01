@@ -7,7 +7,7 @@ import (
 )
 
 type NotificationRepository interface {
-	GetLatestByUserID(userID uint, limit int) ([]models.Notification, error)
+	ListByUserID(userID uint, page, pageSize int) ([]models.Notification, int64, error)
 	CountUnreadByUserID(userID uint) (int64, error)
 	FindByIDAndUserID(id, userID uint) (*models.Notification, error)
 	MarkAsRead(id, userID uint) error
@@ -25,13 +25,20 @@ func NewNotificationRepository(db *gorm.DB) NotificationRepository {
 	return &gormNotificationRepository{db: db}
 }
 
-func (r *gormNotificationRepository) GetLatestByUserID(userID uint, limit int) ([]models.Notification, error) {
+func (r *gormNotificationRepository) ListByUserID(userID uint, page, pageSize int) ([]models.Notification, int64, error) {
+	db := r.db.Model(&models.Notification{}).Where("user_id = ?", userID)
+
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
 	var notifs []models.Notification
-	err := r.db.Where("user_id = ?", userID).
-		Order("created_at DESC, id DESC").
-		Limit(limit).
+	err := db.Order("created_at DESC, id DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
 		Find(&notifs).Error
-	return notifs, err
+	return notifs, total, err
 }
 
 func (r *gormNotificationRepository) CountUnreadByUserID(userID uint) (int64, error) {

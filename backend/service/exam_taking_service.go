@@ -10,21 +10,39 @@ import (
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
+
+	"gorm.io/gorm"
 )
 
-var ErrParticipationNotConfirmed = errors.New("Confirm participation before starting the exam")
+var (
+	ErrParticipationNotConfirmed = errors.New("Confirm participation before starting the exam")
+	ErrExamCodeRequired          = errors.New("Query parameter 'code' is required")
+	ErrExamNotFoundOrUnpublished = errors.New("Exam not found or not published")
+	ErrExamNotPublished          = errors.New("Exam is not published")
+	ErrExamNotStarted            = errors.New("Exam has not started yet")
+	ErrExamEnded                 = errors.New("Exam has already ended")
+	ErrExamNotEnrolled           = errors.New("You are not enrolled in the classroom for this exam")
+	ErrExamAlreadySubmitted      = errors.New("You have already submitted this exam")
+	ErrAttemptAlreadySubmitted   = errors.New("Attempt is already submitted")
+	ErrExamAlreadySubmittedShort = errors.New("Exam already submitted")
+	ErrExamNotSubmitted          = errors.New("Exam not yet submitted")
+	ErrSubmissionWindowClosed    = errors.New("Submission window closed")
+	ErrNoAnswersProvided         = errors.New("No answers provided")
+	ErrQuestionNotInExam         = errors.New("Question does not belong to this exam")
+	ErrInvalidChosenOption       = errors.New("Invalid chosen option: must be A, B, C, or D")
+)
 
 const saveGracePeriod = 5 * time.Second
 
 type ExamTakingService interface {
-	GetAvailableExams(studentID uint) ([]map[string]interface{}, error)
-	LookupExam(studentID uint, code string) (map[string]interface{}, error)
-	StartExam(studentID, examID uint, confirmed bool) (*dto.StartExamResponse, error)
+	GetAvailableExams(studentID uint, query dto.PaginationQuery) ([]map[string]interface{}, int64, error)
+	LookupExam(studentID uint, query dto.LookupExamQuery) (map[string]interface{}, error)
+	StartExam(studentID, examID uint, req dto.StartExamRequest) (*dto.StartExamResponse, error)
 	SaveAnswers(studentID, attemptID uint, req dto.SaveAnswersRequest) error
 	RecordViolation(studentID, attemptID uint, req dto.ViolationRequest) (map[string]interface{}, error)
 	SubmitExam(studentID, attemptID uint, req dto.SubmitExamRequest) (*models.ExamAttempt, error)
 	GetResult(studentID, attemptID uint) (map[string]interface{}, error)
-	ListAttempts(studentID uint) ([]map[string]interface{}, error)
+	ListAttempts(studentID uint, query dto.PaginationQuery) ([]map[string]interface{}, int64, error)
 	AutoSubmitExpiredAttempts() error
 	GetExamSchedule(userID uint, role string) (map[string]interface{}, error)
 }
@@ -125,7 +143,9 @@ func (s *examTakingService) gradeAttemptInTransaction(attemptID uint) error {
 	return s.examRepo.GradeAttemptAtomic(attemptID, updatedAnswers, attempt)
 }
 
-func (s *examTakingService) GetAvailableExams(studentID uint) ([]map[string]interface{}, error) {
+func (s *examTakingService) GetAvailableExams(studentID uint, query dto.PaginationQuery) ([]map[string]interface{}, int64, error) {
+	query.Normalize(20)
+
 	// Auto submit expired attempts for student
 	inProgress, _ := s.examRepo.FindAllInProgressAttempts()
 	for _, a := range inProgress {
@@ -145,9 +165,9 @@ func (s *examTakingService) GetAvailableExams(studentID uint) ([]map[string]inte
 		classIDs = append(classIDs, c.ID)
 	}
 
-	exams, err := s.examRepo.GetPublishedExams(classIDs)
+	exams, total, err := s.examRepo.GetPublishedExamsPaginated(classIDs, query.Page, query.PageSize)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	now := time.Now()
@@ -204,23 +224,35 @@ func (s *examTakingService) GetAvailableExams(studentID uint) ([]map[string]inte
 		items = append(items, item)
 	}
 
-	return items, nil
+	return items, total, nil
 }
 
-func (s *examTakingService) LookupExam(studentID uint, code string) (map[string]interface{}, error) {
-	code = strings.ToUpper(strings.TrimSpace(code))
+func (s *examTakingService) LookupExam(studentID uint, query dto.LookupExamQuery) (map[string]interface{}, error) {
+	code := strings.ToUpper(strings.TrimSpace(query.Code))
 	if code == "" {
-		return nil, errors.New("Query parameter 'code' is required")
+		return nil, ErrExamCodeRequired
 	}
 	exam, err := s.examRepo.FindExamByCode(code)
-	if err != nil || exam.Status != "published" {
-		return nil, errors.New("Exam not found or not published")
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrExamNotFoundOrUnpublished
+		}
+		return nil, fmt.Errorf("failed to lookup exam: %w", err)
+	}
+	if exam.Status != "published" {
+		return nil, ErrExamNotFoundOrUnpublished
 	}
 
 	if exam.ClassroomID != nil {
 		member, err := s.classRepo.FindMember(*exam.ClassroomID, studentID)
-		if err != nil || member == nil {
-			return nil, errors.New("You are not enrolled in the classroom for this exam")
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, ErrExamNotEnrolled
+			}
+			return nil, fmt.Errorf("failed to verify classroom enrollment: %w", err)
+		}
+		if member == nil {
+			return nil, ErrExamNotEnrolled
 		}
 	}
 
@@ -276,39 +308,51 @@ func (s *examTakingService) LookupExam(studentID uint, code string) (map[string]
 	return res, nil
 }
 
-func (s *examTakingService) StartExam(studentID, examID uint, confirmed bool) (*dto.StartExamResponse, error) {
+func (s *examTakingService) StartExam(studentID, examID uint, req dto.StartExamRequest) (*dto.StartExamResponse, error) {
 	exam, err := s.examRepo.FindExamByID(examID)
 	if err != nil {
-		return nil, errors.New("Exam not found")
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrExamNotFound
+		}
+		return nil, fmt.Errorf("failed to find exam: %w", err)
 	}
 	if exam.Status != "published" {
-		return nil, errors.New("Exam is not published")
+		return nil, ErrExamNotPublished
 	}
 
 	now := time.Now()
 	if now.Before(exam.StartTime) {
-		return nil, errors.New("Exam has not started yet")
+		return nil, ErrExamNotStarted
 	}
 	if now.After(exam.EndTime) {
-		return nil, errors.New("Exam has already ended")
+		return nil, ErrExamEnded
 	}
 
 	// Verify classroom enrollment if restricted
 	if exam.ClassroomID != nil {
 		member, err := s.classRepo.FindMember(*exam.ClassroomID, studentID)
-		if err != nil || member == nil {
-			return nil, errors.New("You are not enrolled in the classroom for this exam")
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, ErrExamNotEnrolled
+			}
+			return nil, fmt.Errorf("failed to verify classroom enrollment: %w", err)
+		}
+		if member == nil {
+			return nil, ErrExamNotEnrolled
 		}
 	}
 
 	attempt, err := s.examRepo.FindAttemptByExamAndUser(examID, studentID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, fmt.Errorf("failed to find existing attempt: %w", err)
+	}
 	hasAttempt := (err == nil && attempt != nil)
 	if hasAttempt {
 		deadline := attemptDeadline(attempt.StartedAt, *exam)
 		if !now.Before(deadline) {
 			if attempt.Status != "completed" {
 				if err := s.gradeAttemptInTransaction(attempt.ID); err != nil {
-					return nil, errors.New("Failed to automatically submit exam")
+					return nil, fmt.Errorf("failed to automatically submit exam: %w", err)
 				}
 				attempt, _ = s.examRepo.FindAttemptByID(attempt.ID)
 			}
@@ -320,10 +364,10 @@ func (s *examTakingService) StartExam(studentID, examID uint, confirmed bool) (*
 			}, nil
 		}
 		if attempt.Status == "completed" {
-			return nil, errors.New("You have already submitted this exam")
+			return nil, ErrExamAlreadySubmitted
 		}
 	} else {
-		if !confirmed {
+		if !req.Confirmed {
 			return nil, ErrParticipationNotConfirmed
 		}
 		newAttempt := models.ExamAttempt{
@@ -334,7 +378,7 @@ func (s *examTakingService) StartExam(studentID, examID uint, confirmed bool) (*
 			ViolationCount: 0,
 		}
 		if err := s.examRepo.CreateAttempt(&newAttempt); err != nil {
-			return nil, errors.New("Failed to start exam")
+			return nil, fmt.Errorf("failed to start exam: %w", err)
 		}
 		attempt = &newAttempt
 	}
@@ -342,7 +386,7 @@ func (s *examTakingService) StartExam(studentID, examID uint, confirmed bool) (*
 	deadline := attemptDeadline(attempt.StartedAt, *exam)
 	if !now.Before(deadline) {
 		if err := s.gradeAttemptInTransaction(attempt.ID); err != nil {
-			return nil, errors.New("Failed to automatically submit exam")
+			return nil, fmt.Errorf("failed to automatically submit exam: %w", err)
 		}
 		updatedAttempt, _ := s.examRepo.FindAttemptByID(attempt.ID)
 		return &dto.StartExamResponse{
@@ -389,23 +433,32 @@ func (s *examTakingService) StartExam(studentID, examID uint, confirmed bool) (*
 
 func (s *examTakingService) SaveAnswers(studentID, attemptID uint, req dto.SaveAnswersRequest) error {
 	attempt, err := s.examRepo.FindAttemptByID(attemptID)
-	if err != nil || attempt.UserID != studentID {
-		return errors.New("Attempt not found")
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrAttemptNotFound
+		}
+		return fmt.Errorf("failed to find attempt: %w", err)
+	}
+	if attempt.UserID != studentID {
+		return ErrAttemptNotFound
 	}
 	if attempt.Status != "in_progress" {
-		return errors.New("Attempt is already submitted")
+		return ErrAttemptAlreadySubmitted
 	}
 
 	exam, err := s.examRepo.FindExamByID(attempt.ExamID)
 	if err != nil {
-		return errors.New("Exam not found")
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrExamNotFound
+		}
+		return fmt.Errorf("failed to find exam: %w", err)
 	}
 
 	now := time.Now()
 	deadline := attemptDeadline(attempt.StartedAt, *exam)
 	if now.After(deadline.Add(saveGracePeriod)) {
 		_ = s.gradeAttemptInTransaction(attemptID)
-		return errors.New("Submission window closed")
+		return ErrSubmissionWindowClosed
 	}
 
 	answersInput := req.Answers
@@ -416,7 +469,7 @@ func (s *examTakingService) SaveAnswers(studentID, attemptID uint, req dto.SaveA
 		}}
 	}
 	if len(answersInput) == 0 {
-		return errors.New("No answers provided")
+		return ErrNoAnswersProvided
 	}
 
 	// Verify all question IDs belong to this exam
@@ -430,12 +483,12 @@ func (s *examTakingService) SaveAnswers(studentID, attemptID uint, req dto.SaveA
 	}
 	for _, a := range answersInput {
 		if !validMap[a.QuestionID] {
-			return errors.New("Question does not belong to this exam")
+			return ErrQuestionNotInExam
 		}
 		if a.ChosenOption != nil && *a.ChosenOption != "" {
 			opt := strings.ToUpper(strings.TrimSpace(*a.ChosenOption))
 			if opt != "A" && opt != "B" && opt != "C" && opt != "D" {
-				return errors.New("Invalid chosen option: must be A, B, C, or D")
+				return ErrInvalidChosenOption
 			}
 		}
 	}
@@ -466,11 +519,17 @@ func (s *examTakingService) SaveAnswers(studentID, attemptID uint, req dto.SaveA
 
 func (s *examTakingService) RecordViolation(studentID, attemptID uint, req dto.ViolationRequest) (map[string]interface{}, error) {
 	attempt, err := s.examRepo.FindAttemptByID(attemptID)
-	if err != nil || attempt.UserID != studentID {
-		return nil, errors.New("Attempt not found")
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrAttemptNotFound
+		}
+		return nil, fmt.Errorf("failed to find attempt: %w", err)
+	}
+	if attempt.UserID != studentID {
+		return nil, ErrAttemptNotFound
 	}
 	if attempt.Status != "in_progress" {
-		return nil, errors.New("Exam already submitted")
+		return nil, ErrExamAlreadySubmittedShort
 	}
 
 	attempt.ViolationCount++
@@ -504,16 +563,25 @@ func (s *examTakingService) RecordViolation(studentID, attemptID uint, req dto.V
 
 func (s *examTakingService) SubmitExam(studentID, attemptID uint, req dto.SubmitExamRequest) (*models.ExamAttempt, error) {
 	attempt, err := s.examRepo.FindAttemptByID(attemptID)
-	if err != nil || attempt.UserID != studentID {
-		return nil, errors.New("Attempt not found")
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrAttemptNotFound
+		}
+		return nil, fmt.Errorf("failed to find attempt: %w", err)
+	}
+	if attempt.UserID != studentID {
+		return nil, ErrAttemptNotFound
 	}
 	if attempt.Status == "completed" {
-		return nil, errors.New("Exam already submitted")
+		return nil, ErrExamAlreadySubmittedShort
 	}
 
 	exam, err := s.examRepo.FindExamByID(attempt.ExamID)
 	if err != nil {
-		return nil, errors.New("Exam not found")
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrExamNotFound
+		}
+		return nil, fmt.Errorf("failed to find exam: %w", err)
 	}
 
 	now := time.Now()
@@ -575,16 +643,25 @@ func (s *examTakingService) SubmitExam(studentID, attemptID uint, req dto.Submit
 
 func (s *examTakingService) GetResult(studentID, attemptID uint) (map[string]interface{}, error) {
 	attempt, err := s.examRepo.FindAttemptByID(attemptID)
-	if err != nil || attempt.UserID != studentID {
-		return nil, errors.New("Attempt not found")
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrAttemptNotFound
+		}
+		return nil, fmt.Errorf("failed to find attempt: %w", err)
+	}
+	if attempt.UserID != studentID {
+		return nil, ErrAttemptNotFound
 	}
 	if attempt.Status != "completed" {
-		return nil, errors.New("Exam not yet submitted")
+		return nil, ErrExamNotSubmitted
 	}
 
 	exam, err := s.examRepo.FindExamByID(attempt.ExamID)
 	if err != nil {
-		return nil, errors.New("Exam not found")
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrExamNotFound
+		}
+		return nil, fmt.Errorf("failed to find exam: %w", err)
 	}
 
 	now := time.Now()
@@ -650,10 +727,11 @@ func (s *examTakingService) GetResult(studentID, attemptID uint) (map[string]int
 	}, nil
 }
 
-func (s *examTakingService) ListAttempts(studentID uint) ([]map[string]interface{}, error) {
-	attempts, err := s.examRepo.ListAttemptsByUserID(studentID)
+func (s *examTakingService) ListAttempts(studentID uint, query dto.PaginationQuery) ([]map[string]interface{}, int64, error) {
+	query.Normalize(20)
+	attempts, total, err := s.examRepo.ListAttemptsByUserIDPaginated(studentID, query.Page, query.PageSize)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	pointsCache := make(map[uint]float64)
 	res := make([]map[string]interface{}, 0, len(attempts))
@@ -684,7 +762,7 @@ func (s *examTakingService) ListAttempts(studentID uint) ([]map[string]interface
 		}
 		res = append(res, item)
 	}
-	return res, nil
+	return res, total, nil
 }
 
 func (s *examTakingService) AutoSubmitExpiredAttempts() error {

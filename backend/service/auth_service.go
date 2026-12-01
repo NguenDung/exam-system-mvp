@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"exam-system-mvp/config"
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
@@ -17,6 +18,7 @@ import (
 )
 
 var (
+	ErrInvalidFullName    = errors.New("Full name must contain between 2 and 100 characters")
 	ErrInvalidEmail       = errors.New("Invalid email format")
 	ErrPasswordTooLong    = errors.New("Password must be at most 72 bytes")
 	ErrEmailAlreadyExists = errors.New("Email already registered")
@@ -33,10 +35,14 @@ type AuthService interface {
 
 type authService struct {
 	userRepo repository.UserRepository
+	jwtCfg   config.JWTConfig
 }
 
-func NewAuthService(userRepo repository.UserRepository) AuthService {
-	return &authService{userRepo: userRepo}
+func NewAuthService(userRepo repository.UserRepository, jwtCfg config.JWTConfig) AuthService {
+	return &authService{
+		userRepo: userRepo,
+		jwtCfg:   jwtCfg,
+	}
 }
 
 func normalizeEmail(email string) string {
@@ -53,6 +59,12 @@ func passwordByteLenOK(password string) bool {
 }
 
 func (s *authService) Register(req dto.RegisterRequest) (*dto.RegisterResponse, error) {
+	fullName := strings.TrimSpace(req.FullName)
+	nameLen := utf8.RuneCountInString(fullName)
+	if nameLen < 2 || nameLen > 100 {
+		return nil, ErrInvalidFullName
+	}
+
 	email := normalizeEmail(req.Email)
 	if !isValidEmail(email) {
 		return nil, ErrInvalidEmail
@@ -66,7 +78,7 @@ func (s *authService) Register(req dto.RegisterRequest) (*dto.RegisterResponse, 
 		return nil, ErrEmailAlreadyExists
 	}
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrEmailAlreadyExists
+		return nil, err
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
@@ -75,7 +87,7 @@ func (s *authService) Register(req dto.RegisterRequest) (*dto.RegisterResponse, 
 	}
 
 	user := models.User{
-		FullName:     strings.TrimSpace(req.FullName),
+		FullName:     fullName,
 		Email:        email,
 		PasswordHash: string(hash),
 		Role:         models.RoleStudent,
@@ -107,7 +119,10 @@ func (s *authService) Login(req dto.LoginRequest) (*dto.LoginResponse, error) {
 
 	user, err := s.userRepo.FindByEmail(email)
 	if err != nil {
-		return nil, ErrInvalidCredentials
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrInvalidCredentials
+		}
+		return nil, err
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
@@ -117,7 +132,7 @@ func (s *authService) Login(req dto.LoginRequest) (*dto.LoginResponse, error) {
 		return nil, ErrInvalidCredentials
 	}
 
-	token, err := utils.GenerateJWT(user.ID, user.Email, user.Role)
+	token, err := utils.GenerateJWT(user.ID, user.Email, user.Role, s.jwtCfg.Secret, s.jwtCfg.Expiry)
 	if err != nil {
 		return nil, ErrFailedToGenToken
 	}
@@ -134,6 +149,6 @@ func (s *authService) Login(req dto.LoginRequest) (*dto.LoginResponse, error) {
 			Department:  user.Department,
 			StudentCode: user.StudentCode,
 		},
-		ExpiresAt: time.Now().Add(24 * time.Hour).Unix(),
+		ExpiresAt: time.Now().Add(s.jwtCfg.Expiry).Unix(),
 	}, nil
 }

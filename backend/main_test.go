@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +16,7 @@ import (
 	"exam-system-mvp/config"
 	"exam-system-mvp/middleware"
 	"exam-system-mvp/models"
-	"exam-system-mvp/router"
+	"exam-system-mvp/server"
 	"exam-system-mvp/utils"
 
 	"github.com/gin-gonic/gin"
@@ -197,6 +196,8 @@ func (r *testRows) Next(dest []driver.Value) error {
 	return nil
 }
 
+const testJWTSecret = "test_secret_key_2026"
+
 func setupTestServer(t *testing.T) *gin.Engine {
 	t.Helper()
 
@@ -211,7 +212,8 @@ func setupTestServer(t *testing.T) *gin.Engine {
 
 	config.DB = db
 	config.EnableSQLitePragmas(db)
-	os.Setenv("JWT_SECRET", "test_secret_key_2026")
+	t.Setenv("JWT_SECRET", testJWTSecret)
+	cfg := config.LoadFromEnv()
 
 	// Migrate schema
 	if err := db.AutoMigrate(
@@ -237,7 +239,8 @@ func setupTestServer(t *testing.T) *gin.Engine {
 	models.SeedData(db)
 
 	gin.SetMode(gin.TestMode)
-	return router.SetupRouter()
+	srv := server.New(cfg, db)
+	return srv.Engine()
 }
 
 // do sends an HTTP request to the test server and returns the response.
@@ -1333,7 +1336,7 @@ func TestStudentHistoryAndAppealsOwnershipAndWorkflow(t *testing.T) {
 	if err := config.DB.Create(&otherStudent).Error; err != nil {
 		t.Fatalf("create other student: %v", err)
 	}
-	otherToken, err := utils.GenerateJWT(otherStudent.ID, otherStudent.Email, otherStudent.Role)
+	otherToken, err := utils.GenerateJWT(otherStudent.ID, otherStudent.Email, otherStudent.Role, testJWTSecret, 24*time.Hour)
 	if err != nil {
 		t.Fatalf("generate other student token: %v", err)
 	}
@@ -1398,7 +1401,7 @@ func TestStudentHistoryAndAppealsOwnershipAndWorkflow(t *testing.T) {
 	if err := config.DB.Create(&otherTeacher).Error; err != nil {
 		t.Fatalf("create other teacher: %v", err)
 	}
-	otherTeacherToken, err := utils.GenerateJWT(otherTeacher.ID, otherTeacher.Email, otherTeacher.Role)
+	otherTeacherToken, err := utils.GenerateJWT(otherTeacher.ID, otherTeacher.Email, otherTeacher.Role, testJWTSecret, 24*time.Hour)
 	if err != nil {
 		t.Fatalf("generate other teacher token: %v", err)
 	}
@@ -1928,7 +1931,7 @@ func TestRateLimiter_Enforcement(t *testing.T) {
 	// Custom router with rate limiter active (not bypassed)
 	r := gin.New()
 	// Limit 2 requests per minute
-	r.GET("/limited", middleware.IPRateLimit(2, time.Minute), func(c *gin.Context) {
+	r.GET("/limited", middleware.IPRateLimit(2, time.Minute, false), func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"ok": true})
 	})
 
@@ -2708,5 +2711,95 @@ func TestRegression_GradebookScaling(t *testing.T) {
 	}
 	if stRow["academic_rank"] != "Xuất sắc" {
 		t.Fatalf("expected academic_rank='Xuất sắc', got %v", stRow["academic_rank"])
+	}
+}
+
+func TestPagination_ListEndpoints(t *testing.T) {
+	srv := setupTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+	studentToken := loginUser(t, srv, "student@test.com", "123456")
+
+	// Create 3 classrooms to test multi-page pagination on GET /api/classes
+	for i := 1; i <= 3; i++ {
+		w := do(t, srv, "POST", "/api/teacher/classes", teacherToken, gin.H{
+			"name": fmt.Sprintf("Paginated Class %d", i),
+		})
+		if w.Code != http.StatusCreated {
+			t.Fatalf("create class %d failed: %d %s", i, w.Code, w.Body.String())
+		}
+	}
+
+	// Page 1, size 2 -> 2 items, total >= 3, total_pages >= 2
+	wPage1 := do(t, srv, "GET", "/api/classes?page=1&page_size=2", teacherToken, nil)
+	if wPage1.Code != http.StatusOK {
+		t.Fatalf("classes page 1: want 200, got %d (%s)", wPage1.Code, wPage1.Body.String())
+	}
+	res1 := parseJSON(t, wPage1)
+	classes1 := res1["classes"].([]interface{})
+	pag1 := res1["pagination"].(map[string]interface{})
+	if len(classes1) != 2 {
+		t.Fatalf("classes page 1 len = %d, want 2", len(classes1))
+	}
+	totalClasses := int(pag1["total"].(float64))
+	if totalClasses < 3 || int(pag1["page"].(float64)) != 1 || int(pag1["page_size"].(float64)) != 2 || int(pag1["total_pages"].(float64)) < 2 {
+		t.Fatalf("unexpected classes page 1 pagination: %+v", pag1)
+	}
+
+	// Page 2, size 2 -> remaining items
+	wPage2 := do(t, srv, "GET", "/api/classes?page=2&page_size=2", teacherToken, nil)
+	if wPage2.Code != http.StatusOK {
+		t.Fatalf("classes page 2: want 200, got %d", wPage2.Code)
+	}
+	res2 := parseJSON(t, wPage2)
+	classes2 := res2["classes"].([]interface{})
+	if len(classes2) != totalClasses-2 {
+		t.Fatalf("classes page 2 len = %d, want %d", len(classes2), totalClasses-2)
+	}
+
+	// Invalid pagination query -> 400
+	wBadPage := do(t, srv, "GET", "/api/classes?page=0", teacherToken, nil)
+	if wBadPage.Code != http.StatusBadRequest {
+		t.Fatalf("page=0: want 400, got %d", wBadPage.Code)
+	}
+	wBadSize := do(t, srv, "GET", "/api/classes?page_size=101", teacherToken, nil)
+	if wBadSize.Code != http.StatusBadRequest {
+		t.Fatalf("page_size=101: want 400, got %d", wBadSize.Code)
+	}
+
+	// Directory pagination
+	wDir := do(t, srv, "GET", "/api/users/directory?page=1&page_size=1", studentToken, nil)
+	if wDir.Code != http.StatusOK {
+		t.Fatalf("directory page 1: want 200, got %d", wDir.Code)
+	}
+	dirRes := parseJSON(t, wDir)
+	if len(dirRes["users"].([]interface{})) != 1 {
+		t.Fatalf("directory page_size=1 expected 1 user, got %d", len(dirRes["users"].([]interface{})))
+	}
+	dirPag := dirRes["pagination"].(map[string]interface{})
+	if int(dirPag["total"].(float64)) < 2 || int(dirPag["total_pages"].(float64)) < 2 {
+		t.Fatalf("unexpected directory pagination: %+v", dirPag)
+	}
+
+	// Teacher exams, teacher students, notifications, available exams all return pagination metadata
+	for _, tc := range []struct {
+		url   string
+		token string
+	}{
+		{"/api/teacher/exams?page=1&page_size=5", teacherToken},
+		{"/api/teacher/students?page=1&page_size=5", teacherToken},
+		{"/api/teacher/audit-logs?page=1&page_size=5", teacherToken},
+		{"/api/notifications?page=1&page_size=5", studentToken},
+		{"/api/student/exams/available?page=1&page_size=5", studentToken},
+		{"/api/student/attempts?page=1&page_size=5", studentToken},
+	} {
+		w := do(t, srv, "GET", tc.url, tc.token, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s: want 200, got %d (%s)", tc.url, w.Code, w.Body.String())
+		}
+		body := parseJSON(t, w)
+		pag, ok := body["pagination"].(map[string]interface{})
+		if !ok || int(pag["page"].(float64)) != 1 || int(pag["page_size"].(float64)) != 5 {
+			t.Fatalf("GET %s missing/invalid pagination: %+v", tc.url, body["pagination"])
+		}
 	}
 }

@@ -3,22 +3,33 @@ definitions:
   dto.ActionAppealRequest:
     properties:
       response:
+        maxLength: 2000
         type: string
     type: object
   dto.AddClassMemberRequest:
     properties:
       email:
+        maxLength: 255
         type: string
       student_code:
+        maxLength: 50
         type: string
       student_id:
         type: integer
+    type: object
+  dto.AddClassMemberResponse:
+    properties:
+      member:
+        $ref: '#/definitions/dto.ClassMemberDetail'
+      message:
+        type: string
     type: object
   dto.AddQuestionsRequest:
     properties:
       questions:
         items:
           $ref: '#/definitions/dto.QuestionDTO'
+        minItems: 1
         type: array
     required:
     - questions
@@ -61,6 +72,18 @@ definitions:
         items:
           $ref: '#/definitions/models.AuditLog'
         type: array
+      pagination:
+        $ref: '#/definitions/dto.PaginationMeta'
+    type: object
+  dto.AvailableExamsResponse:
+    properties:
+      exams:
+        items:
+          additionalProperties: true
+          type: object
+        type: array
+      pagination:
+        $ref: '#/definitions/dto.PaginationMeta'
     type: object
   dto.ClassDetailClass:
     properties:
@@ -186,12 +209,42 @@ definitions:
       teacher_name:
         type: string
     type: object
+  dto.ClassMemberDetail:
+    properties:
+      classroom_id:
+        type: integer
+      id:
+        type: integer
+      joined_at:
+        type: string
+      student:
+        $ref: '#/definitions/dto.ClassMemberStudentSummary'
+      student_id:
+        type: integer
+    type: object
+  dto.ClassMemberStudentSummary:
+    properties:
+      avatar_url:
+        type: string
+      department:
+        type: string
+      email:
+        type: string
+      full_name:
+        type: string
+      id:
+        type: integer
+      student_code:
+        type: string
+    type: object
   dto.ClassesListResponse:
     properties:
       classes:
         items:
           $ref: '#/definitions/dto.ClassListItem'
         type: array
+      pagination:
+        $ref: '#/definitions/dto.PaginationMeta'
     type: object
   dto.CreateAppealRequest:
     properties:
@@ -210,8 +263,10 @@ definitions:
   dto.CreateClassRequest:
     properties:
       description:
+        maxLength: 1000
         type: string
       name:
+        maxLength: 150
         type: string
     required:
     - name
@@ -221,6 +276,7 @@ definitions:
       classroom_id:
         type: integer
       description:
+        maxLength: 2000
         type: string
       duration:
         type: integer
@@ -231,6 +287,7 @@ definitions:
       start_time:
         type: string
       title:
+        maxLength: 200
         type: string
     required:
     - end_time
@@ -240,10 +297,13 @@ definitions:
   dto.CreateStudentRequest:
     properties:
       email:
+        maxLength: 255
         type: string
       full_name:
+        maxLength: 100
         type: string
       password:
+        maxLength: 72
         minLength: 6
         type: string
     required:
@@ -253,6 +313,8 @@ definitions:
     type: object
   dto.DirectoryResponse:
     properties:
+      pagination:
+        $ref: '#/definitions/dto.PaginationMeta'
       users:
         items:
           $ref: '#/definitions/dto.UserDirectoryItem'
@@ -262,6 +324,10 @@ definitions:
     properties:
       error:
         type: string
+      request_id:
+        type: string
+      status:
+        type: integer
     type: object
   dto.ExamEnvelope:
     properties:
@@ -276,6 +342,8 @@ definitions:
         items:
           $ref: '#/definitions/models.Exam'
         type: array
+      pagination:
+        $ref: '#/definitions/dto.PaginationMeta'
     type: object
   dto.HealthResponse:
     properties:
@@ -289,6 +357,7 @@ definitions:
   dto.JoinClassRequest:
     properties:
       code:
+        maxLength: 32
         type: string
     required:
     - code
@@ -296,6 +365,7 @@ definitions:
   dto.LoginRequest:
     properties:
       email:
+        maxLength: 255
         type: string
       password:
         maxLength: 72
@@ -345,6 +415,8 @@ definitions:
         items:
           $ref: '#/definitions/models.Notification'
         type: array
+      pagination:
+        $ref: '#/definitions/dto.PaginationMeta'
       unread_count:
         type: integer
     type: object
@@ -356,22 +428,39 @@ definitions:
         type: integer
       total:
         type: integer
+      total_pages:
+        type: integer
     type: object
   dto.QuestionDTO:
     properties:
       correct_option:
+        enum:
+        - A
+        - B
+        - C
+        - D
+        - a
+        - b
+        - c
+        - d
         type: string
       option_a:
+        maxLength: 500
         type: string
       option_b:
+        maxLength: 500
         type: string
       option_c:
+        maxLength: 500
         type: string
       option_d:
+        maxLength: 500
         type: string
       points:
+        minimum: 0
         type: number
       prompt:
+        maxLength: 2000
         type: string
     required:
     - correct_option
@@ -400,8 +489,10 @@ definitions:
   dto.RegisterRequest:
     properties:
       email:
+        maxLength: 255
         type: string
       full_name:
+        maxLength: 100
         type: string
       password:
         maxLength: 72
@@ -422,6 +513,7 @@ definitions:
   dto.ReplyAppealRequest:
     properties:
       response:
+        maxLength: 2000
         minLength: 1
         type: string
     required:
@@ -476,6 +568,23 @@ definitions:
       start_time:
         type: string
     type: object
+  dto.StudentAttemptsResponse:
+    properties:
+      attempts:
+        items:
+          additionalProperties: true
+          type: object
+        type: array
+      pagination:
+        $ref: '#/definitions/dto.PaginationMeta'
+    type: object
+  dto.StudentEnvelope:
+    properties:
+      message:
+        type: string
+      student:
+        $ref: '#/definitions/models.User'
+    type: object
   dto.StudentGradeEntry:
     properties:
       attempt_id:
@@ -520,6 +629,31 @@ definitions:
         type: string
       student_id:
         type: integer
+    type: object
+  dto.StudentHistoryResponse:
+    properties:
+      history:
+        items:
+          additionalProperties: true
+          type: object
+        type: array
+      items:
+        items:
+          additionalProperties: true
+          type: object
+        type: array
+      pagination:
+        $ref: '#/definitions/dto.PaginationMeta'
+    type: object
+  dto.StudentsListResponse:
+    properties:
+      pagination:
+        $ref: '#/definitions/dto.PaginationMeta'
+      students:
+        items:
+          additionalProperties: true
+          type: object
+        type: array
     type: object
   dto.SubmitExamRequest:
     properties:
@@ -569,15 +703,19 @@ definitions:
   dto.UpdateClassRequest:
     properties:
       description:
+        maxLength: 1000
         type: string
       name:
+        maxLength: 150
         type: string
     type: object
   dto.UpdateExamRequest:
     properties:
       classroom_id:
+        minimum: 0
         type: integer
       description:
+        maxLength: 2000
         type: string
       duration:
         type: integer
@@ -588,32 +726,45 @@ definitions:
       start_time:
         type: string
       status:
+        enum:
+        - draft
+        - published
         type: string
       title:
+        maxLength: 200
         type: string
     type: object
   dto.UpdateProfileRequest:
     properties:
       avatar_url:
+        maxLength: 2097152
         type: string
       bio:
+        maxLength: 500
         type: string
       department:
+        maxLength: 100
         type: string
       full_name:
+        maxLength: 100
         type: string
       password:
+        maxLength: 72
         type: string
       student_code:
+        maxLength: 50
         type: string
     type: object
   dto.UpdateScoreRequest:
     properties:
       note:
+        maxLength: 1000
         type: string
       score:
+        minimum: 0
         type: number
       teacher_note:
+        maxLength: 1000
         type: string
     required:
     - score
@@ -621,15 +772,21 @@ definitions:
   dto.UpdateStudentRequest:
     properties:
       email:
+        maxLength: 255
         type: string
       full_name:
+        maxLength: 100
         type: string
       password:
+        maxLength: 72
         type: string
     type: object
   dto.UpdateUserRoleRequest:
     properties:
       role:
+        enum:
+        - teacher
+        - student
         type: string
     required:
     - role
@@ -666,6 +823,8 @@ definitions:
         type: string
       bio:
         type: string
+      created_at:
+        type: string
       department:
         type: string
       email:
@@ -678,6 +837,13 @@ definitions:
         type: string
       student_code:
         type: string
+    type: object
+  dto.UserRoleUpdatedResponse:
+    properties:
+      message:
+        type: string
+      user:
+        $ref: '#/definitions/dto.UserSummaryResponse'
     type: object
   dto.UserSummaryResponse:
     properties:
@@ -693,6 +859,7 @@ definitions:
   dto.ViolationRequest:
     properties:
       reason:
+        maxLength: 500
         type: string
     type: object
   models.Appeal:
@@ -1015,6 +1182,15 @@ paths:
       - Auth
   /api/classes:
     get:
+      parameters:
+      - description: Trang (mặc định 1)
+        in: query
+        name: page
+        type: integer
+      - description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+        in: query
+        name: page_size
+        type: integer
       produces:
       - application/json
       responses:
@@ -1022,9 +1198,13 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/dto.ClassesListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Danh sách lớp học phần của người dùng hiện tại
+      summary: Danh sách lớp học phần của người dùng hiện tại (có phân trang)
       tags:
       - Classrooms
   /api/classes/{id}:
@@ -1072,6 +1252,15 @@ paths:
       - Schedule
   /api/notifications:
     get:
+      parameters:
+      - description: Trang (mặc định 1)
+        in: query
+        name: page
+        type: integer
+      - description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+        in: query
+        name: page_size
+        type: integer
       produces:
       - application/json
       responses:
@@ -1079,13 +1268,17 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/dto.NotificationListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
         "401":
           description: Unauthorized
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Lấy danh sách thông báo và số lượng chưa đọc
+      summary: Lấy danh sách thông báo và số lượng chưa đọc (có phân trang)
       tags:
       - Notifications
   /api/notifications/{id}:
@@ -1253,17 +1446,29 @@ paths:
       - Student Appeals & History
   /api/student/attempts:
     get:
+      parameters:
+      - description: Trang (mặc định 1)
+        in: query
+        name: page
+        type: integer
+      - description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+        in: query
+        name: page_size
+        type: integer
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/dto.StudentAttemptsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Danh sách các lượt thi của sinh viên
+      summary: Danh sách các lượt thi của sinh viên (có phân trang)
       tags:
       - Student Exam
   /api/student/attempts/{attempt_id}/result:
@@ -1282,6 +1487,10 @@ paths:
           schema:
             additionalProperties: true
             type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
         "404":
           description: Not Found
           schema:
@@ -1355,6 +1564,10 @@ paths:
             $ref: '#/definitions/dto.AttemptEnvelope'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
       security:
@@ -1478,17 +1691,29 @@ paths:
       - Student Exam
   /api/student/exams/available:
     get:
+      parameters:
+      - description: Trang (mặc định 1)
+        in: query
+        name: page
+        type: integer
+      - description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+        in: query
+        name: page_size
+        type: integer
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/dto.AvailableExamsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Danh sách đề thi khả dụng cho sinh viên
+      summary: Danh sách đề thi khả dụng cho sinh viên (có phân trang)
       tags:
       - Student Exam
   /api/student/exams/lookup:
@@ -1509,6 +1734,10 @@ paths:
             type: object
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "403":
+          description: Forbidden
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
         "404":
@@ -1549,8 +1778,7 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/dto.StudentHistoryResponse'
         "400":
           description: Bad Request
           schema:
@@ -1783,6 +2011,15 @@ paths:
       - Teacher Results & Audit
   /api/teacher/audit-logs:
     get:
+      parameters:
+      - description: Trang (mặc định 1)
+        in: query
+        name: page
+        type: integer
+      - description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+        in: query
+        name: page_size
+        type: integer
       produces:
       - application/json
       responses:
@@ -1790,9 +2027,13 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/dto.AuditLogsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Xem nhật ký kiểm toán các thao tác điểm số và phòng thi
+      summary: Xem nhật ký kiểm toán các thao tác điểm số và phòng thi (có phân trang)
       tags:
       - Teacher Results & Audit
   /api/teacher/classes:
@@ -1927,8 +2168,7 @@ paths:
         "201":
           description: Created
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/dto.AddClassMemberResponse'
         "400":
           description: Bad Request
           schema:
@@ -1977,6 +2217,15 @@ paths:
       - Teacher Classrooms
   /api/teacher/exams:
     get:
+      parameters:
+      - description: Trang (mặc định 1)
+        in: query
+        name: page
+        type: integer
+      - description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+        in: query
+        name: page_size
+        type: integer
       produces:
       - application/json
       responses:
@@ -1984,9 +2233,13 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/dto.ExamsListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Danh sách đề thi của giảng viên
+      summary: Danh sách đề thi của giảng viên (có phân trang)
       tags:
       - Teacher Exams
     post:
@@ -2345,6 +2598,14 @@ paths:
   /api/teacher/students:
     get:
       parameters:
+      - description: Trang (mặc định 1)
+        in: query
+        name: page
+        type: integer
+      - description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+        in: query
+        name: page_size
+        type: integer
       - description: Từ khóa tìm kiếm
         in: query
         name: q
@@ -2355,11 +2616,14 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/dto.StudentsListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Danh sách sinh viên (hỗ trợ tìm kiếm ?q=)
+      summary: Danh sách sinh viên (hỗ trợ tìm kiếm ?q= và phân trang)
       tags:
       - Teacher Users
     post:
@@ -2378,8 +2642,7 @@ paths:
         "201":
           description: Created
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/dto.StudentEnvelope'
         "400":
           description: Bad Request
           schema:
@@ -2438,8 +2701,7 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/dto.StudentEnvelope'
         "400":
           description: Bad Request
           schema:
@@ -2479,7 +2741,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/dto.UserProfileEnvelope'
+            $ref: '#/definitions/dto.UserRoleUpdatedResponse'
         "400":
           description: Bad Request
           schema:
@@ -2504,6 +2766,14 @@ paths:
   /api/users/directory:
     get:
       parameters:
+      - description: Trang (mặc định 1)
+        in: query
+        name: page
+        type: integer
+      - description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+        in: query
+        name: page_size
+        type: integer
       - description: Từ khóa tìm kiếm (tên, email, mã SV)
         in: query
         name: q
@@ -2523,13 +2793,17 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/dto.DirectoryResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Tra cứu danh bạ người dùng toàn hệ thống
+      summary: Tra cứu danh bạ người dùng toàn hệ thống (có phân trang)
       tags:
       - Profile & Directory
   /health:

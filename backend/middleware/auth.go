@@ -1,57 +1,63 @@
 package middleware
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
-	"exam-system-mvp/config"
 	"exam-system-mvp/models"
+	"exam-system-mvp/response"
 	"exam-system-mvp/utils"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"gorm.io/gorm"
 )
 
 // Claims is an alias kept for backward compatibility with existing imports.
 type Claims = utils.Claims
 
 // AuthRequired validates JWT and injects live user info into context.
-func AuthRequired() gin.HandlerFunc {
+func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader("Authorization")
 		if authHeader == "" {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Authorization header required"})
+			response.AbortError(c, http.StatusUnauthorized, "Authorization header required")
 			return
 		}
 
 		parts := strings.SplitN(authHeader, " ", 2)
 		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid Authorization header format"})
+			response.AbortError(c, http.StatusUnauthorized, "Invalid Authorization header format")
 			return
 		}
 
 		tokenStr := parts[1]
-		secret := utils.GetJWTSecret()
 
 		claims := &Claims{}
 		token, err := jwt.ParseWithClaims(tokenStr, claims, func(t *jwt.Token) (interface{}, error) {
 			if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 				return nil, jwt.ErrSignatureInvalid
 			}
-			return []byte(secret), nil
+			return []byte(jwtSecret), nil
 		})
 
 		if err != nil || !token.Valid {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid or expired token"})
+			response.AbortError(c, http.StatusUnauthorized, "Invalid or expired token")
 			return
 		}
 
 		role := claims.Role
 		email := claims.Email
-		if config.DB != nil {
+		if db != nil {
 			var user models.User
-			if err := config.DB.Select("id, email, role").Where("id = ?", claims.UserID).First(&user).Error; err != nil {
-				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "User account not found or deactivated"})
+			if err := db.Select("id, email, role").Where("id = ?", claims.UserID).First(&user).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					response.AbortError(c, http.StatusUnauthorized, "User account not found or deactivated")
+				} else {
+					_ = c.Error(err)
+					response.AbortError(c, http.StatusInternalServerError, "Failed to verify user session")
+				}
 				return
 			}
 			role = user.Role
@@ -76,7 +82,7 @@ func RequireRole(roles ...string) gin.HandlerFunc {
 		role, _ := c.Get("role")
 		roleStr, _ := role.(string)
 		if _, ok := allowed[roleStr]; !ok {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Access denied: insufficient role"})
+			response.AbortError(c, http.StatusForbidden, "Access denied: insufficient role")
 			return
 		}
 		c.Next()

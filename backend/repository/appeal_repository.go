@@ -10,16 +10,33 @@ import (
 	"gorm.io/gorm"
 )
 
+type ExamAppealsFilter struct {
+	ExamID    uint
+	TeacherID uint
+	Status    string
+	Query     string
+	Page      int
+	PageSize  int
+}
+
+type StudentHistoryFilter struct {
+	StudentID uint
+	Search    string
+	Status    string
+	Page      int
+	PageSize  int
+}
+
 type AppealRepository interface {
 	CreateAppeal(appeal *models.Appeal) error
 	FindAppealByID(id uint) (*models.Appeal, error)
 	FindAppealBySubmissionAndStudent(submissionID, studentID uint) (*models.Appeal, error)
 	FindPendingAppealBySubmissionAndStudent(submissionID, studentID uint) (*models.Appeal, error)
 	UpdateAppeal(appeal *models.Appeal) error
-	ListAppealsByExam(examID, teacherID uint, status, query string, page, pageSize int) ([]models.Appeal, int64, error)
-	ListTeacherAppealsByExam(examID, teacherID uint, status, query string, page, pageSize int) ([]dto.TeacherAppealItem, int64, error)
+	ListAppealsByExam(filter ExamAppealsFilter) ([]models.Appeal, int64, error)
+	ListTeacherAppealsByExam(filter ExamAppealsFilter) ([]dto.TeacherAppealItem, int64, error)
 	GetTeacherAppealDetail(appealID, teacherID uint) (map[string]interface{}, error)
-	GetStudentHistory(studentID uint, search, status string, page, pageSize int) ([]map[string]interface{}, int64, error)
+	GetStudentHistory(filter StudentHistoryFilter) ([]map[string]interface{}, int64, error)
 	GetSubmissionDetail(submissionID, studentID uint) (*models.ExamAttempt, *models.Exam, []map[string]interface{}, []models.Appeal, float64, error)
 }
 
@@ -63,16 +80,16 @@ func (r *gormAppealRepository) UpdateAppeal(appeal *models.Appeal) error {
 	return r.db.Save(appeal).Error
 }
 
-func (r *gormAppealRepository) ListAppealsByExam(examID, teacherID uint, status, query string, page, pageSize int) ([]models.Appeal, int64, error) {
+func (r *gormAppealRepository) ListAppealsByExam(filter ExamAppealsFilter) ([]models.Appeal, int64, error) {
 	db := r.db.Model(&models.Appeal{}).
 		Joins("JOIN users u ON u.id = appeals.student_id").
-		Where("appeals.exam_id = ? AND appeals.teacher_id = ?", examID, teacherID)
+		Where("appeals.exam_id = ? AND appeals.teacher_id = ?", filter.ExamID, filter.TeacherID)
 
-	if status != "" {
-		db = db.Where("appeals.status = ?", status)
+	if filter.Status != "" {
+		db = db.Where("appeals.status = ?", filter.Status)
 	}
-	if query != "" {
-		term := "%" + query + "%"
+	if filter.Query != "" {
+		term := "%" + filter.Query + "%"
 		db = db.Where("LOWER(appeals.title) LIKE ? OR LOWER(u.full_name) LIKE ? OR LOWER(u.email) LIKE ?", term, term, term)
 	}
 
@@ -84,27 +101,27 @@ func (r *gormAppealRepository) ListAppealsByExam(examID, teacherID uint, status,
 	var appeals []models.Appeal
 	err := db.Preload("Student").Preload("Submission").
 		Order("appeals.created_at DESC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
+		Offset((filter.Page - 1) * filter.PageSize).
+		Limit(filter.PageSize).
 		Find(&appeals).Error
 	return appeals, total, err
 }
 
-func (r *gormAppealRepository) ListTeacherAppealsByExam(examID, teacherID uint, status, query string, page, pageSize int) ([]dto.TeacherAppealItem, int64, error) {
+func (r *gormAppealRepository) ListTeacherAppealsByExam(filter ExamAppealsFilter) ([]dto.TeacherAppealItem, int64, error) {
 	var exam models.Exam
-	if err := r.db.Where("id = ? AND teacher_id = ?", examID, teacherID).First(&exam).Error; err != nil {
+	if err := r.db.Where("id = ? AND teacher_id = ?", filter.ExamID, filter.TeacherID).First(&exam).Error; err != nil {
 		return nil, 0, err
 	}
 
 	db := r.db.Table("appeals ap").
 		Joins("JOIN users u ON u.id = ap.student_id").
-		Where("ap.exam_id = ? AND ap.teacher_id = ?", examID, teacherID)
+		Where("ap.exam_id = ? AND ap.teacher_id = ?", filter.ExamID, filter.TeacherID)
 
-	if status != "" {
-		db = db.Where("ap.status = ?", status)
+	if filter.Status != "" {
+		db = db.Where("ap.status = ?", filter.Status)
 	}
-	if query != "" {
-		like := "%" + strings.ToLower(query) + "%"
+	if filter.Query != "" {
+		like := "%" + strings.ToLower(filter.Query) + "%"
 		db = db.Where("(LOWER(u.full_name) LIKE ? OR LOWER(ap.title) LIKE ? OR LOWER(ap.content) LIKE ?)", like, like, like)
 	}
 
@@ -122,8 +139,8 @@ func (r *gormAppealRepository) ListTeacherAppealsByExam(examID, teacherID uint, 
 		Joins("JOIN exams e ON e.id = ap.exam_id").
 		Joins("JOIN exam_attempts ea ON ea.id = ap.submission_id").
 		Order("ap.created_at DESC, ap.id DESC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
+		Offset((filter.Page - 1) * filter.PageSize).
+		Limit(filter.PageSize).
 		Scan(&items).Error
 	if err != nil {
 		return nil, 0, err
@@ -204,21 +221,21 @@ func (r *gormAppealRepository) GetTeacherAppealDetail(appealID, teacherID uint) 
 	}, nil
 }
 
-func (r *gormAppealRepository) GetStudentHistory(studentID uint, search, status string, page, pageSize int) ([]map[string]interface{}, int64, error) {
+func (r *gormAppealRepository) GetStudentHistory(filter StudentHistoryFilter) ([]map[string]interface{}, int64, error) {
 	query := r.db.Table("exam_attempts ea").
 		Joins("JOIN exams e ON e.id = ea.exam_id").
-		Where("ea.user_id = ? AND ea.status = ?", studentID, "completed")
+		Where("ea.user_id = ? AND ea.status = ?", filter.StudentID, "completed")
 
-	if search != "" {
-		query = query.Where("LOWER(e.title) LIKE ?", "%"+strings.ToLower(search)+"%")
+	if filter.Search != "" {
+		query = query.Where("LOWER(e.title) LIKE ?", "%"+strings.ToLower(filter.Search)+"%")
 	}
-	if status != "" {
+	if filter.Status != "" {
 		query = query.Where(`
 			EXISTS (
 				SELECT 1 FROM appeals ap
 				WHERE ap.submission_id = ea.id AND ap.student_id = ea.user_id AND ap.status = ?
 			)
-		`, status)
+		`, filter.Status)
 	}
 
 	var total int64
@@ -258,8 +275,8 @@ func (r *gormAppealRepository) GetStudentHistory(studentID uint, search, status 
 		 WHERE ap.submission_id = ea.id AND ap.student_id = ea.user_id) AS appeal_count
 	`).
 		Order("ea.submitted_at DESC, ea.id DESC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
+		Offset((filter.Page - 1) * filter.PageSize).
+		Limit(filter.PageSize).
 		Scan(&rows).Error
 	if err != nil {
 		return nil, 0, err

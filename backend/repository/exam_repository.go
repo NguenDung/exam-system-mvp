@@ -15,9 +15,11 @@ type ExamRepository interface {
 	FindExamByIDWithQuestions(id uint) (*models.Exam, error)
 	FindExamByCode(code string) (*models.Exam, error)
 	ListExamsByTeacher(teacherID uint) ([]models.Exam, error)
+	ListExamsByTeacherPaginated(teacherID uint, page, pageSize int) ([]models.Exam, int64, error)
 	UpdateExam(exam *models.Exam, updates map[string]interface{}) error
 	DeleteExam(id uint) error
 	GetPublishedExams(enrolledClassIDs []uint) ([]models.Exam, error)
+	GetPublishedExamsPaginated(enrolledClassIDs []uint, page, pageSize int) ([]models.Exam, int64, error)
 	GetAllClassrooms() ([]models.Classroom, error)
 	FindClassroomByID(id uint) (*models.Classroom, error)
 
@@ -36,6 +38,7 @@ type ExamRepository interface {
 	FindAllInProgressAttempts() ([]models.ExamAttempt, error)
 	ListAttemptsByExamID(examID uint) ([]models.ExamAttempt, error)
 	ListAttemptsByUserID(userID uint) ([]models.ExamAttempt, error)
+	ListAttemptsByUserIDPaginated(userID uint, page, pageSize int) ([]models.ExamAttempt, int64, error)
 	CountAttemptsByExamID(examID uint) (int64, error)
 	UpdateAttempt(attempt *models.ExamAttempt) error
 	DeleteAttempt(id uint) error
@@ -45,7 +48,7 @@ type ExamRepository interface {
 	GetAttemptAnswers(attemptID uint) ([]models.AttemptAnswer, error)
 
 	CreateAuditLog(log *models.AuditLog) error
-	ListAuditLogs(limit int) ([]models.AuditLog, error)
+	ListAuditLogs(page, pageSize int) ([]models.AuditLog, int64, error)
 }
 
 type gormExamRepository struct {
@@ -92,6 +95,22 @@ func (r *gormExamRepository) ListExamsByTeacher(teacherID uint) ([]models.Exam, 
 	return exams, err
 }
 
+func (r *gormExamRepository) ListExamsByTeacherPaginated(teacherID uint, page, pageSize int) ([]models.Exam, int64, error) {
+	db := r.db.Model(&models.Exam{}).Where("teacher_id = ?", teacherID)
+
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	var exams []models.Exam
+	err := db.Order("created_at DESC, id DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&exams).Error
+	return exams, total, err
+}
+
 func (r *gormExamRepository) UpdateExam(exam *models.Exam, updates map[string]interface{}) error {
 	return r.db.Model(exam).Updates(updates).Error
 }
@@ -133,6 +152,27 @@ func (r *gormExamRepository) GetPublishedExams(enrolledClassIDs []uint) ([]model
 	}
 	err := query.Order("start_time DESC, id DESC").Find(&exams).Error
 	return exams, err
+}
+
+func (r *gormExamRepository) GetPublishedExamsPaginated(enrolledClassIDs []uint, page, pageSize int) ([]models.Exam, int64, error) {
+	query := r.db.Model(&models.Exam{}).Where("status = ?", "published")
+	if len(enrolledClassIDs) > 0 {
+		query = query.Where("classroom_id IS NULL OR classroom_id IN ?", enrolledClassIDs)
+	} else {
+		query = query.Where("classroom_id IS NULL")
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	var exams []models.Exam
+	err := query.Order("start_time DESC, id DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&exams).Error
+	return exams, total, err
 }
 
 func (r *gormExamRepository) GetAllClassrooms() ([]models.Classroom, error) {
@@ -249,6 +289,23 @@ func (r *gormExamRepository) ListAttemptsByUserID(userID uint) ([]models.ExamAtt
 	return attempts, err
 }
 
+func (r *gormExamRepository) ListAttemptsByUserIDPaginated(userID uint, page, pageSize int) ([]models.ExamAttempt, int64, error) {
+	db := r.db.Model(&models.ExamAttempt{}).Where("user_id = ?", userID)
+
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	var attempts []models.ExamAttempt
+	err := db.Preload("Exam").
+		Order("started_at DESC, id DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&attempts).Error
+	return attempts, total, err
+}
+
 func (r *gormExamRepository) CountAttemptsByExamID(examID uint) (int64, error) {
 	var count int64
 	err := r.db.Model(&models.ExamAttempt{}).Where("exam_id = ?", examID).Count(&count).Error
@@ -327,8 +384,19 @@ func (r *gormExamRepository) CreateAuditLog(log *models.AuditLog) error {
 	return r.db.Create(log).Error
 }
 
-func (r *gormExamRepository) ListAuditLogs(limit int) ([]models.AuditLog, error) {
+func (r *gormExamRepository) ListAuditLogs(page, pageSize int) ([]models.AuditLog, int64, error) {
+	db := r.db.Model(&models.AuditLog{})
+
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
 	var logs []models.AuditLog
-	err := r.db.Preload("Actor").Order("created_at DESC").Limit(limit).Find(&logs).Error
-	return logs, err
+	err := db.Preload("Actor").
+		Order("created_at DESC, id DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&logs).Error
+	return logs, total, err
 }

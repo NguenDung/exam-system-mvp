@@ -14,7 +14,9 @@ type ClassroomRepository interface {
 	Update(class *models.Classroom, updates map[string]interface{}) error
 	Delete(id uint) error
 	FindByTeacherID(teacherID uint) ([]models.Classroom, error)
+	FindByTeacherIDPaginated(teacherID uint, page, pageSize int) ([]models.Classroom, int64, error)
 	FindEnrolledByStudentID(studentID uint) ([]models.Classroom, error)
+	FindEnrolledByStudentIDPaginated(studentID uint, page, pageSize int) ([]models.Classroom, int64, error)
 	FindMember(classID, studentID uint) (*models.ClassroomMember, error)
 	AddMember(member *models.ClassroomMember) error
 	RemoveMember(classID, studentID uint) (int64, error)
@@ -85,15 +87,59 @@ func (r *gormClassroomRepository) FindByTeacherID(teacherID uint) ([]models.Clas
 	return classes, err
 }
 
+func (r *gormClassroomRepository) FindByTeacherIDPaginated(teacherID uint, page, pageSize int) ([]models.Classroom, int64, error) {
+	db := r.db.Model(&models.Classroom{}).Where("teacher_id = ?", teacherID)
+
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	var classes []models.Classroom
+	err := db.Preload("Teacher").
+		Order("created_at DESC, id DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&classes).Error
+	return classes, total, err
+}
+
 func (r *gormClassroomRepository) FindEnrolledByStudentID(studentID uint) ([]models.Classroom, error) {
 	var classIDs []uint
-	r.db.Model(&models.ClassroomMember{}).Where("student_id = ?", studentID).Pluck("classroom_id", &classIDs)
+	if err := r.db.Model(&models.ClassroomMember{}).Where("student_id = ?", studentID).Pluck("classroom_id", &classIDs).Error; err != nil {
+		return nil, err
+	}
 	if len(classIDs) == 0 {
 		return []models.Classroom{}, nil
 	}
 	var classes []models.Classroom
 	err := r.db.Where("id IN ?", classIDs).Preload("Teacher").Order("created_at DESC").Find(&classes).Error
 	return classes, err
+}
+
+func (r *gormClassroomRepository) FindEnrolledByStudentIDPaginated(studentID uint, page, pageSize int) ([]models.Classroom, int64, error) {
+	var classIDs []uint
+	if err := r.db.Model(&models.ClassroomMember{}).Where("student_id = ?", studentID).Pluck("classroom_id", &classIDs).Error; err != nil {
+		return nil, 0, err
+	}
+	if len(classIDs) == 0 {
+		return []models.Classroom{}, 0, nil
+	}
+
+	db := r.db.Model(&models.Classroom{}).Where("id IN ?", classIDs)
+
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	var classes []models.Classroom
+	err := db.Preload("Teacher").
+		Order("created_at DESC, id DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&classes).Error
+	return classes, total, err
 }
 
 func (r *gormClassroomRepository) FindMember(classID, studentID uint) (*models.ClassroomMember, error) {

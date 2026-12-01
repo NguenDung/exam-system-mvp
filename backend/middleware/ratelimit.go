@@ -2,9 +2,10 @@ package middleware
 
 import (
 	"net/http"
-	"os"
 	"sync"
 	"time"
+
+	"exam-system-mvp/response"
 
 	"github.com/gin-gonic/gin"
 )
@@ -76,21 +77,19 @@ func (rl *ipRateLimiter) allow(ip string) bool {
 }
 
 // IPRateLimit returns a middleware that limits requests per IP.
-// It is exempted when running in test mode or if RATE_LIMIT_DISABLED="true".
-func IPRateLimit(limit int, window time.Duration) gin.HandlerFunc {
+// It is exempted when running in test mode or when disabled is true.
+func IPRateLimit(limit int, window time.Duration, disabled bool) gin.HandlerFunc {
 	limiter := newIPRateLimiter(limit, window)
 
 	return func(c *gin.Context) {
-		if gin.Mode() == gin.TestMode || os.Getenv("RATE_LIMIT_DISABLED") == "true" {
+		if gin.Mode() == gin.TestMode || disabled {
 			c.Next()
 			return
 		}
 
 		clientIP := c.ClientIP()
 		if !limiter.allow(clientIP) {
-			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
-				"error": "Quá nhiều yêu cầu. Vui lòng thử lại sau.",
-			})
+			response.AbortError(c, http.StatusTooManyRequests, "Quá nhiều yêu cầu. Vui lòng thử lại sau.")
 			return
 		}
 		c.Next()

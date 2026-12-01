@@ -2,14 +2,9 @@ package handlers
 
 import (
 	"errors"
-	"net/http"
-	"strconv"
-	"strings"
 
-	"exam-system-mvp/config"
 	"exam-system-mvp/dto"
-	"exam-system-mvp/models"
-	"exam-system-mvp/repository"
+	"exam-system-mvp/response"
 	"exam-system-mvp/service"
 
 	"github.com/gin-gonic/gin"
@@ -23,15 +18,6 @@ func NewAppealHandler(svc service.AppealService) *AppealHandler {
 	return &AppealHandler{appealService: svc}
 }
 
-func getDefaultAppealHandler() *AppealHandler {
-	appealRepo := repository.NewAppealRepository(config.DB)
-	examRepo := repository.NewExamRepository(config.DB)
-	notifRepo := repository.NewNotificationRepository(config.DB)
-	notifSvc := service.NewNotificationService(notifRepo)
-	svc := service.NewAppealService(appealRepo, examRepo, notifSvc)
-	return NewAppealHandler(svc)
-}
-
 // StudentGetHistory godoc
 // @Summary Lịch sử các bài thi đã làm của sinh viên
 // @Tags Student Appeals & History
@@ -41,49 +27,30 @@ func getDefaultAppealHandler() *AppealHandler {
 // @Param page_size query int false "Số dòng mỗi trang (mặc định 10)"
 // @Param q query string false "Từ khóa tìm kiếm"
 // @Param appeal_status query string false "Trạng thái phúc khảo (PENDING|REPLIED|REJECTED|RESOLVED)"
-// @Success 200 {object} map[string]interface{}
+// @Success 200 {object} dto.StudentHistoryResponse
 // @Failure 400 {object} dto.ErrorResponse
 // @Router /api/student/history [get]
 func (h *AppealHandler) StudentGetHistory(c *gin.Context) {
 	userIDVal, _ := c.Get("user_id")
 	studentID := userIDVal.(uint)
 
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "10"))
-	if page < 1 {
-		page = 1
+	var query dto.StudentHistoryQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		response.ValidationError(c, err)
+		return
 	}
-	if pageSize < 1 {
-		pageSize = 10
-	}
-	if pageSize > 100 {
-		pageSize = 100
-	}
+	query.Normalize(10)
 
-	search := c.Query("q")
-	status := strings.TrimSpace(c.Query("appeal_status"))
-	if status != "" {
-		if status != models.AppealStatusPending && status != models.AppealStatusReplied &&
-			status != models.AppealStatusRejected && status != models.AppealStatusResolved {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid appeal_status"})
-			return
-		}
-	}
-
-	items, total, err := h.appealService.GetHistory(studentID, search, status, page, pageSize)
+	items, total, err := h.appealService.GetHistory(studentID, query)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load exam history"})
+		response.InternalError(c, err, "Failed to load exam history")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"items":   items,
-		"history": items,
-		"pagination": gin.H{
-			"page":      page,
-			"page_size": pageSize,
-			"total":     total,
-		},
+	response.OK(c, dto.StudentHistoryResponse{
+		Items:      items,
+		History:    items,
+		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
 	})
 }
 
@@ -107,11 +74,15 @@ func (h *AppealHandler) StudentGetHistoryDetail(c *gin.Context) {
 
 	res, err := h.appealService.GetHistoryDetail(submissionID, studentID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Submission not found"})
+		if errors.Is(err, service.ErrSubmissionNotFound) {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalError(c, err, "Failed to load submission detail")
 		return
 	}
 
-	c.JSON(http.StatusOK, res)
+	response.OK(c, res)
 }
 
 // StudentCreateAppeal godoc
@@ -132,33 +103,38 @@ func (h *AppealHandler) StudentCreateAppeal(c *gin.Context) {
 
 	var req dto.CreateAppealRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.ValidationError(c, err)
 		return
 	}
 	if req.SubmissionID == 0 && req.SubmissionId != 0 {
 		req.SubmissionID = req.SubmissionId
 	}
 	if req.SubmissionID == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "submissionId is required"})
+		response.BadRequest(c, "submissionId is required")
 		return
 	}
 
 	appeal, err := h.appealService.CreateAppeal(studentID, req)
 	if err != nil {
-		errMsg := err.Error()
-		if errMsg == "Bạn đã có khiếu nại đang chờ xử lý cho bài thi này." || errMsg == "An appeal for this submission already exists" {
-			c.JSON(http.StatusConflict, gin.H{"error": errMsg})
-		} else if errMsg == "Submission not found" {
-			c.JSON(http.StatusNotFound, gin.H{"error": errMsg})
-		} else {
-			c.JSON(http.StatusBadRequest, gin.H{"error": errMsg})
+		switch {
+		case errors.Is(err, service.ErrAppealPendingExists):
+			response.Conflict(c, err.Error())
+		case errors.Is(err, service.ErrSubmissionNotFound), errors.Is(err, service.ErrExamNotFound):
+			response.NotFound(c, err.Error())
+		case errors.Is(err, service.ErrAppealContentLength),
+			errors.Is(err, service.ErrAppealTitleTooLong),
+			errors.Is(err, service.ErrSubmissionNotCompleted),
+			errors.Is(err, service.ErrAppealWindowExpired):
+			response.BadRequest(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to create appeal")
 		}
 		return
 	}
 
-	c.JSON(http.StatusCreated, gin.H{
-		"message": "Appeal submitted successfully",
-		"appeal":  appeal,
+	response.Created(c, dto.AppealEnvelope{
+		Message: "Appeal submitted successfully",
+		Appeal:  appeal,
 	})
 }
 
@@ -184,35 +160,27 @@ func (h *AppealHandler) TeacherListExamAppeals(c *gin.Context) {
 		return
 	}
 
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "10"))
-	if page < 1 {
-		page = 1
+	var query dto.ExamAppealsQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		response.ValidationError(c, err)
+		return
 	}
-	if pageSize < 1 {
-		pageSize = 10
-	}
-	if pageSize > 100 {
-		pageSize = 100
-	}
+	query.Normalize(10)
 
-	status := c.Query("status")
-	query := c.Query("q")
-
-	appeals, total, err := h.appealService.ListExamAppeals(examID, teacherID, status, query, page, pageSize)
+	appeals, total, err := h.appealService.ListExamAppeals(examID, teacherID, query)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Exam not found"})
+		if errors.Is(err, service.ErrExamNotFound) {
+			response.NotFound(c, "Exam not found")
+			return
+		}
+		response.InternalError(c, err, "Failed to load exam appeals")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"items":   appeals,
-		"appeals": appeals,
-		"pagination": gin.H{
-			"page":      page,
-			"page_size": pageSize,
-			"total":     total,
-		},
+	response.OK(c, dto.TeacherAppealsResponse{
+		Items:      appeals,
+		Appeals:    appeals,
+		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
 	})
 }
 
@@ -236,11 +204,15 @@ func (h *AppealHandler) TeacherGetAppeal(c *gin.Context) {
 
 	detail, err := h.appealService.GetAppealDetail(appealID, teacherID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Appeal not found"})
+		if errors.Is(err, service.ErrAppealNotFound) {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalError(c, err, "Failed to load appeal detail")
 		return
 	}
 
-	c.JSON(http.StatusOK, detail)
+	response.OK(c, detail)
 }
 
 // TeacherReplyAppeal godoc
@@ -267,23 +239,26 @@ func (h *AppealHandler) TeacherReplyAppeal(c *gin.Context) {
 
 	var req dto.ReplyAppealRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.ValidationError(c, err)
 		return
 	}
 
 	appeal, err := h.appealService.ReplyAppeal(appealID, teacherID, req)
 	if err != nil {
-		if errors.Is(err, service.ErrAppealClosed) {
-			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-		} else {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Appeal not found"})
+		switch {
+		case errors.Is(err, service.ErrAppealClosed):
+			response.Conflict(c, err.Error())
+		case errors.Is(err, service.ErrAppealNotFound):
+			response.NotFound(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to submit appeal response")
 		}
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Response submitted",
-		"appeal":  appeal,
+	response.OK(c, dto.AppealEnvelope{
+		Message: "Response submitted",
+		Appeal:  appeal,
 	})
 }
 
@@ -309,21 +284,26 @@ func (h *AppealHandler) TeacherRejectAppeal(c *gin.Context) {
 	}
 
 	var req dto.ActionAppealRequest
-	_ = c.ShouldBindJSON(&req)
+	if !bindOptionalJSON(c, &req) {
+		return
+	}
 
 	appeal, err := h.appealService.RejectAppeal(appealID, teacherID, req)
 	if err != nil {
-		if errors.Is(err, service.ErrAppealClosed) {
-			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-		} else {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Appeal not found"})
+		switch {
+		case errors.Is(err, service.ErrAppealClosed):
+			response.Conflict(c, err.Error())
+		case errors.Is(err, service.ErrAppealNotFound):
+			response.NotFound(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to reject appeal")
 		}
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Appeal rejected",
-		"appeal":  appeal,
+	response.OK(c, dto.AppealEnvelope{
+		Message: "Appeal rejected",
+		Appeal:  appeal,
 	})
 }
 
@@ -349,20 +329,25 @@ func (h *AppealHandler) TeacherResolveAppeal(c *gin.Context) {
 	}
 
 	var req dto.ActionAppealRequest
-	_ = c.ShouldBindJSON(&req)
+	if !bindOptionalJSON(c, &req) {
+		return
+	}
 
 	appeal, err := h.appealService.ResolveAppeal(appealID, teacherID, req)
 	if err != nil {
-		if errors.Is(err, service.ErrAppealClosed) {
-			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-		} else {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Appeal not found"})
+		switch {
+		case errors.Is(err, service.ErrAppealClosed):
+			response.Conflict(c, err.Error())
+		case errors.Is(err, service.ErrAppealNotFound):
+			response.NotFound(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to resolve appeal")
 		}
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Appeal resolved",
-		"appeal":  appeal,
+	response.OK(c, dto.AppealEnvelope{
+		Message: "Appeal resolved",
+		Appeal:  appeal,
 	})
 }

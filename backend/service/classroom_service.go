@@ -17,6 +17,8 @@ import (
 
 var (
 	ErrClassroomNotFound     = errors.New("Classroom not found or you do not have permission")
+	ErrClassroomCodeNotFound = errors.New("Classroom not found with this code")
+	ErrAlreadyJoinedClass    = errors.New("You have already joined this classroom")
 	ErrClassroomAccessDenied = errors.New("You do not have access to this classroom")
 	ErrStudentNotEnrolled    = errors.New("You are not enrolled in this classroom")
 	ErrStudentNotFound       = errors.New("Student not found")
@@ -34,7 +36,7 @@ type ClassroomService interface {
 	AddMember(teacherID, classID uint, req dto.AddClassMemberRequest) (*dto.MemberInfo, error)
 	RemoveMember(teacherID, classID, studentID uint) error
 	JoinClass(studentID uint, req dto.JoinClassRequest) (*models.Classroom, error)
-	ListClasses(userID uint, role string) ([]dto.ClassListItem, error)
+	ListClasses(userID uint, role string, query dto.PaginationQuery) ([]dto.ClassListItem, int64, error)
 	GetClassDetail(userID uint, role string, classID uint) (*dto.ClassDetailResponse, error)
 	GetClassGradebook(teacherID, classID uint) (*dto.ClassGradebookResponse, error)
 }
@@ -99,7 +101,13 @@ func (s *classroomService) CreateClass(teacherID uint, req dto.CreateClassReques
 
 func (s *classroomService) UpdateClass(teacherID, classID uint, req dto.UpdateClassRequest) (*models.Classroom, error) {
 	class, err := s.classRepo.FindByID(classID)
-	if err != nil || class.TeacherID != teacherID {
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrClassroomNotFound
+		}
+		return nil, fmt.Errorf("failed to find classroom: %w", err)
+	}
+	if class.TeacherID != teacherID {
 		return nil, ErrClassroomNotFound
 	}
 
@@ -126,7 +134,13 @@ func (s *classroomService) UpdateClass(teacherID, classID uint, req dto.UpdateCl
 
 func (s *classroomService) DeleteClass(teacherID, classID uint) error {
 	class, err := s.classRepo.FindByID(classID)
-	if err != nil || class.TeacherID != teacherID {
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrClassroomNotFound
+		}
+		return fmt.Errorf("failed to find classroom: %w", err)
+	}
+	if class.TeacherID != teacherID {
 		return ErrClassroomNotFound
 	}
 	return s.classRepo.Delete(classID)
@@ -134,45 +148,45 @@ func (s *classroomService) DeleteClass(teacherID, classID uint) error {
 
 func (s *classroomService) AddMember(teacherID, classID uint, req dto.AddClassMemberRequest) (*dto.MemberInfo, error) {
 	class, err := s.classRepo.FindByID(classID)
-	if err != nil || class.TeacherID != teacherID {
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrClassroomNotFound
+		}
+		return nil, fmt.Errorf("failed to find classroom: %w", err)
+	}
+	if class.TeacherID != teacherID {
 		return nil, ErrClassroomNotFound
 	}
 
 	var student *models.User
-	var findErr error
+	var lookupErr error
 
 	if req.StudentID != nil && *req.StudentID > 0 {
-		st, err := s.userRepo.FindByID(*req.StudentID)
-		if err == nil && st.Role == models.RoleStudent {
-			student = st
-		} else {
-			findErr = ErrStudentNotFound
-		}
+		student, lookupErr = s.userRepo.FindByID(*req.StudentID)
 	} else if req.Email != nil && strings.TrimSpace(*req.Email) != "" {
 		email := strings.ToLower(strings.TrimSpace(*req.Email))
-		st, err := s.userRepo.FindByEmail(email)
-		if err == nil && st.Role == models.RoleStudent {
-			student = st
-		} else {
-			findErr = ErrStudentNotFound
-		}
+		student, lookupErr = s.userRepo.FindByEmail(email)
 	} else if req.StudentCode != nil && strings.TrimSpace(*req.StudentCode) != "" {
 		code := strings.TrimSpace(*req.StudentCode)
-		st, err := s.userRepo.FindByStudentCode(code)
-		if err == nil && st.Role == models.RoleStudent {
-			student = st
-		} else {
-			findErr = ErrStudentNotFound
-		}
+		student, lookupErr = s.userRepo.FindByStudentCode(code)
 	} else {
 		return nil, ErrMissingStudentParam
 	}
 
-	if findErr != nil || student == nil {
+	if lookupErr != nil {
+		if errors.Is(lookupErr, gorm.ErrRecordNotFound) {
+			return nil, ErrStudentNotFound
+		}
+		return nil, fmt.Errorf("failed to find student: %w", lookupErr)
+	}
+	if student == nil || student.Role != models.RoleStudent {
 		return nil, ErrStudentNotFound
 	}
 
 	existing, err := s.classRepo.FindMember(class.ID, student.ID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, fmt.Errorf("failed to check classroom membership: %w", err)
+	}
 	if err == nil && existing != nil {
 		return nil, ErrStudentAlreadyInClass
 	}
@@ -188,12 +202,12 @@ func (s *classroomService) AddMember(teacherID, classID uint, req dto.AddClassMe
 	}
 
 	if s.notifSvc != nil {
-		s.notifSvc.CreateNotification(
-			student.ID,
-			"Đã được thêm vào lớp học",
-			fmt.Sprintf("Bạn đã được thêm vào lớp học \"%s\".", class.Name),
-			fmt.Sprintf("/classes/%d", class.ID),
-		)
+		s.notifSvc.CreateNotification(dto.CreateNotificationInput{
+			UserID:    student.ID,
+			Title:     "Đã được thêm vào lớp học",
+			Message:   fmt.Sprintf("Bạn đã được thêm vào lớp học \"%s\".", class.Name),
+			TargetURL: fmt.Sprintf("/classes/%d", class.ID),
+		})
 	}
 
 	return &dto.MemberInfo{
@@ -211,7 +225,13 @@ func (s *classroomService) AddMember(teacherID, classID uint, req dto.AddClassMe
 
 func (s *classroomService) RemoveMember(teacherID, classID, studentID uint) error {
 	class, err := s.classRepo.FindByID(classID)
-	if err != nil || class.TeacherID != teacherID {
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrClassroomNotFound
+		}
+		return fmt.Errorf("failed to find classroom: %w", err)
+	}
+	if class.TeacherID != teacherID {
 		return ErrClassroomNotFound
 	}
 
@@ -233,12 +253,18 @@ func (s *classroomService) JoinClass(studentID uint, req dto.JoinClassRequest) (
 
 	class, err := s.classRepo.FindByCode(code)
 	if err != nil {
-		return nil, errors.New("Classroom not found with this code")
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrClassroomCodeNotFound
+		}
+		return nil, fmt.Errorf("failed to lookup classroom code: %w", err)
 	}
 
 	existing, err := s.classRepo.FindMember(class.ID, studentID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, fmt.Errorf("failed to check classroom membership: %w", err)
+	}
 	if err == nil && existing != nil {
-		return nil, errors.New("You have already joined this classroom")
+		return nil, ErrAlreadyJoinedClass
 	}
 
 	member := models.ClassroomMember{
@@ -258,28 +284,31 @@ func (s *classroomService) JoinClass(studentID uint, req dto.JoinClassRequest) (
 	}
 
 	if s.notifSvc != nil {
-		s.notifSvc.CreateNotification(
-			class.TeacherID,
-			"Thành viên mới tham gia lớp",
-			fmt.Sprintf("Sinh viên %s đã tham gia lớp \"%s\".", studentName, class.Name),
-			fmt.Sprintf("/classes/%d", class.ID),
-		)
+		s.notifSvc.CreateNotification(dto.CreateNotificationInput{
+			UserID:    class.TeacherID,
+			Title:     "Thành viên mới tham gia lớp",
+			Message:   fmt.Sprintf("Sinh viên %s đã tham gia lớp \"%s\".", studentName, class.Name),
+			TargetURL: fmt.Sprintf("/classes/%d", class.ID),
+		})
 	}
 
 	return class, nil
 }
 
-func (s *classroomService) ListClasses(userID uint, role string) ([]dto.ClassListItem, error) {
+func (s *classroomService) ListClasses(userID uint, role string, query dto.PaginationQuery) ([]dto.ClassListItem, int64, error) {
+	query.Normalize(20)
+
 	var classes []models.Classroom
+	var total int64
 	var err error
 
 	if role == models.RoleTeacher {
-		classes, err = s.classRepo.FindByTeacherID(userID)
+		classes, total, err = s.classRepo.FindByTeacherIDPaginated(userID, query.Page, query.PageSize)
 	} else {
-		classes, err = s.classRepo.FindEnrolledByStudentID(userID)
+		classes, total, err = s.classRepo.FindEnrolledByStudentIDPaginated(userID, query.Page, query.PageSize)
 	}
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	items := make([]dto.ClassListItem, 0, len(classes))
@@ -299,13 +328,16 @@ func (s *classroomService) ListClasses(userID uint, role string) ([]dto.ClassLis
 			CreatedAt:   cl.CreatedAt,
 		})
 	}
-	return items, nil
+	return items, total, nil
 }
 
 func (s *classroomService) GetClassDetail(userID uint, role string, classID uint) (*dto.ClassDetailResponse, error) {
 	class, err := s.classRepo.FindByIDWithTeacher(classID)
 	if err != nil {
-		return nil, ErrClassroomNotFound
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrClassroomNotFound
+		}
+		return nil, fmt.Errorf("failed to load classroom detail: %w", err)
 	}
 
 	if role == models.RoleTeacher {
@@ -314,7 +346,13 @@ func (s *classroomService) GetClassDetail(userID uint, role string, classID uint
 		}
 	} else {
 		member, err := s.classRepo.FindMember(classID, userID)
-		if err != nil || member == nil {
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, ErrStudentNotEnrolled
+			}
+			return nil, fmt.Errorf("failed to verify classroom enrollment: %w", err)
+		}
+		if member == nil {
 			return nil, ErrStudentNotEnrolled
 		}
 	}
@@ -377,7 +415,13 @@ func (s *classroomService) GetClassDetail(userID uint, role string, classID uint
 
 func (s *classroomService) GetClassGradebook(teacherID, classID uint) (*dto.ClassGradebookResponse, error) {
 	class, err := s.classRepo.FindByID(classID)
-	if err != nil || class.TeacherID != teacherID {
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrClassroomNotFound
+		}
+		return nil, fmt.Errorf("failed to find classroom: %w", err)
+	}
+	if class.TeacherID != teacherID {
 		return nil, ErrClassroomNotFound
 	}
 

@@ -1,12 +1,18 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"exam-system-mvp/config"
-	"exam-system-mvp/handlers"
 	"exam-system-mvp/models"
-	"exam-system-mvp/router"
+	"exam-system-mvp/server"
 )
 
 // @title Online Exam System API
@@ -19,17 +25,38 @@ import (
 // @description Nhap JWT token theo dinh dang: Bearer <token>
 
 func main() {
-	config.ConnectDatabase()
-	models.Migrate(config.DB)
-	models.SeedData(config.DB)
+	cfg := config.Load()
 
-	go handlers.StartAttemptAutoSubmitWorker()
+	db := config.ConnectDatabase(cfg.Database)
+	models.Migrate(db)
+	models.SeedData(db)
 
-	r := router.SetupRouter()
+	srv := server.New(cfg, db)
 
-	port := config.GetEnv("SERVER_PORT", "8081")
-	log.Printf("Server listening on :%s", port)
-	if err := r.Run(":" + port); err != nil {
-		log.Fatalf("Server error: %v", err)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	srv.StartWorkers(ctx)
+
+	errCh := make(chan error, 1)
+	go func() {
+		if err := srv.Start(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			log.Fatalf("Server error: %v", err)
+		}
+	case <-ctx.Done():
+		log.Println("Shutting down server...")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.Fatalf("Server forced to shutdown: %v", err)
+		}
 	}
 }

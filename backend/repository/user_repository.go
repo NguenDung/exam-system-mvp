@@ -6,6 +6,14 @@ import (
 	"gorm.io/gorm"
 )
 
+type UserDirectoryFilter struct {
+	Query      string
+	Role       string
+	Department string
+	Page       int
+	PageSize   int
+}
+
 type UserRepository interface {
 	FindByEmail(email string) (*models.User, error)
 	FindByID(id uint) (*models.User, error)
@@ -16,7 +24,7 @@ type UserRepository interface {
 	UpdateRole(id uint, newRole string) error
 	HasOwnedResources(userID uint) (bool, error)
 	CreateAuditLog(log *models.AuditLog) error
-	FindDirectory(q, role, department string, limit int) ([]models.User, error)
+	FindDirectory(filter UserDirectoryFilter) ([]models.User, int64, error)
 }
 
 type gormUserRepository struct {
@@ -87,21 +95,38 @@ func (r *gormUserRepository) CreateAuditLog(log *models.AuditLog) error {
 	return r.db.Create(log).Error
 }
 
-func (r *gormUserRepository) FindDirectory(q, role, department string, limit int) ([]models.User, error) {
+func (r *gormUserRepository) FindDirectory(filter UserDirectoryFilter) ([]models.User, int64, error) {
 	db := r.db.Model(&models.User{})
 
-	if role == models.RoleTeacher || role == models.RoleStudent {
-		db = db.Where("role = ?", role)
+	if filter.Role == models.RoleTeacher || filter.Role == models.RoleStudent {
+		db = db.Where("role = ?", filter.Role)
 	}
-	if department != "" {
-		db = db.Where("LOWER(department) LIKE ?", "%"+department+"%")
+	if filter.Department != "" {
+		db = db.Where("LOWER(department) LIKE ?", "%"+filter.Department+"%")
 	}
-	if q != "" {
-		term := "%" + q + "%"
+	if filter.Query != "" {
+		term := "%" + filter.Query + "%"
 		db = db.Where("LOWER(full_name) LIKE ? OR LOWER(email) LIKE ? OR LOWER(student_code) LIKE ? OR LOWER(department) LIKE ?", term, term, term, term)
 	}
 
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	page := filter.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := filter.PageSize
+	if pageSize < 1 {
+		pageSize = 20
+	}
+
 	var users []models.User
-	err := db.Order("full_name ASC").Limit(limit).Find(&users).Error
-	return users, err
+	err := db.Order("full_name ASC, id ASC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&users).Error
+	return users, total, err
 }

@@ -2,11 +2,9 @@ package handlers
 
 import (
 	"errors"
-	"net/http"
 
-	"exam-system-mvp/config"
 	"exam-system-mvp/dto"
-	"exam-system-mvp/repository"
+	"exam-system-mvp/response"
 	"exam-system-mvp/service"
 
 	"github.com/gin-gonic/gin"
@@ -18,12 +16,6 @@ type AuthHandler struct {
 
 func NewAuthHandler(authService service.AuthService) *AuthHandler {
 	return &AuthHandler{authService: authService}
-}
-
-func getDefaultAuthHandler() *AuthHandler {
-	userRepo := repository.NewUserRepository(config.DB)
-	authSvc := service.NewAuthService(userRepo)
-	return NewAuthHandler(authSvc)
 }
 
 // Register godoc
@@ -39,24 +31,26 @@ func getDefaultAuthHandler() *AuthHandler {
 func (h *AuthHandler) Register(c *gin.Context) {
 	var req dto.RegisterRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.ValidationError(c, err)
 		return
 	}
 
 	res, err := h.authService.Register(req)
 	if err != nil {
 		switch {
-		case errors.Is(err, service.ErrInvalidEmail), errors.Is(err, service.ErrPasswordTooLong):
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		case errors.Is(err, service.ErrInvalidFullName),
+			errors.Is(err, service.ErrInvalidEmail),
+			errors.Is(err, service.ErrPasswordTooLong):
+			response.BadRequest(c, err.Error())
 		case errors.Is(err, service.ErrEmailAlreadyExists):
-			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			response.Conflict(c, err.Error())
 		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			response.InternalError(c, err, "Failed to register user")
 		}
 		return
 	}
 
-	c.JSON(http.StatusCreated, res)
+	response.Created(c, res)
 }
 
 // Login godoc
@@ -73,7 +67,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 func (h *AuthHandler) Login(c *gin.Context) {
 	var req dto.LoginRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.ValidationError(c, err)
 		return
 	}
 
@@ -81,22 +75,14 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrInvalidEmail):
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			response.BadRequest(c, err.Error())
 		case errors.Is(err, service.ErrInvalidCredentials):
-			c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+			response.Unauthorized(c, err.Error())
 		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			response.InternalError(c, err, "Failed to authenticate user")
 		}
 		return
 	}
 
-	c.JSON(http.StatusOK, res)
-}
-
-func Register(c *gin.Context) {
-	getDefaultAuthHandler().Register(c)
-}
-
-func Login(c *gin.Context) {
-	getDefaultAuthHandler().Login(c)
+	response.OK(c, res)
 }

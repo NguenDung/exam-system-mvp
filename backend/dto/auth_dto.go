@@ -1,16 +1,18 @@
 package dto
 
+import "time"
+
 type RegisterRequest struct {
-	FullName string `json:"full_name" binding:"required"`
-	Email    string `json:"email" binding:"required"`
+	FullName string `json:"full_name" binding:"required,max=100"`
+	Email    string `json:"email" binding:"required,max=255"`
 	Password string `json:"password" binding:"required,min=6,max=72"`
 }
 
 type UserSummaryResponse struct {
-	ID        uint   `json:"id"`
-	FullName  string `json:"full_name"`
-	Email     string `json:"email"`
-	Role      string `json:"role"`
+	ID       uint   `json:"id"`
+	FullName string `json:"full_name"`
+	Email    string `json:"email"`
+	Role     string `json:"role"`
 }
 
 type RegisterResponse struct {
@@ -19,19 +21,20 @@ type RegisterResponse struct {
 }
 
 type LoginRequest struct {
-	Email    string `json:"email" binding:"required"`
+	Email    string `json:"email" binding:"required,max=255"`
 	Password string `json:"password" binding:"required,max=72"`
 }
 
 type UserProfileResponse struct {
-	ID          uint   `json:"id"`
-	FullName    string `json:"full_name"`
-	Email       string `json:"email"`
-	Role        string `json:"role"`
-	AvatarURL   string `json:"avatar_url"`
-	Bio         string `json:"bio"`
-	Department  string `json:"department"`
-	StudentCode string `json:"student_code"`
+	ID          uint       `json:"id"`
+	FullName    string     `json:"full_name"`
+	Email       string     `json:"email"`
+	Role        string     `json:"role"`
+	AvatarURL   string     `json:"avatar_url"`
+	Bio         string     `json:"bio"`
+	Department  string     `json:"department"`
+	StudentCode string     `json:"student_code"`
+	CreatedAt   *time.Time `json:"created_at,omitempty"`
 }
 
 type LoginResponse struct {

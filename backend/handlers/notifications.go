@@ -2,10 +2,9 @@ package handlers
 
 import (
 	"errors"
-	"net/http"
 
-	"exam-system-mvp/config"
-	"exam-system-mvp/repository"
+	"exam-system-mvp/dto"
+	"exam-system-mvp/response"
 	"exam-system-mvp/service"
 
 	"github.com/gin-gonic/gin"
@@ -19,42 +18,39 @@ func NewNotificationHandler(svc service.NotificationService) *NotificationHandle
 	return &NotificationHandler{service: svc}
 }
 
-func getDefaultNotificationService() service.NotificationService {
-	repo := repository.NewNotificationRepository(config.DB)
-	return service.NewNotificationService(repo)
-}
-
-func getDefaultNotificationHandler() *NotificationHandler {
-	return NewNotificationHandler(getDefaultNotificationService())
-}
-
-func CreateNotification(userID uint, title, message string, targetURL ...string) {
-	getDefaultNotificationService().CreateNotification(userID, title, message, targetURL...)
-}
-
 // GetNotifications godoc
-// @Summary Lấy danh sách thông báo và số lượng chưa đọc
+// @Summary Lấy danh sách thông báo và số lượng chưa đọc (có phân trang)
 // @Tags Notifications
 // @Produce json
 // @Security BearerAuth
+// @Param page query int false "Trang (mặc định 1)"
+// @Param page_size query int false "Số dòng mỗi trang (mặc định 20, tối đa 100)"
 // @Success 200 {object} dto.NotificationListResponse
+// @Failure 400 {object} dto.ErrorResponse
 // @Failure 401 {object} dto.ErrorResponse
 // @Router /api/notifications [get]
 func (h *NotificationHandler) GetNotifications(c *gin.Context) {
 	userIDVal, exists := c.Get("user_id")
 	if !exists {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		response.Unauthorized(c, "Unauthorized")
 		return
 	}
 	userID := userIDVal.(uint)
 
-	res, err := h.service.GetNotifications(userID)
+	var query dto.PaginationQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+	query.Normalize(20)
+
+	res, err := h.service.GetNotifications(userID, query)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load notifications"})
+		response.InternalError(c, err, "Failed to load notifications")
 		return
 	}
 
-	c.JSON(http.StatusOK, res)
+	response.OK(c, res)
 }
 
 // MarkNotificationAsRead godoc
@@ -69,7 +65,7 @@ func (h *NotificationHandler) GetNotifications(c *gin.Context) {
 func (h *NotificationHandler) MarkNotificationAsRead(c *gin.Context) {
 	userIDVal, exists := c.Get("user_id")
 	if !exists {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		response.Unauthorized(c, "Unauthorized")
 		return
 	}
 	userID := userIDVal.(uint)
@@ -82,14 +78,14 @@ func (h *NotificationHandler) MarkNotificationAsRead(c *gin.Context) {
 	err := h.service.MarkAsRead(notifID, userID)
 	if err != nil {
 		if errors.Is(err, service.ErrNotificationNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Notification not found"})
+			response.NotFound(c, err.Error())
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update notification"})
+		response.InternalError(c, err, "Failed to update notification")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Notification marked as read"})
+	response.Message(c, "Notification marked as read")
 }
 
 // MarkAllNotificationsAsRead godoc
@@ -102,17 +98,17 @@ func (h *NotificationHandler) MarkNotificationAsRead(c *gin.Context) {
 func (h *NotificationHandler) MarkAllNotificationsAsRead(c *gin.Context) {
 	userIDVal, exists := c.Get("user_id")
 	if !exists {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		response.Unauthorized(c, "Unauthorized")
 		return
 	}
 	userID := userIDVal.(uint)
 
 	if err := h.service.MarkAllAsRead(userID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to mark notifications as read"})
+		response.InternalError(c, err, "Failed to mark notifications as read")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "All notifications marked as read"})
+	response.Message(c, "All notifications marked as read")
 }
 
 // DeleteNotification godoc
@@ -127,7 +123,7 @@ func (h *NotificationHandler) MarkAllNotificationsAsRead(c *gin.Context) {
 func (h *NotificationHandler) DeleteNotification(c *gin.Context) {
 	userIDVal, exists := c.Get("user_id")
 	if !exists {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		response.Unauthorized(c, "Unauthorized")
 		return
 	}
 	userID := userIDVal.(uint)
@@ -140,14 +136,14 @@ func (h *NotificationHandler) DeleteNotification(c *gin.Context) {
 	err := h.service.DeleteNotification(notifID, userID)
 	if err != nil {
 		if errors.Is(err, service.ErrNotificationNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Notification not found"})
+			response.NotFound(c, err.Error())
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete notification"})
+		response.InternalError(c, err, "Failed to delete notification")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Notification deleted successfully"})
+	response.Message(c, "Notification deleted successfully")
 }
 
 // ClearReadNotifications godoc
@@ -160,35 +156,15 @@ func (h *NotificationHandler) DeleteNotification(c *gin.Context) {
 func (h *NotificationHandler) ClearReadNotifications(c *gin.Context) {
 	userIDVal, exists := c.Get("user_id")
 	if !exists {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		response.Unauthorized(c, "Unauthorized")
 		return
 	}
 	userID := userIDVal.(uint)
 
 	if err := h.service.ClearReadNotifications(userID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to clear read notifications"})
+		response.InternalError(c, err, "Failed to clear read notifications")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Read notifications cleared successfully"})
-}
-
-func GetNotifications(c *gin.Context) {
-	getDefaultNotificationHandler().GetNotifications(c)
-}
-
-func MarkNotificationAsRead(c *gin.Context) {
-	getDefaultNotificationHandler().MarkNotificationAsRead(c)
-}
-
-func MarkAllNotificationsAsRead(c *gin.Context) {
-	getDefaultNotificationHandler().MarkAllNotificationsAsRead(c)
-}
-
-func DeleteNotification(c *gin.Context) {
-	getDefaultNotificationHandler().DeleteNotification(c)
-}
-
-func ClearReadNotifications(c *gin.Context) {
-	getDefaultNotificationHandler().ClearReadNotifications(c)
+	response.Message(c, "Read notifications cleared successfully")
 }

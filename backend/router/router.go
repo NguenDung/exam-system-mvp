@@ -1,18 +1,34 @@
 package router
 
 import (
-	"time"
+	"log/slog"
+	"net/http"
 
+	"exam-system-mvp/config"
 	_ "exam-system-mvp/docs"
+	"exam-system-mvp/dto"
 	"exam-system-mvp/handlers"
 	"exam-system-mvp/middleware"
 	"exam-system-mvp/models"
+	"exam-system-mvp/response"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
+	"gorm.io/gorm"
 )
+
+// Handlers groups all initialized HTTP handler instances passed into SetupRouter.
+type Handlers struct {
+	Auth         *handlers.AuthHandler
+	User         *handlers.UserHandler
+	Classroom    *handlers.ClassroomHandler
+	Exam         *handlers.ExamHandler
+	ExamTaking   *handlers.ExamTakingHandler
+	Appeal       *handlers.AppealHandler
+	Notification *handlers.NotificationHandler
+}
 
 // healthCheck godoc
 // @Summary Kiểm tra trạng thái hoạt động của service
@@ -21,22 +37,42 @@ import (
 // @Success 200 {object} dto.HealthResponse
 // @Router /health [get]
 func healthCheck(c *gin.Context) {
-	c.JSON(200, gin.H{"status": "ok", "service": "exam-system-mvp"})
+	response.OK(c, dto.HealthResponse{
+		Status:  "ok",
+		Service: "exam-system-mvp",
+	})
 }
 
-func SetupRouter() *gin.Engine {
-	r := gin.Default()
+func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logger) *gin.Engine {
+	if cfg == nil {
+		cfg = config.LoadFromEnv()
+	}
+	if logger == nil {
+		logger = middleware.NewLogger(cfg.Log.Level, cfg.Log.Format, nil)
+	}
+
+	r := gin.New()
+	r.HandleMethodNotAllowed = true
+	r.Use(middleware.RequestIDMiddleware())
+	r.Use(middleware.LoggerMiddleware(logger))
+	r.Use(middleware.RecoveryMiddleware(logger))
+	r.NoRoute(func(c *gin.Context) {
+		response.NotFound(c, "Route not found")
+	})
+	r.NoMethod(func(c *gin.Context) {
+		response.Error(c, http.StatusMethodNotAllowed, "Method not allowed")
+	})
 
 	r.Use(cors.New(cors.Config{
-		AllowOrigins:     []string{"http://localhost:5173", "http://localhost:3000"},
+		AllowOrigins:     cfg.CORS.AllowOrigins,
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "Accept"},
-		ExposeHeaders:    []string{"Content-Length"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "Accept", middleware.RequestIDHeader},
+		ExposeHeaders:    []string{"Content-Length", middleware.RequestIDHeader},
 		AllowCredentials: true,
-		MaxAge:           12 * time.Hour,
+		MaxAge:           cfg.CORS.MaxAge,
 	}))
 
-	r.Use(middleware.SecurityMiddleware(2 * 1024 * 1024))
+	r.Use(middleware.SecurityMiddleware(cfg.Security.MaxBodyBytes))
 
 	r.Match([]string{"GET", "HEAD"}, "/health", healthCheck)
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
@@ -45,82 +81,84 @@ func SetupRouter() *gin.Engine {
 
 	auth := api.Group("/auth")
 	{
-		auth.POST("/register", handlers.Register)
-		auth.POST("/login", middleware.IPRateLimit(15, time.Minute), handlers.Login)
+		auth.POST("/register", h.Auth.Register)
+		auth.POST("/login", middleware.IPRateLimit(cfg.RateLimit.LoginMax, cfg.RateLimit.LoginWindow, cfg.RateLimit.Disabled), h.Auth.Login)
 	}
 
+	authMiddleware := middleware.AuthRequired(cfg.JWT.Secret, db)
+
 	teacher := api.Group("/teacher")
-	teacher.Use(middleware.AuthRequired(), middleware.RequireRole(models.RoleTeacher))
+	teacher.Use(authMiddleware, middleware.RequireRole(models.RoleTeacher))
 	{
-		teacher.GET("/exams", handlers.TeacherListExams)
-		teacher.POST("/exams", handlers.TeacherCreateExam)
-		teacher.GET("/exams/:id", handlers.TeacherGetExam)
-		teacher.PUT("/exams/:id", handlers.TeacherUpdateExam)
-		teacher.DELETE("/exams/:id", handlers.TeacherDeleteExam)
-		teacher.POST("/exams/:id/questions", handlers.TeacherAddQuestions)
-		teacher.POST("/exams/:id/questions/bulk", handlers.TeacherBulkAddQuestions)
-		teacher.PATCH("/exams/:id/publish", handlers.TeacherPublishExam)
-		teacher.GET("/exams/:id/results", handlers.TeacherGetResults)
-		teacher.GET("/exams/:id/results/export", handlers.TeacherExportResultsCSV)
-		teacher.GET("/exams/:id/appeals", handlers.TeacherListExamAppeals)
-		teacher.GET("/appeals/:appealId", handlers.TeacherGetAppeal)
-		teacher.PATCH("/appeals/:appealId/reply", handlers.TeacherReplyAppeal)
-		teacher.PATCH("/appeals/:appealId/reject", handlers.TeacherRejectAppeal)
-		teacher.PATCH("/appeals/:appealId/resolve", handlers.TeacherResolveAppeal)
-		teacher.PUT("/questions/:id", handlers.TeacherUpdateQuestion)
-		teacher.DELETE("/questions/:question_id", handlers.TeacherDeleteQuestion)
-		teacher.PATCH("/attempts/:id/score", handlers.TeacherUpdateAttemptScore)
-		teacher.DELETE("/attempts/:id", handlers.TeacherResetAttempt)
-		teacher.GET("/audit-logs", handlers.TeacherGetAuditLogs)
-		teacher.GET("/students", handlers.TeacherListStudents)
-		teacher.POST("/students", handlers.TeacherCreateStudent)
-		teacher.PUT("/students/:id", handlers.TeacherUpdateStudent)
-		teacher.DELETE("/students/:id", handlers.TeacherDeleteStudent)
-		teacher.PATCH("/users/:id/role", handlers.TeacherUpdateUserRole)
-		teacher.POST("/classes", handlers.TeacherCreateClass)
-		teacher.PUT("/classes/:id", handlers.TeacherUpdateClass)
-		teacher.DELETE("/classes/:id", handlers.TeacherDeleteClass)
-		teacher.POST("/classes/:id/members", handlers.TeacherAddClassMember)
-		teacher.DELETE("/classes/:id/members/:studentId", handlers.TeacherRemoveClassMember)
-		teacher.GET("/classes/:id/gradebook", handlers.TeacherGetClassGradebook)
+		teacher.GET("/exams", h.Exam.TeacherListExams)
+		teacher.POST("/exams", h.Exam.TeacherCreateExam)
+		teacher.GET("/exams/:id", h.Exam.TeacherGetExam)
+		teacher.PUT("/exams/:id", h.Exam.TeacherUpdateExam)
+		teacher.DELETE("/exams/:id", h.Exam.TeacherDeleteExam)
+		teacher.POST("/exams/:id/questions", h.Exam.TeacherAddQuestions)
+		teacher.POST("/exams/:id/questions/bulk", h.Exam.TeacherBulkAddQuestions)
+		teacher.PATCH("/exams/:id/publish", h.Exam.TeacherPublishExam)
+		teacher.GET("/exams/:id/results", h.Exam.TeacherGetResults)
+		teacher.GET("/exams/:id/results/export", h.Exam.TeacherExportResultsCSV)
+		teacher.GET("/exams/:id/appeals", h.Appeal.TeacherListExamAppeals)
+		teacher.GET("/appeals/:appealId", h.Appeal.TeacherGetAppeal)
+		teacher.PATCH("/appeals/:appealId/reply", h.Appeal.TeacherReplyAppeal)
+		teacher.PATCH("/appeals/:appealId/reject", h.Appeal.TeacherRejectAppeal)
+		teacher.PATCH("/appeals/:appealId/resolve", h.Appeal.TeacherResolveAppeal)
+		teacher.PUT("/questions/:id", h.Exam.TeacherUpdateQuestion)
+		teacher.DELETE("/questions/:question_id", h.Exam.TeacherDeleteQuestion)
+		teacher.PATCH("/attempts/:id/score", h.Exam.TeacherUpdateAttemptScore)
+		teacher.DELETE("/attempts/:id", h.Exam.TeacherResetAttempt)
+		teacher.GET("/audit-logs", h.Exam.TeacherGetAuditLogs)
+		teacher.GET("/students", h.Exam.TeacherListStudents)
+		teacher.POST("/students", h.Exam.TeacherCreateStudent)
+		teacher.PUT("/students/:id", h.Exam.TeacherUpdateStudent)
+		teacher.DELETE("/students/:id", h.Exam.TeacherDeleteStudent)
+		teacher.PATCH("/users/:id/role", h.User.TeacherUpdateUserRole)
+		teacher.POST("/classes", h.Classroom.TeacherCreateClass)
+		teacher.PUT("/classes/:id", h.Classroom.TeacherUpdateClass)
+		teacher.DELETE("/classes/:id", h.Classroom.TeacherDeleteClass)
+		teacher.POST("/classes/:id/members", h.Classroom.TeacherAddClassMember)
+		teacher.DELETE("/classes/:id/members/:studentId", h.Classroom.TeacherRemoveClassMember)
+		teacher.GET("/classes/:id/gradebook", h.Classroom.TeacherGetClassGradebook)
 	}
 
 	student := api.Group("/student")
-	student.Use(middleware.AuthRequired(), middleware.RequireRole(models.RoleStudent))
+	student.Use(authMiddleware, middleware.RequireRole(models.RoleStudent))
 	{
-		student.GET("/exams/available", handlers.StudentGetAvailableExams)
-		student.GET("/exams/lookup", middleware.IPRateLimit(15, time.Minute), handlers.StudentLookupExam)
-		student.GET("/history", handlers.StudentGetHistory)
-		student.GET("/history/:submissionId", handlers.StudentGetHistoryDetail)
-		student.POST("/appeals", handlers.StudentCreateAppeal)
-		student.GET("/attempts", handlers.StudentListAttempts)
-		student.POST("/exams/:id/start", handlers.StudentStartExam)
-		student.POST("/attempts/:attempt_id/save", handlers.StudentSaveAnswers)
-		student.POST("/attempts/:attempt_id/submit", handlers.StudentSubmitExam)
-		student.POST("/attempts/:attempt_id/violation", handlers.StudentRecordViolation)
-		student.GET("/attempts/:attempt_id/result", handlers.StudentGetResult)
-		student.POST("/classes/join", handlers.StudentJoinClass)
+		student.GET("/exams/available", h.ExamTaking.StudentGetAvailableExams)
+		student.GET("/exams/lookup", middleware.IPRateLimit(cfg.RateLimit.LookupMax, cfg.RateLimit.LookupWindow, cfg.RateLimit.Disabled), h.ExamTaking.StudentLookupExam)
+		student.GET("/history", h.Appeal.StudentGetHistory)
+		student.GET("/history/:submissionId", h.Appeal.StudentGetHistoryDetail)
+		student.POST("/appeals", h.Appeal.StudentCreateAppeal)
+		student.GET("/attempts", h.ExamTaking.StudentListAttempts)
+		student.POST("/exams/:id/start", h.ExamTaking.StudentStartExam)
+		student.POST("/attempts/:attempt_id/save", h.ExamTaking.StudentSaveAnswers)
+		student.POST("/attempts/:attempt_id/submit", h.ExamTaking.StudentSubmitExam)
+		student.POST("/attempts/:attempt_id/violation", h.ExamTaking.StudentRecordViolation)
+		student.GET("/attempts/:attempt_id/result", h.ExamTaking.StudentGetResult)
+		student.POST("/classes/join", h.Classroom.StudentJoinClass)
 	}
 
 	common := api.Group("")
-	common.Use(middleware.AuthRequired())
+	common.Use(authMiddleware)
 	{
-		common.GET("/profile", handlers.GetProfile)
-		common.PUT("/profile", handlers.UpdateProfile)
-		common.GET("/users/directory", handlers.GetDirectory)
-		common.GET("/classes", handlers.ListClasses)
-		common.GET("/classes/:id", handlers.GetClassDetail)
-		common.GET("/exams/schedule", handlers.GetExamSchedule)
+		common.GET("/profile", h.User.GetProfile)
+		common.PUT("/profile", h.User.UpdateProfile)
+		common.GET("/users/directory", h.User.GetDirectory)
+		common.GET("/classes", h.Classroom.ListClasses)
+		common.GET("/classes/:id", h.Classroom.GetClassDetail)
+		common.GET("/exams/schedule", h.ExamTaking.GetExamSchedule)
 	}
 
 	notifications := api.Group("/notifications")
-	notifications.Use(middleware.AuthRequired())
+	notifications.Use(authMiddleware)
 	{
-		notifications.GET("", handlers.GetNotifications)
-		notifications.PATCH("/:id/read", handlers.MarkNotificationAsRead)
-		notifications.PATCH("/read-all", handlers.MarkAllNotificationsAsRead)
-		notifications.DELETE("/clear-read", handlers.ClearReadNotifications)
-		notifications.DELETE("/:id", handlers.DeleteNotification)
+		notifications.GET("", h.Notification.GetNotifications)
+		notifications.PATCH("/:id/read", h.Notification.MarkNotificationAsRead)
+		notifications.PATCH("/read-all", h.Notification.MarkAllNotificationsAsRead)
+		notifications.DELETE("/clear-read", h.Notification.ClearReadNotifications)
+		notifications.DELETE("/:id", h.Notification.DeleteNotification)
 	}
 
 	return r

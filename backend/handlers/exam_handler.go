@@ -5,9 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"exam-system-mvp/config"
 	"exam-system-mvp/dto"
-	"exam-system-mvp/repository"
+	"exam-system-mvp/response"
 	"exam-system-mvp/service"
 
 	"github.com/gin-gonic/gin"
@@ -19,15 +18,6 @@ type ExamHandler struct {
 
 func NewExamHandler(examService service.ExamService) *ExamHandler {
 	return &ExamHandler{examService: examService}
-}
-
-func getDefaultExamHandler() *ExamHandler {
-	examRepo := repository.NewExamRepository(config.DB)
-	userRepo := repository.NewUserRepository(config.DB)
-	notifRepo := repository.NewNotificationRepository(config.DB)
-	notifSvc := service.NewNotificationService(notifRepo)
-	svc := service.NewExamService(examRepo, userRepo, notifSvc)
-	return NewExamHandler(svc)
 }
 
 // TeacherCreateExam godoc
@@ -46,7 +36,7 @@ func (h *ExamHandler) TeacherCreateExam(c *gin.Context) {
 
 	var req dto.CreateExamRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.ValidationError(c, err)
 		return
 	}
 
@@ -56,37 +46,50 @@ func (h *ExamHandler) TeacherCreateExam(c *gin.Context) {
 			errors.Is(err, service.ErrInvalidDuration) ||
 			errors.Is(err, service.ErrInvalidClassroom) ||
 			errors.Is(err, service.ErrInvalidTitle) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			response.BadRequest(c, err.Error())
 		} else {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create exam"})
+			response.InternalError(c, err, "Failed to create exam")
 		}
 		return
 	}
 
-	c.JSON(http.StatusCreated, gin.H{
-		"message": "Exam created successfully",
-		"exam":    exam,
+	response.Created(c, dto.ExamEnvelope{
+		Message: "Exam created successfully",
+		Exam:    exam,
 	})
 }
 
 // TeacherListExams godoc
-// @Summary Danh sách đề thi của giảng viên
+// @Summary Danh sách đề thi của giảng viên (có phân trang)
 // @Tags Teacher Exams
 // @Produce json
 // @Security BearerAuth
+// @Param page query int false "Trang (mặc định 1)"
+// @Param page_size query int false "Số dòng mỗi trang (mặc định 20, tối đa 100)"
 // @Success 200 {object} dto.ExamsListResponse
+// @Failure 400 {object} dto.ErrorResponse
 // @Router /api/teacher/exams [get]
 func (h *ExamHandler) TeacherListExams(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
 	teacherID := teacherIDVal.(uint)
 
-	exams, err := h.examService.ListExams(teacherID)
+	var query dto.PaginationQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+	query.Normalize(20)
+
+	exams, total, err := h.examService.ListExams(teacherID, query)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load exams"})
+		response.InternalError(c, err, "Failed to load exams")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"exams": exams})
+	response.OK(c, dto.ExamsListResponse{
+		Exams:      exams,
+		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
+	})
 }
 
 // TeacherGetExam godoc
@@ -109,11 +112,15 @@ func (h *ExamHandler) TeacherGetExam(c *gin.Context) {
 
 	exam, err := h.examService.GetExam(teacherID, examID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Exam not found"})
+		if errors.Is(err, service.ErrExamNotFound) {
+			response.NotFound(c, "Exam not found")
+			return
+		}
+		response.InternalError(c, err, "Failed to load exam")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"exam": exam})
+	response.OK(c, dto.ExamEnvelope{Exam: exam})
 }
 
 // TeacherUpdateExam godoc
@@ -139,31 +146,32 @@ func (h *ExamHandler) TeacherUpdateExam(c *gin.Context) {
 
 	var req dto.UpdateExamRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.ValidationError(c, err)
 		return
 	}
 
 	exam, err := h.examService.UpdateExam(teacherID, examID, req)
 	if err != nil {
-		if errors.Is(err, service.ErrExamNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Exam not found"})
-		} else if errors.Is(err, service.ErrInvalidTimeRange) ||
-			errors.Is(err, service.ErrInvalidDuration) ||
-			errors.Is(err, service.ErrInvalidClassroom) ||
-			errors.Is(err, service.ErrInvalidExamStatus) ||
-			errors.Is(err, service.ErrInvalidExamState) ||
-			errors.Is(err, service.ErrNoQuestionsInExam) ||
-			errors.Is(err, service.ErrInvalidTitle) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		} else {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		switch {
+		case errors.Is(err, service.ErrExamNotFound):
+			response.NotFound(c, "Exam not found")
+		case errors.Is(err, service.ErrInvalidTimeRange),
+			errors.Is(err, service.ErrInvalidDuration),
+			errors.Is(err, service.ErrInvalidClassroom),
+			errors.Is(err, service.ErrInvalidExamStatus),
+			errors.Is(err, service.ErrInvalidExamState),
+			errors.Is(err, service.ErrNoQuestionsInExam),
+			errors.Is(err, service.ErrInvalidTitle):
+			response.BadRequest(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to update exam")
 		}
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Exam updated successfully",
-		"exam":    exam,
+	response.OK(c, dto.ExamEnvelope{
+		Message: "Exam updated successfully",
+		Exam:    exam,
 	})
 }
 
@@ -186,11 +194,15 @@ func (h *ExamHandler) TeacherDeleteExam(c *gin.Context) {
 	}
 
 	if err := h.examService.DeleteExam(teacherID, examID); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Exam not found"})
+		if errors.Is(err, service.ErrExamNotFound) {
+			response.NotFound(c, "Exam not found")
+			return
+		}
+		response.InternalError(c, err, "Failed to delete exam")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Exam deleted successfully"})
+	response.Message(c, "Exam deleted successfully")
 }
 
 // TeacherPublishExam godoc
@@ -214,17 +226,20 @@ func (h *ExamHandler) TeacherPublishExam(c *gin.Context) {
 
 	exam, err := h.examService.PublishExam(teacherID, examID)
 	if err != nil {
-		if errors.Is(err, service.ErrNoQuestionsInExam) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		} else {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Exam not found"})
+		switch {
+		case errors.Is(err, service.ErrNoQuestionsInExam):
+			response.BadRequest(c, err.Error())
+		case errors.Is(err, service.ErrExamNotFound):
+			response.NotFound(c, "Exam not found")
+		default:
+			response.InternalError(c, err, "Failed to publish exam")
 		}
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Exam published successfully",
-		"exam":    exam,
+	response.OK(c, dto.ExamEnvelope{
+		Message: "Exam published successfully",
+		Exam:    exam,
 	})
 }
 
@@ -250,28 +265,29 @@ func (h *ExamHandler) TeacherAddQuestions(c *gin.Context) {
 
 	var req dto.AddQuestionsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.ValidationError(c, err)
 		return
 	}
 
 	createdQuestions, err := h.examService.AddQuestions(teacherID, examID, req.Questions)
 	if err != nil {
-		if errors.Is(err, service.ErrExamNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-		} else if errors.Is(err, service.ErrExamNotDraft) ||
-			errors.Is(err, service.ErrEmptyQuestions) ||
-			errors.Is(err, service.ErrInvalidQuestion) ||
-			errors.Is(err, service.ErrInvalidCorrectOpt) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		} else {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to add questions"})
+		switch {
+		case errors.Is(err, service.ErrExamNotFound):
+			response.NotFound(c, err.Error())
+		case errors.Is(err, service.ErrExamNotDraft),
+			errors.Is(err, service.ErrEmptyQuestions),
+			errors.Is(err, service.ErrInvalidQuestion),
+			errors.Is(err, service.ErrInvalidCorrectOpt):
+			response.BadRequest(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to add questions")
 		}
 		return
 	}
 
-	c.JSON(http.StatusCreated, gin.H{
-		"message":   "Questions added successfully",
-		"questions": createdQuestions,
+	response.Created(c, dto.QuestionsListResponse{
+		Message:   "Questions added successfully",
+		Questions: createdQuestions,
 	})
 }
 
@@ -295,11 +311,15 @@ func (h *ExamHandler) TeacherGetResults(c *gin.Context) {
 
 	res, err := h.examService.GetResults(teacherID, examID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Exam not found"})
+		if errors.Is(err, service.ErrExamNotFound) {
+			response.NotFound(c, "Exam not found")
+			return
+		}
+		response.InternalError(c, err, "Failed to load exam results")
 		return
 	}
 
-	c.JSON(http.StatusOK, res)
+	response.OK(c, res)
 }
 
 // TeacherExportResultsCSV godoc
@@ -322,7 +342,11 @@ func (h *ExamHandler) TeacherExportResultsCSV(c *gin.Context) {
 
 	bytesData, fileName, err := h.examService.ExportResultsCSV(teacherID, examID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Exam not found"})
+		if errors.Is(err, service.ErrExamNotFound) {
+			response.NotFound(c, "Exam not found")
+			return
+		}
+		response.InternalError(c, err, "Failed to export exam results")
 		return
 	}
 
@@ -353,23 +377,26 @@ func (h *ExamHandler) TeacherUpdateAttemptScore(c *gin.Context) {
 
 	var req dto.UpdateScoreRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.ValidationError(c, err)
 		return
 	}
 
 	attempt, err := h.examService.UpdateAttemptScore(teacherID, attemptID, req)
 	if err != nil {
-		if errors.Is(err, service.ErrInvalidScore) || errors.Is(err, service.ErrAttemptNotCompleted) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		} else {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		switch {
+		case errors.Is(err, service.ErrInvalidScore), errors.Is(err, service.ErrAttemptNotCompleted):
+			response.BadRequest(c, err.Error())
+		case errors.Is(err, service.ErrAttemptNotFound), errors.Is(err, service.ErrPermissionDenied):
+			response.NotFound(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to update attempt score")
 		}
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Attempt score updated successfully",
-		"attempt": attempt,
+	response.OK(c, dto.AttemptEnvelope{
+		Message: "Attempt score updated successfully",
+		Attempt: attempt,
 	})
 }
 
@@ -392,11 +419,15 @@ func (h *ExamHandler) TeacherResetAttempt(c *gin.Context) {
 	}
 
 	if err := h.examService.ResetAttempt(teacherID, attemptID); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		if errors.Is(err, service.ErrAttemptNotFound) || errors.Is(err, service.ErrPermissionDenied) {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalError(c, err, "Failed to reset attempt")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Attempt reset successfully"})
+	response.Message(c, "Attempt reset successfully")
 }
 
 // TeacherBulkAddQuestions godoc
@@ -437,25 +468,28 @@ func (h *ExamHandler) TeacherUpdateQuestion(c *gin.Context) {
 
 	var req dto.QuestionDTO
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.ValidationError(c, err)
 		return
 	}
 
 	q, err := h.examService.UpdateQuestion(teacherID, questionID, req)
 	if err != nil {
-		if errors.Is(err, service.ErrExamNotDraft) ||
-			errors.Is(err, service.ErrInvalidQuestion) ||
-			errors.Is(err, service.ErrInvalidCorrectOpt) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		} else {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		switch {
+		case errors.Is(err, service.ErrExamNotDraft),
+			errors.Is(err, service.ErrInvalidQuestion),
+			errors.Is(err, service.ErrInvalidCorrectOpt):
+			response.BadRequest(c, err.Error())
+		case errors.Is(err, service.ErrQuestionNotFound), errors.Is(err, service.ErrPermissionDenied):
+			response.NotFound(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to update question")
 		}
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"message":  "Question updated successfully",
-		"question": q,
+	response.OK(c, dto.QuestionEnvelope{
+		Message:  "Question updated successfully",
+		Question: q,
 	})
 }
 
@@ -475,44 +509,56 @@ func (h *ExamHandler) TeacherDeleteQuestion(c *gin.Context) {
 
 	questionID, ok := parseUintParam(c, "question_id")
 	if !ok {
-		questionID, ok = parseUintParam(c, "id")
-		if !ok {
-			return
-		}
+		return
 	}
 
 	if err := h.examService.DeleteQuestion(teacherID, questionID); err != nil {
-		if errors.Is(err, service.ErrExamNotDraft) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		} else {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		switch {
+		case errors.Is(err, service.ErrExamNotDraft):
+			response.BadRequest(c, err.Error())
+		case errors.Is(err, service.ErrQuestionNotFound), errors.Is(err, service.ErrPermissionDenied):
+			response.NotFound(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to delete question")
 		}
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Question deleted successfully"})
+	response.Message(c, "Question deleted successfully")
 }
 
 // TeacherListStudents godoc
-// @Summary Danh sách sinh viên (hỗ trợ tìm kiếm ?q=)
+// @Summary Danh sách sinh viên (hỗ trợ tìm kiếm ?q= và phân trang)
 // @Tags Teacher Users
 // @Produce json
 // @Security BearerAuth
+// @Param page query int false "Trang (mặc định 1)"
+// @Param page_size query int false "Số dòng mỗi trang (mặc định 20, tối đa 100)"
 // @Param q query string false "Từ khóa tìm kiếm"
-// @Success 200 {object} map[string]interface{}
+// @Success 200 {object} dto.StudentsListResponse
+// @Failure 400 {object} dto.ErrorResponse
 // @Router /api/teacher/students [get]
 func (h *ExamHandler) TeacherListStudents(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
 	teacherID := teacherIDVal.(uint)
 
-	q := c.Query("q")
-	students, err := h.examService.ListStudents(teacherID, q)
+	var query dto.StudentListQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+	query.Normalize(20)
+
+	students, total, err := h.examService.ListStudents(teacherID, query)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load students"})
+		response.InternalError(c, err, "Failed to load students")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"students": students})
+	response.OK(c, dto.StudentsListResponse{
+		Students:   students,
+		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
+	})
 }
 
 // TeacherCreateStudent godoc
@@ -522,7 +568,7 @@ func (h *ExamHandler) TeacherListStudents(c *gin.Context) {
 // @Produce json
 // @Security BearerAuth
 // @Param request body dto.CreateStudentRequest true "Thông tin sinh viên"
-// @Success 201 {object} map[string]interface{}
+// @Success 201 {object} dto.StudentEnvelope
 // @Failure 400 {object} dto.ErrorResponse
 // @Failure 409 {object} dto.ErrorResponse
 // @Router /api/teacher/students [post]
@@ -532,23 +578,28 @@ func (h *ExamHandler) TeacherCreateStudent(c *gin.Context) {
 
 	var req dto.CreateStudentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.ValidationError(c, err)
 		return
 	}
 
 	student, err := h.examService.CreateStudent(teacherID, req)
 	if err != nil {
-		if err.Error() == "Email already registered" {
-			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-		} else {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		switch {
+		case errors.Is(err, service.ErrEmailAlreadyExists):
+			response.Conflict(c, err.Error())
+		case errors.Is(err, service.ErrInvalidStudentName),
+			errors.Is(err, service.ErrInvalidEmail),
+			errors.Is(err, service.ErrInvalidPasswordLen):
+			response.BadRequest(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to create student")
 		}
 		return
 	}
 
-	c.JSON(http.StatusCreated, gin.H{
-		"message": "Student created successfully",
-		"student": student,
+	response.Created(c, dto.StudentEnvelope{
+		Message: "Student created successfully",
+		Student: student,
 	})
 }
 
@@ -560,7 +611,7 @@ func (h *ExamHandler) TeacherCreateStudent(c *gin.Context) {
 // @Security BearerAuth
 // @Param id path int true "ID sinh viên"
 // @Param request body dto.UpdateStudentRequest true "Thông tin cập nhật"
-// @Success 200 {object} map[string]interface{}
+// @Success 200 {object} dto.StudentEnvelope
 // @Failure 400 {object} dto.ErrorResponse
 // @Failure 404 {object} dto.ErrorResponse
 // @Failure 409 {object} dto.ErrorResponse
@@ -576,27 +627,30 @@ func (h *ExamHandler) TeacherUpdateStudent(c *gin.Context) {
 
 	var req dto.UpdateStudentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.ValidationError(c, err)
 		return
 	}
 
 	student, err := h.examService.UpdateStudent(teacherID, studentID, req)
 	if err != nil {
-		if err.Error() == "Email already in use" {
-			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-		} else if errors.Is(err, service.ErrInvalidEmail) ||
-			errors.Is(err, service.ErrInvalidStudentName) ||
-			errors.Is(err, service.ErrInvalidPasswordLen) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		} else {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		switch {
+		case errors.Is(err, service.ErrEmailAlreadyInUse):
+			response.Conflict(c, err.Error())
+		case errors.Is(err, service.ErrInvalidEmail),
+			errors.Is(err, service.ErrInvalidStudentName),
+			errors.Is(err, service.ErrInvalidPasswordLen):
+			response.BadRequest(c, err.Error())
+		case errors.Is(err, service.ErrStudentNotFound):
+			response.NotFound(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to update student")
 		}
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Student updated successfully",
-		"student": student,
+	response.OK(c, dto.StudentEnvelope{
+		Message: "Student updated successfully",
+		Student: student,
 	})
 }
 
@@ -619,32 +673,47 @@ func (h *ExamHandler) TeacherDeleteStudent(c *gin.Context) {
 	}
 
 	if err := h.examService.DeleteStudent(teacherID, studentID); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		if errors.Is(err, service.ErrStudentNotFound) {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalError(c, err, "Failed to delete student")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Student deleted successfully"})
+	response.Message(c, "Student deleted successfully")
 }
 
 // TeacherGetAuditLogs godoc
-// @Summary Xem nhật ký kiểm toán các thao tác điểm số và phòng thi
+// @Summary Xem nhật ký kiểm toán các thao tác điểm số và phòng thi (có phân trang)
 // @Tags Teacher Results & Audit
 // @Produce json
 // @Security BearerAuth
+// @Param page query int false "Trang (mặc định 1)"
+// @Param page_size query int false "Số dòng mỗi trang (mặc định 20, tối đa 100)"
 // @Success 200 {object} dto.AuditLogsResponse
+// @Failure 400 {object} dto.ErrorResponse
 // @Router /api/teacher/audit-logs [get]
 func (h *ExamHandler) TeacherGetAuditLogs(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
 	teacherID := teacherIDVal.(uint)
 
-	logs, err := h.examService.GetAuditLogs(teacherID)
+	var query dto.PaginationQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+	query.Normalize(20)
+
+	logs, total, err := h.examService.GetAuditLogs(teacherID, query)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load audit logs"})
+		response.InternalError(c, err, "Failed to load audit logs")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"data": logs,
-		"logs": logs,
+	response.OK(c, dto.AuditLogsResponse{
+		Data:       logs,
+		Logs:       logs,
+		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
 	})
 }

@@ -12,10 +12,13 @@ import (
 	"exam-system-mvp/repository"
 
 	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
 )
 
 var (
 	ErrUserNotFound               = errors.New("User not found")
+	ErrEmptyFullName              = errors.New("Full name cannot be empty")
+	ErrInvalidPassword            = errors.New("Password must be between 6 and 72 bytes")
 	ErrCannotChangeOwnRole        = errors.New("Cannot change your own role")
 	ErrCannotDemotePrimaryTeacher = errors.New("Cannot demote the primary teacher account")
 	ErrTeacherHasOwnedResources   = errors.New("Cannot demote a teacher who owns existing exams or classrooms")
@@ -25,7 +28,7 @@ var (
 type UserService interface {
 	GetProfile(userID uint) (*models.User, error)
 	UpdateProfile(userID uint, req dto.UpdateProfileRequest) (*models.User, error)
-	GetDirectory(q, role, department string) ([]dto.UserDirectoryItem, error)
+	GetDirectory(query dto.DirectoryQuery) ([]dto.UserDirectoryItem, int64, error)
 	UpdateUserRole(actorID, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error)
 }
 
@@ -43,13 +46,23 @@ func NewUserService(userRepo repository.UserRepository, notifSvc ...Notification
 }
 
 func (s *userService) GetProfile(userID uint) (*models.User, error) {
-	return s.userRepo.FindByID(userID)
+	user, err := s.userRepo.FindByID(userID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrUserNotFound
+		}
+		return nil, fmt.Errorf("failed to fetch user profile: %w", err)
+	}
+	return user, nil
 }
 
 func (s *userService) UpdateProfile(userID uint, req dto.UpdateProfileRequest) (*models.User, error) {
 	user, err := s.userRepo.FindByID(userID)
 	if err != nil {
-		return nil, ErrUserNotFound
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrUserNotFound
+		}
+		return nil, fmt.Errorf("failed to fetch user for update: %w", err)
 	}
 
 	updates := map[string]interface{}{}
@@ -57,7 +70,7 @@ func (s *userService) UpdateProfile(userID uint, req dto.UpdateProfileRequest) (
 	if req.FullName != nil {
 		name := strings.TrimSpace(*req.FullName)
 		if name == "" {
-			return nil, errors.New("Full name cannot be empty")
+			return nil, ErrEmptyFullName
 		}
 		updates["full_name"] = name
 	}
@@ -76,32 +89,37 @@ func (s *userService) UpdateProfile(userID uint, req dto.UpdateProfileRequest) (
 	if req.Password != nil && strings.TrimSpace(*req.Password) != "" {
 		pass := *req.Password
 		if len(pass) < 6 || len(pass) > 72 || !utf8.ValidString(pass) {
-			return nil, errors.New("Password must be between 6 and 72 bytes")
+			return nil, ErrInvalidPassword
 		}
 		hash, err := bcrypt.GenerateFromPassword([]byte(pass), bcrypt.DefaultCost)
 		if err != nil {
-			return nil, errors.New("Failed to hash password")
+			return nil, fmt.Errorf("failed to hash password: %w", err)
 		}
 		updates["password_hash"] = string(hash)
 	}
 
 	if len(updates) > 0 {
 		if err := s.userRepo.UpdateFields(user, updates); err != nil {
-			return nil, errors.New("Failed to update profile")
+			return nil, fmt.Errorf("failed to update profile: %w", err)
 		}
 	}
 
-	return s.userRepo.FindByID(userID)
+	return s.GetProfile(userID)
 }
 
-func (s *userService) GetDirectory(q, role, department string) ([]dto.UserDirectoryItem, error) {
-	q = strings.ToLower(strings.TrimSpace(q))
-	role = strings.ToLower(strings.TrimSpace(role))
-	department = strings.ToLower(strings.TrimSpace(department))
+func (s *userService) GetDirectory(query dto.DirectoryQuery) ([]dto.UserDirectoryItem, int64, error) {
+	query.Normalize(20)
+	filter := repository.UserDirectoryFilter{
+		Query:      strings.ToLower(strings.TrimSpace(query.Query)),
+		Role:       strings.ToLower(strings.TrimSpace(query.Role)),
+		Department: strings.ToLower(strings.TrimSpace(query.Department)),
+		Page:       query.Page,
+		PageSize:   query.PageSize,
+	}
 
-	users, err := s.userRepo.FindDirectory(q, role, department, 100)
+	users, total, err := s.userRepo.FindDirectory(filter)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	items := make([]dto.UserDirectoryItem, 0, len(users))
@@ -117,7 +135,7 @@ func (s *userService) GetDirectory(q, role, department string) ([]dto.UserDirect
 			StudentCode: u.StudentCode,
 		})
 	}
-	return items, nil
+	return items, total, nil
 }
 
 func (s *userService) UpdateUserRole(actorID, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error) {
@@ -132,7 +150,10 @@ func (s *userService) UpdateUserRole(actorID, targetID uint, req dto.UpdateUserR
 
 	targetUser, err := s.userRepo.FindByID(targetID)
 	if err != nil {
-		return nil, ErrUserNotFound
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrUserNotFound
+		}
+		return nil, fmt.Errorf("failed to find target user: %w", err)
 	}
 
 	if targetUser.Role == newRole {
@@ -170,12 +191,12 @@ func (s *userService) UpdateUserRole(actorID, targetID uint, req dto.UpdateUserR
 		if newRole == models.RoleTeacher {
 			roleLabel = "Giảng viên"
 		}
-		s.notifSvc.CreateNotification(
-			targetID,
-			"Cập nhật vai trò tài khoản",
-			fmt.Sprintf("Tài khoản của bạn đã được phân quyền thành %s. Vui lòng tải lại trang hoặc đăng nhập lại nếu giao diện chưa tự chuyển.", roleLabel),
-			"/profile",
-		)
+		s.notifSvc.CreateNotification(dto.CreateNotificationInput{
+			UserID:    targetID,
+			Title:     "Cập nhật vai trò tài khoản",
+			Message:   fmt.Sprintf("Tài khoản của bạn đã được phân quyền thành %s. Vui lòng tải lại trang hoặc đăng nhập lại nếu giao diện chưa tự chuyển.", roleLabel),
+			TargetURL: "/profile",
+		})
 	}
 
 	targetUser.Role = newRole

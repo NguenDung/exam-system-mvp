@@ -18,10 +18,17 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Clear local session and redirect to login on 401 responses.
+// Clear local session and redirect to login on 401 responses,
+// and attach request_id on 5xx responses to help users report server issues.
 api.interceptors.response.use(
   (response) => response,
   (error) => {
+    const payload = error.response?.data;
+    const reqId = payload?.request_id || error.response?.headers?.['x-request-id'];
+    if (error.response?.status >= 500 && payload?.error && reqId && !String(payload.error).includes(reqId)) {
+      payload.error = `${payload.error} (Mã tra cứu: ${reqId})`;
+    }
+
     if (error.response?.status === 401) {
       const reqUrl = error.config?.url || '';
       if (!reqUrl.includes('/auth/login')) {

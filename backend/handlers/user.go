@@ -2,11 +2,10 @@ package handlers
 
 import (
 	"errors"
-	"net/http"
 
-	"exam-system-mvp/config"
 	"exam-system-mvp/dto"
-	"exam-system-mvp/repository"
+	"exam-system-mvp/models"
+	"exam-system-mvp/response"
 	"exam-system-mvp/service"
 
 	"github.com/gin-gonic/gin"
@@ -20,12 +19,19 @@ func NewUserHandler(svc service.UserService) *UserHandler {
 	return &UserHandler{userService: svc}
 }
 
-func getDefaultUserHandler() *UserHandler {
-	userRepo := repository.NewUserRepository(config.DB)
-	notifRepo := repository.NewNotificationRepository(config.DB)
-	notifSvc := service.NewNotificationService(notifRepo)
-	svc := service.NewUserService(userRepo, notifSvc)
-	return NewUserHandler(svc)
+func toUserProfileResponse(user *models.User) dto.UserProfileResponse {
+	createdAt := user.CreatedAt
+	return dto.UserProfileResponse{
+		ID:          user.ID,
+		FullName:    user.FullName,
+		Email:       user.Email,
+		Role:        user.Role,
+		AvatarURL:   user.AvatarURL,
+		Bio:         user.Bio,
+		Department:  user.Department,
+		StudentCode: user.StudentCode,
+		CreatedAt:   &createdAt,
+	}
 }
 
 // GetProfile godoc
@@ -40,29 +46,23 @@ func getDefaultUserHandler() *UserHandler {
 func (h *UserHandler) GetProfile(c *gin.Context) {
 	userIDVal, exists := c.Get("user_id")
 	if !exists {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		response.Unauthorized(c, "Unauthorized")
 		return
 	}
 	userID := userIDVal.(uint)
 
 	user, err := h.userService.GetProfile(userID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+		if errors.Is(err, service.ErrUserNotFound) {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalError(c, err, "Failed to load user profile")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"user": gin.H{
-			"id":           user.ID,
-			"full_name":    user.FullName,
-			"email":        user.Email,
-			"role":         user.Role,
-			"avatar_url":   user.AvatarURL,
-			"bio":          user.Bio,
-			"department":   user.Department,
-			"student_code": user.StudentCode,
-			"created_at":   user.CreatedAt,
-		},
+	response.OK(c, dto.UserProfileEnvelope{
+		User: toUserProfileResponse(user),
 	})
 }
 
@@ -80,66 +80,68 @@ func (h *UserHandler) GetProfile(c *gin.Context) {
 func (h *UserHandler) UpdateProfile(c *gin.Context) {
 	userIDVal, exists := c.Get("user_id")
 	if !exists {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		response.Unauthorized(c, "Unauthorized")
 		return
 	}
 	userID := userIDVal.(uint)
 
 	var req dto.UpdateProfileRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.ValidationError(c, err)
 		return
 	}
 
 	user, err := h.userService.UpdateProfile(userID, req)
 	if err != nil {
-		if errors.Is(err, service.ErrUserNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-		} else {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		switch {
+		case errors.Is(err, service.ErrUserNotFound):
+			response.NotFound(c, err.Error())
+		case errors.Is(err, service.ErrEmptyFullName), errors.Is(err, service.ErrInvalidPassword):
+			response.BadRequest(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to update profile")
 		}
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Profile updated successfully",
-		"user": gin.H{
-			"id":           user.ID,
-			"full_name":    user.FullName,
-			"email":        user.Email,
-			"role":         user.Role,
-			"avatar_url":   user.AvatarURL,
-			"bio":          user.Bio,
-			"department":   user.Department,
-			"student_code": user.StudentCode,
-			"created_at":   user.CreatedAt,
-		},
+	response.OK(c, dto.UserProfileEnvelope{
+		Message: "Profile updated successfully",
+		User:    toUserProfileResponse(user),
 	})
 }
 
 // GetDirectory godoc
-// @Summary Tra cứu danh bạ người dùng toàn hệ thống
+// @Summary Tra cứu danh bạ người dùng toàn hệ thống (có phân trang)
 // @Tags Profile & Directory
 // @Produce json
 // @Security BearerAuth
+// @Param page query int false "Trang (mặc định 1)"
+// @Param page_size query int false "Số dòng mỗi trang (mặc định 20, tối đa 100)"
 // @Param q query string false "Từ khóa tìm kiếm (tên, email, mã SV)"
 // @Param role query string false "Lọc vai trò (teacher | student)"
 // @Param department query string false "Lọc theo khoa/bộ môn"
 // @Success 200 {object} dto.DirectoryResponse
+// @Failure 400 {object} dto.ErrorResponse
 // @Failure 500 {object} dto.ErrorResponse
 // @Router /api/users/directory [get]
 func (h *UserHandler) GetDirectory(c *gin.Context) {
-	q := c.Query("q")
-	role := c.Query("role")
-	dept := c.Query("department")
+	var query dto.DirectoryQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+	query.Normalize(20)
 
-	users, err := h.userService.GetDirectory(q, role, dept)
+	users, total, err := h.userService.GetDirectory(query)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch directory"})
+		response.InternalError(c, err, "Failed to fetch directory")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"users": users})
+	response.OK(c, dto.DirectoryResponse{
+		Users:      users,
+		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
+	})
 }
 
 // TeacherUpdateUserRole godoc
@@ -150,7 +152,7 @@ func (h *UserHandler) GetDirectory(c *gin.Context) {
 // @Security BearerAuth
 // @Param id path int true "ID người dùng"
 // @Param request body dto.UpdateUserRoleRequest true "Vai trò mới"
-// @Success 200 {object} dto.UserProfileEnvelope
+// @Success 200 {object} dto.UserRoleUpdatedResponse
 // @Failure 400 {object} dto.ErrorResponse
 // @Failure 403 {object} dto.ErrorResponse
 // @Failure 404 {object} dto.ErrorResponse
@@ -167,7 +169,7 @@ func (h *UserHandler) TeacherUpdateUserRole(c *gin.Context) {
 
 	var req dto.UpdateUserRoleRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.ValidationError(c, err)
 		return
 	}
 
@@ -175,26 +177,26 @@ func (h *UserHandler) TeacherUpdateUserRole(c *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrCannotChangeOwnRole), errors.Is(err, service.ErrInvalidRole):
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			response.BadRequest(c, err.Error())
 		case errors.Is(err, service.ErrCannotDemotePrimaryTeacher):
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+			response.Forbidden(c, err.Error())
 		case errors.Is(err, service.ErrTeacherHasOwnedResources):
-			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			response.Conflict(c, err.Error())
 		case errors.Is(err, service.ErrUserNotFound):
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			response.NotFound(c, err.Error())
 		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			response.InternalError(c, err, "Failed to update user role")
 		}
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"message": "User role updated successfully",
-		"user": gin.H{
-			"id":        user.ID,
-			"full_name": user.FullName,
-			"email":     user.Email,
-			"role":      user.Role,
+	response.OK(c, dto.UserRoleUpdatedResponse{
+		Message: "User role updated successfully",
+		User: dto.UserSummaryResponse{
+			ID:       user.ID,
+			FullName: user.FullName,
+			Email:    user.Email,
+			Role:     user.Role,
 		},
 	})
 }

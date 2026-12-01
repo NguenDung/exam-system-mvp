@@ -2,13 +2,11 @@ package handlers
 
 import (
 	"errors"
-	"log"
 	"net/http"
 	"time"
 
-	"exam-system-mvp/config"
 	"exam-system-mvp/dto"
-	"exam-system-mvp/repository"
+	"exam-system-mvp/response"
 	"exam-system-mvp/service"
 
 	"github.com/gin-gonic/gin"
@@ -22,32 +20,37 @@ func NewExamTakingHandler(takingService service.ExamTakingService) *ExamTakingHa
 	return &ExamTakingHandler{takingService: takingService}
 }
 
-func getDefaultExamTakingHandler() *ExamTakingHandler {
-	examRepo := repository.NewExamRepository(config.DB)
-	classRepo := repository.NewClassroomRepository(config.DB)
-	userRepo := repository.NewUserRepository(config.DB)
-	svc := service.NewExamTakingService(examRepo, classRepo, userRepo)
-	return NewExamTakingHandler(svc)
-}
-
 // StudentGetAvailableExams godoc
-// @Summary Danh sách đề thi khả dụng cho sinh viên
+// @Summary Danh sách đề thi khả dụng cho sinh viên (có phân trang)
 // @Tags Student Exam
 // @Produce json
 // @Security BearerAuth
-// @Success 200 {object} map[string]interface{}
+// @Param page query int false "Trang (mặc định 1)"
+// @Param page_size query int false "Số dòng mỗi trang (mặc định 20, tối đa 100)"
+// @Success 200 {object} dto.AvailableExamsResponse
+// @Failure 400 {object} dto.ErrorResponse
 // @Router /api/student/exams/available [get]
 func (h *ExamTakingHandler) StudentGetAvailableExams(c *gin.Context) {
 	userIDVal, _ := c.Get("user_id")
 	userID := userIDVal.(uint)
 
-	exams, err := h.takingService.GetAvailableExams(userID)
+	var query dto.PaginationQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+	query.Normalize(20)
+
+	exams, total, err := h.takingService.GetAvailableExams(userID, query)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load exams"})
+		response.InternalError(c, err, "Failed to load exams")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"exams": exams})
+	response.OK(c, dto.AvailableExamsResponse{
+		Exams:      exams,
+		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
+	})
 }
 
 // StudentLookupExam godoc
@@ -58,13 +61,14 @@ func (h *ExamTakingHandler) StudentGetAvailableExams(c *gin.Context) {
 // @Param code query string true "Mã đề thi (VD: IT2026)"
 // @Success 200 {object} map[string]interface{}
 // @Failure 400 {object} dto.ErrorResponse
+// @Failure 403 {object} dto.ErrorResponse
 // @Failure 404 {object} dto.ErrorResponse
 // @Failure 429 {object} dto.ErrorResponse
 // @Router /api/student/exams/lookup [get]
 func (h *ExamTakingHandler) StudentLookupExam(c *gin.Context) {
-	code := c.Query("code")
-	if code == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Query parameter 'code' is required"})
+	var query dto.LookupExamQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		response.BadRequest(c, service.ErrExamCodeRequired.Error())
 		return
 	}
 
@@ -74,17 +78,22 @@ func (h *ExamTakingHandler) StudentLookupExam(c *gin.Context) {
 		userID = userIDVal.(uint)
 	}
 
-	res, err := h.takingService.LookupExam(userID, code)
+	res, err := h.takingService.LookupExam(userID, query)
 	if err != nil {
-		if err.Error() == "You are not enrolled in the classroom for this exam" {
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-		} else {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		switch {
+		case errors.Is(err, service.ErrExamCodeRequired):
+			response.BadRequest(c, err.Error())
+		case errors.Is(err, service.ErrExamNotEnrolled):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, service.ErrExamNotFoundOrUnpublished):
+			response.NotFound(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to lookup exam")
 		}
 		return
 	}
 
-	c.JSON(http.StatusOK, res)
+	response.OK(c, res)
 }
 
 // StudentStartExam godoc
@@ -110,31 +119,32 @@ func (h *ExamTakingHandler) StudentStartExam(c *gin.Context) {
 		return
 	}
 
-	var input struct {
-		Confirmed bool `json:"confirmed"`
+	var input dto.StartExamRequest
+	if !bindOptionalJSON(c, &input) {
+		return
 	}
-	_ = c.ShouldBindJSON(&input)
 
-	res, err := h.takingService.StartExam(userID, examID, input.Confirmed)
+	res, err := h.takingService.StartExam(userID, examID, input)
 	if err != nil {
-		if errors.Is(err, service.ErrParticipationNotConfirmed) {
-			c.JSON(http.StatusPreconditionRequired, gin.H{"error": err.Error()})
-			return
-		}
-		errMsg := err.Error()
-		if errMsg == "Exam not found" {
-			c.JSON(http.StatusNotFound, gin.H{"error": errMsg})
-		} else if errMsg == "You have already submitted this exam" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": errMsg})
-		} else if errMsg == "You are not enrolled in the classroom for this exam" {
-			c.JSON(http.StatusForbidden, gin.H{"error": errMsg})
-		} else {
-			c.JSON(http.StatusBadRequest, gin.H{"error": errMsg})
+		switch {
+		case errors.Is(err, service.ErrParticipationNotConfirmed):
+			response.PreconditionRequired(c, err.Error())
+		case errors.Is(err, service.ErrExamNotFound):
+			response.NotFound(c, "Exam not found")
+		case errors.Is(err, service.ErrExamNotEnrolled):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, service.ErrExamNotPublished),
+			errors.Is(err, service.ErrExamNotStarted),
+			errors.Is(err, service.ErrExamEnded),
+			errors.Is(err, service.ErrExamAlreadySubmitted):
+			response.BadRequest(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to start exam")
 		}
 		return
 	}
 
-	c.JSON(http.StatusOK, res)
+	response.OK(c, res)
 }
 
 // StudentSaveAnswers godoc
@@ -161,28 +171,35 @@ func (h *ExamTakingHandler) StudentSaveAnswers(c *gin.Context) {
 
 	var req dto.SaveAnswersRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		response.ValidationError(c, err)
 		return
 	}
 
 	err := h.takingService.SaveAnswers(userID, attemptID, req)
 	if err != nil {
-		if err.Error() == "Submission window closed" {
-			c.JSON(http.StatusConflict, gin.H{
-				"error":          "Time is up. Your exam has been automatically submitted.",
-				"auto_submitted": true,
+		switch {
+		case errors.Is(err, service.ErrSubmissionWindowClosed):
+			response.JSON(c, http.StatusConflict, dto.AutoSubmittedErrorResponse{
+				Status:        http.StatusConflict,
+				Error:         "Time is up. Your exam has been automatically submitted.",
+				AutoSubmitted: true,
 			})
-		} else if err.Error() == "Attempt not found" {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-		} else {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		case errors.Is(err, service.ErrAttemptNotFound), errors.Is(err, service.ErrExamNotFound):
+			response.NotFound(c, err.Error())
+		case errors.Is(err, service.ErrAttemptAlreadySubmitted),
+			errors.Is(err, service.ErrNoAnswersProvided),
+			errors.Is(err, service.ErrQuestionNotInExam),
+			errors.Is(err, service.ErrInvalidChosenOption):
+			response.BadRequest(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to save answers")
 		}
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Answers saved successfully",
-		"saved_at": time.Now(),
+	response.OK(c, dto.SaveAnswersResponse{
+		Message: "Answers saved successfully",
+		SavedAt: time.Now(),
 	})
 }
 
@@ -208,19 +225,24 @@ func (h *ExamTakingHandler) StudentRecordViolation(c *gin.Context) {
 	}
 
 	var req dto.ViolationRequest
-	_ = c.ShouldBindJSON(&req)
+	if !bindOptionalJSON(c, &req) {
+		return
+	}
 
 	res, err := h.takingService.RecordViolation(userID, attemptID, req)
 	if err != nil {
-		if err.Error() == "Attempt not found" {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-		} else {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		switch {
+		case errors.Is(err, service.ErrAttemptNotFound):
+			response.NotFound(c, err.Error())
+		case errors.Is(err, service.ErrExamAlreadySubmittedShort):
+			response.BadRequest(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to record violation")
 		}
 		return
 	}
 
-	c.JSON(http.StatusOK, res)
+	response.OK(c, res)
 }
 
 // StudentSubmitExam godoc
@@ -233,6 +255,7 @@ func (h *ExamTakingHandler) StudentRecordViolation(c *gin.Context) {
 // @Param request body dto.SubmitExamRequest false "Đáp án cuối (tùy chọn)"
 // @Success 200 {object} dto.AttemptEnvelope
 // @Failure 400 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
 // @Router /api/student/attempts/{attempt_id}/submit [post]
 func (h *ExamTakingHandler) StudentSubmitExam(c *gin.Context) {
 	userIDVal, _ := c.Get("user_id")
@@ -244,17 +267,26 @@ func (h *ExamTakingHandler) StudentSubmitExam(c *gin.Context) {
 	}
 
 	var req dto.SubmitExamRequest
-	_ = c.ShouldBindJSON(&req)
-
-	attempt, err := h.takingService.SubmitExam(userID, attemptID, req)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !bindOptionalJSON(c, &req) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Exam submitted successfully",
-		"attempt": attempt,
+	attempt, err := h.takingService.SubmitExam(userID, attemptID, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrAttemptNotFound), errors.Is(err, service.ErrExamNotFound):
+			response.NotFound(c, err.Error())
+		case errors.Is(err, service.ErrExamAlreadySubmittedShort):
+			response.BadRequest(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to submit exam")
+		}
+		return
+	}
+
+	response.OK(c, dto.AttemptEnvelope{
+		Message: "Exam submitted successfully",
+		Attempt: attempt,
 	})
 }
 
@@ -265,6 +297,7 @@ func (h *ExamTakingHandler) StudentSubmitExam(c *gin.Context) {
 // @Security BearerAuth
 // @Param attempt_id path int true "ID lượt thi"
 // @Success 200 {object} map[string]interface{}
+// @Failure 400 {object} dto.ErrorResponse
 // @Failure 404 {object} dto.ErrorResponse
 // @Router /api/student/attempts/{attempt_id}/result [get]
 func (h *ExamTakingHandler) StudentGetResult(c *gin.Context) {
@@ -278,31 +311,51 @@ func (h *ExamTakingHandler) StudentGetResult(c *gin.Context) {
 
 	res, err := h.takingService.GetResult(userID, attemptID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		switch {
+		case errors.Is(err, service.ErrAttemptNotFound), errors.Is(err, service.ErrExamNotFound):
+			response.NotFound(c, err.Error())
+		case errors.Is(err, service.ErrExamNotSubmitted):
+			response.BadRequest(c, err.Error())
+		default:
+			response.InternalError(c, err, "Failed to load exam result")
+		}
 		return
 	}
 
-	c.JSON(http.StatusOK, res)
+	response.OK(c, res)
 }
 
 // StudentListAttempts godoc
-// @Summary Danh sách các lượt thi của sinh viên
+// @Summary Danh sách các lượt thi của sinh viên (có phân trang)
 // @Tags Student Exam
 // @Produce json
 // @Security BearerAuth
-// @Success 200 {object} map[string]interface{}
+// @Param page query int false "Trang (mặc định 1)"
+// @Param page_size query int false "Số dòng mỗi trang (mặc định 20, tối đa 100)"
+// @Success 200 {object} dto.StudentAttemptsResponse
+// @Failure 400 {object} dto.ErrorResponse
 // @Router /api/student/attempts [get]
 func (h *ExamTakingHandler) StudentListAttempts(c *gin.Context) {
 	userIDVal, _ := c.Get("user_id")
 	userID := userIDVal.(uint)
 
-	attempts, err := h.takingService.ListAttempts(userID)
+	var query dto.PaginationQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+	query.Normalize(20)
+
+	attempts, total, err := h.takingService.ListAttempts(userID, query)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load attempts"})
+		response.InternalError(c, err, "Failed to load attempts")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"attempts": attempts})
+	response.OK(c, dto.StudentAttemptsResponse{
+		Attempts:   attempts,
+		Pagination: dto.NewPaginationMeta(query.Page, query.PageSize, total),
+	})
 }
 
 // GetExamSchedule godoc
@@ -315,7 +368,7 @@ func (h *ExamTakingHandler) StudentListAttempts(c *gin.Context) {
 func (h *ExamTakingHandler) GetExamSchedule(c *gin.Context) {
 	userIDVal, exists := c.Get("user_id")
 	if !exists {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+		response.Unauthorized(c, "Unauthorized")
 		return
 	}
 	userID := userIDVal.(uint)
@@ -325,23 +378,9 @@ func (h *ExamTakingHandler) GetExamSchedule(c *gin.Context) {
 
 	res, err := h.takingService.GetExamSchedule(userID, role)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load schedule"})
+		response.InternalError(c, err, "Failed to load schedule")
 		return
 	}
 
-	c.JSON(http.StatusOK, res)
-}
-
-func StartAttemptAutoSubmitWorker() {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-
-	for range ticker.C {
-		if config.DB != nil {
-			svc := getDefaultExamTakingHandler().takingService
-			if err := svc.AutoSubmitExpiredAttempts(); err != nil {
-				log.Printf("Auto-submit worker error: %v", err)
-			}
-		}
-	}
+	response.OK(c, res)
 }

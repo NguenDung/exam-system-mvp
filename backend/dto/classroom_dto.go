@@ -3,23 +3,23 @@ package dto
 import "time"
 
 type CreateClassRequest struct {
-	Name        string `json:"name" binding:"required"`
-	Description string `json:"description"`
+	Name        string `json:"name" binding:"required,max=150"`
+	Description string `json:"description" binding:"omitempty,max=1000"`
 }
 
 type UpdateClassRequest struct {
-	Name        *string `json:"name"`
-	Description *string `json:"description"`
+	Name        *string `json:"name" binding:"omitempty,max=150"`
+	Description *string `json:"description" binding:"omitempty,max=1000"`
 }
 
 type AddClassMemberRequest struct {
-	StudentID   *uint   `json:"student_id"`
-	Email       *string `json:"email"`
-	StudentCode *string `json:"student_code"`
+	StudentID   *uint   `json:"student_id" binding:"omitempty,gt=0"`
+	Email       *string `json:"email" binding:"omitempty,max=255"`
+	StudentCode *string `json:"student_code" binding:"omitempty,max=50"`
 }
 
 type JoinClassRequest struct {
-	Code string `json:"code" binding:"required"`
+	Code string `json:"code" binding:"required,max=32"`
 }
 
 type ClassListItem struct {

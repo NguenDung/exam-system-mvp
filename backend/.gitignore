@@ -4,5 +4,10 @@
 *.db-wal
 
 # Binaries
-server
+bin/
+exam-server
 *.exe
+
+# Logs
+logs/
+*.log

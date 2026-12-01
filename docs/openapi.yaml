@@ -98,9 +98,24 @@ paths:
           in: query
           schema:
             type: string
+        - name: page
+          in: query
+          description: Trang (mặc định 1)
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
         '200':
-          description: Danh sách người dùng phù hợp
+          description: Danh sách người dùng phù hợp kèm metadata phân trang
 
   /api/exams/schedule:
     get:
@@ -114,13 +129,29 @@ paths:
 
   /api/classes:
     get:
-      summary: Danh sách lớp học phần của người dùng hiện tại
+      summary: Danh sách lớp học phần của người dùng hiện tại (có phân trang)
       tags: [Classrooms]
       security:
         - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: Trang (mặc định 1)
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
         '200':
-          description: Danh sách lớp học phần
+          description: Danh sách lớp học phần kèm metadata phân trang
 
   /api/classes/{id}:
     get:
@@ -265,13 +296,29 @@ paths:
 
   /api/teacher/exams:
     get:
-      summary: Danh sách đề thi của giảng viên
+      summary: Danh sách đề thi của giảng viên (có phân trang)
       tags: [Teacher Exams]
       security:
         - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: Trang (mặc định 1)
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
         '200':
-          description: Danh sách đề thi
+          description: Danh sách đề thi kèm metadata phân trang
     post:
       summary: Tạo đề thi mới
       tags: [Teacher Exams]
@@ -465,13 +512,29 @@ paths:
 
   /api/teacher/audit-logs:
     get:
-      summary: Xem nhật ký kiểm toán thao tác điểm số và lượt thi
+      summary: Xem nhật ký kiểm toán thao tác điểm số và lượt thi (có phân trang)
       tags: [Teacher Results & Audit]
       security:
         - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: Trang (mặc định 1)
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
         '200':
-          description: Danh sách nhật ký kiểm toán
+          description: Danh sách nhật ký kiểm toán kèm metadata phân trang
 
   /api/teacher/exams/{id}/appeals:
     get:
@@ -551,7 +614,7 @@ paths:
 
   /api/teacher/students:
     get:
-      summary: Danh sách sinh viên (hỗ trợ tìm kiếm ?q=)
+      summary: Danh sách sinh viên (hỗ trợ tìm kiếm ?q= và phân trang)
       tags: [Teacher Users]
       security:
         - BearerAuth: []
@@ -560,6 +623,21 @@ paths:
           in: query
           schema:
             type: string
+        - name: page
+          in: query
+          description: Trang (mặc định 1)
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
         '200':
           description: Danh sách sinh viên
@@ -625,13 +703,29 @@ paths:
 
   /api/student/exams/available:
     get:
-      summary: Danh sách đề thi sinh viên được phép tham gia
+      summary: Danh sách đề thi sinh viên được phép tham gia (có phân trang)
       tags: [Student Exam]
       security:
         - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: Trang (mặc định 1)
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
         '200':
-          description: Danh sách đề thi mở
+          description: Danh sách đề thi mở kèm metadata phân trang
 
   /api/student/exams/lookup:
     get:
@@ -677,13 +771,29 @@ paths:
 
   /api/student/attempts:
     get:
-      summary: Danh sách các lượt thi của sinh viên
+      summary: Danh sách các lượt thi của sinh viên (có phân trang)
       tags: [Student Exam]
       security:
         - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: Trang (mặc định 1)
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
         '200':
-          description: Danh sách lượt làm bài
+          description: Danh sách lượt làm bài kèm metadata phân trang
 
   /api/student/attempts/{attempt_id}/save:
     post:
@@ -822,13 +932,29 @@ paths:
 
   /api/notifications:
     get:
-      summary: Lấy danh sách thông báo và số lượng chưa đọc
+      summary: Lấy danh sách thông báo và số lượng chưa đọc (có phân trang)
       tags: [Notifications]
       security:
         - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: Trang (mặc định 1)
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
         '200':
-          description: Danh sách thông báo
+          description: Danh sách thông báo kèm metadata phân trang
 
   /api/notifications/{id}/read:
     patch:
@@ -1024,3 +1150,32 @@ components:
         content:
           type: string
           example: Em xin phép khiếu nại đáp án câu 1 vì sách giáo trình trang 45 ghi nhận phương án A là đúng.
+
+    PaginationMeta:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        page_size:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 42
+        total_pages:
+          type: integer
+          example: 3
+
+    ErrorResponse:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 400
+        error:
+          type: string
+          example: Invalid request
+        request_id:
+          type: string
+          example: 9f86d081884c7d659a2feaa0c55ad015

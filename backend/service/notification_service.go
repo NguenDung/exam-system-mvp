@@ -17,12 +17,12 @@ var (
 )
 
 type NotificationService interface {
-	GetNotifications(userID uint) (*dto.NotificationListResponse, error)
+	GetNotifications(userID uint, query dto.PaginationQuery) (*dto.NotificationListResponse, error)
 	MarkAsRead(id, userID uint) error
 	MarkAllAsRead(userID uint) error
 	DeleteNotification(id, userID uint) error
 	ClearReadNotifications(userID uint) error
-	CreateNotification(userID uint, title, message string, targetURL ...string)
+	CreateNotification(input dto.CreateNotificationInput)
 }
 
 type notificationService struct {
@@ -33,8 +33,8 @@ func NewNotificationService(repo repository.NotificationRepository) Notification
 	return &notificationService{repo: repo}
 }
 
-func (s *notificationService) CreateNotification(userID uint, title, message string, targetURL ...string) {
-	if userID == 0 || title == "" || message == "" {
+func (s *notificationService) CreateNotification(input dto.CreateNotificationInput) {
+	if input.UserID == 0 || input.Title == "" || input.Message == "" {
 		return
 	}
 
@@ -44,16 +44,11 @@ func (s *notificationService) CreateNotification(userID uint, title, message str
 		}
 	}()
 
-	var target string
-	if len(targetURL) > 0 {
-		target = targetURL[0]
-	}
-
 	notif := models.Notification{
-		UserID:    userID,
-		Title:     title,
-		Message:   message,
-		TargetURL: target,
+		UserID:    input.UserID,
+		Title:     input.Title,
+		Message:   input.Message,
+		TargetURL: input.TargetURL,
 		IsRead:    false,
 		CreatedAt: time.Now(),
 	}
@@ -63,8 +58,9 @@ func (s *notificationService) CreateNotification(userID uint, title, message str
 	}
 }
 
-func (s *notificationService) GetNotifications(userID uint) (*dto.NotificationListResponse, error) {
-	notifs, err := s.repo.GetLatestByUserID(userID, 20)
+func (s *notificationService) GetNotifications(userID uint, query dto.PaginationQuery) (*dto.NotificationListResponse, error) {
+	query.Normalize(20)
+	notifs, total, err := s.repo.ListByUserID(userID, query.Page, query.PageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -77,6 +73,7 @@ func (s *notificationService) GetNotifications(userID uint) (*dto.NotificationLi
 	return &dto.NotificationListResponse{
 		Notifications: notifs,
 		UnreadCount:   unreadCount,
+		Pagination:    dto.NewPaginationMeta(query.Page, query.PageSize, total),
 	}, nil
 }
 
