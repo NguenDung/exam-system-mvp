@@ -57,16 +57,20 @@
 - **Lọc theo phạm vi & Lớp học**: Sinh viên chỉ thấy các ca thi toàn trường hoặc thuộc các lớp học phần mình đã ghi danh. Giảng viên theo dõi toàn bộ các ca thi do mình quản lý kèm số lượt sinh viên đã thi.
 - **Điều hướng nhanh**: Cung cấp nút CTA "Vào phòng thi ngay", "Tiếp tục làm bài", "Xem kết quả" (Sinh viên) hoặc "Cấu hình đề", "Xem bảng điểm" (Giảng viên).
 
-### 10. Xuất bảng điểm CSV và bảo mật
-- **Xuất CSV UTF-8 BOM**: API `GET /api/teacher/exams/:id/results/export` xuất bảng điểm dạng CSV có gắn UTF-8 BOM (`\xef\xbb\xbf`) để mở trực tiếp bằng Excel không bị lỗi font tiếng Việt.
-- **Rate Limiting**: Giới hạn 15 request/phút/IP trên các endpoint nhạy cảm (`/api/auth/login`, `/api/student/exams/lookup`) bằng sliding window in-memory.
-- **HTTP Security Headers**: Middleware tự động gắn `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin` và giới hạn request body tối đa 2MB.
-- **SQLite WAL Mode**: Cấu hình `PRAGMA journal_mode=WAL` và `busy_timeout=5000` giúp môi trường test chạy song song mượt mà, không bị lock database.
+### 10. Xuất bảng điểm CSV, chống Injection & Bảo mật nâng cao
+- **Xuất CSV UTF-8 BOM + chống CSV Formula Injection**: API `GET /api/teacher/exams/:id/results/export` xuất bảng điểm CSV gắn UTF-8 BOM (`\xef\xbb\xbf`) và tự động trung hòa (`sanitizeCSVCell`) các ô bắt đầu bằng `=`, `+`, `-`, `@`, `\t`, `\r` để tránh tấn công thực thi công thức Excel.
+- **Rate Limiting & Trusted Proxies**: Giới hạn 15 request/phút/IP trên `/api/auth/login` và `/api/student/exams/lookup` bằng sliding window in-memory; cấu hình `r.SetTrustedProxies` (mặc định `nil` qua `TRUSTED_PROXIES`) để ngăn giả mạo `X-Forwarded-For`.
+- **Single Active Session & Revocation (`2A`)**: Mỗi lần đăng nhập tạo `session_id` + `token_version` trong JWT và DB; đăng nhập ở thiết bị mới lập tức vô hiệu hóa phiên cũ (`401 AUTH_SESSION_REVOKED`); đổi mật khẩu hoặc bị GV đặt lại mật khẩu sẽ tăng `token_version` để thu hồi toàn bộ token cũ.
+- **Khóa đề khi đã có thí sinh (`1A`) & Bảo vệ lớp học (`6A`)**: Khi đề đã có sinh viên `in_progress`/`completed`, chỉ cho phép sửa tiêu đề/mô tả và cấm xóa (`409 EXAM_HAS_ATTEMPTS_LOCKED`); khi xóa đề hợp lệ sẽ ghi nhật ký `DELETE_EXAM`. Cấm xóa lớp học khi còn đề đã xuất bản hoặc đã có lượt làm bài (`409 CLASSROOM_HAS_ACTIVE_EXAMS`).
+- **Phân quyền ngang theo phạm vi GV (`4B`)**: Giảng viên chỉ xem/quản lý đề thi, lớp học, sinh viên trong phạm vi mình phụ trách và chỉ xem `AuditLog` thuộc phạm vi của mình.
+- **Ẩn đáp án trước giờ đóng ca (`3B`) & Quy chế phúc khảo (`5A`)**: Trước `exam.end_time`, cả kết quả tức thì và lịch sử thi đều ẩn `correct_option`, `is_correct`, `points_awarded`; đơn phúc khảo chỉ được gửi sau `exam.end_time` (tối đa `APPEAL_WINDOW_DAYS`, mặc định 14 ngày) và tối đa **1 đơn / bài thi** (`UNIQUE (submission_id)`).
+- **HTTP Security Headers & Body Limit**: Middleware gắn `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, giới hạn body tối đa 2MB (vượt ngưỡng trả `413 PAYLOAD_TOO_LARGE`).
+- **SQLite Integrity & Concurrency**: Bật `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode=WAL`, `PRAGMA busy_timeout=5000` và `_txlock=immediate` để test song song bắt đủ lỗi khóa ngoại như PostgreSQL và không gặp deadlock `SQLITE_BUSY`.
 
 ### 11. Bảng điểm cá nhân & Cảnh báo học vụ (/student/grades)
-- **Học bạ tín chỉ chuẩn đại học**: Thống kê tự động CPA (toàn khóa) và GPA từng học kỳ dựa trên kết quả thi thực tế từ database.
+- **Học bạ tín chỉ chuẩn đại học**: Tự động tải toàn bộ các trang kết quả thi qua `fetchAllPages` (không bị cắt cụt ở giới hạn phân trang 20 dòng) để tính CPA và GPA theo thang 4.0/10. *(Lưu ý MVP: các đề thi/môn hiện quy ước đồng nhất hệ số 3 tín chỉ do bảng `exams` chưa tách trường tín chỉ riêng).*
 - **Biểu đồ trực quan hóa**: Cung cấp chế độ xem biến thiên điểm số theo môn học và biểu đồ phân bổ tín chỉ học lực theo thang chữ (A, B+, B, C+, C, D, F).
-- **Hệ thống Cảnh báo học vụ 3 cấp độ**: Tự động rà soát điểm số và số lượng học phần chưa đạt, phát cảnh báo học vụ Mức 1, 2 hoặc 3 theo đúng quy chế đào tạo tín chỉ của Bộ GD&ĐT.
+- **Hệ thống Cảnh báo học vụ 3 cấp độ**: Tự động rà soát điểm số và số lượng học phần chưa đạt, phát cảnh báo học vụ Mức 1, 2 hoặc 3 theo quy chế đào tạo tín chỉ.
 - **Bộ dự báo mục tiêu GPA**: Hỗ trợ sinh viên tính toán số tín chỉ và điểm cần đạt để nâng hạng học lực tốt nghiệp (Khá, Giỏi, Xuất sắc).
 
 ### 12. Sổ điểm lớp học tổng hợp (Class Gradebook)
@@ -79,11 +83,12 @@
 - **Chuyển đổi tức thời (Zero-flicker)**: Hỗ trợ dark mode toàn diện trên tất cả các trang, thanh sidebar, modal và biểu đồ SVG.
 - **Lưu trữ trạng thái người dùng**: Tự động lưu lựa chọn theme vào `localStorage` và đồng bộ với cài đặt hệ điều hành.
 
-### 14. Bảo mật giao dịch & Phòng chống rớt mạng
-- **Giao dịch nguyên tử khi nộp bài (`GradeAttemptAtomic`)**: Bọc quá trình chấm điểm, lưu đáp án và chuyển trạng thái `completed` trong một GORM Database Transaction duy nhất, loại bỏ triệt để rủi ro lỗi trạng thái dở dang.
-- **Bộ đệm Offline LocalStorage**: Tự động sao lưu đáp án đang chọn vào máy trạm, tự phục hồi khi tải lại trang và hỗ trợ nộp bài an toàn khi mạng WiFi bị chập chờn.
-- **Khóa hạn nộp bài nghiêm ngặt từ Server**: Chặn đứng các hành vi gian lận can thiệp client-side để gửi đáp án sau khi hết giờ ca thi.
-- **Giới hạn thời hạn phúc khảo**: Giới hạn nhận đơn trong vòng 14 ngày kể từ khi kết thúc kỳ thi và ngăn chặn hành vi spam nhiều đơn cùng lúc.
+### 14. Bảo mật giao dịch, Log cấu trúc, Trace ID & Đa ngôn ngữ (i18n EN–VI)
+- **Giao dịch nguyên tử & Row Locking**: Toàn bộ thao tác `StartAttemptAtomic`, `SaveAnswersAtomic`, `RecordViolationAtomic`, `SubmitAttemptAtomic`, `GradeAttemptAtomic`, `PublishExamAtomic`, `UpdateExamAtomic`, `DeleteExamAtomic` và `DeleteAttempt` (dọn kèm `Appeal` tránh lỗi khóa ngoại) chạy trong GORM transaction với cập nhật điều kiện `WHERE status = 'in_progress'`, loại bỏ race condition mất lượt vi phạm hoặc mở lại bài đã nộp.
+- **Bộ đệm Offline LocalStorage**: Tự động sao lưu đáp án đang chọn vào máy trạm, tự phục hồi khi tải lại trang và hỗ trợ nộp bài an toàn trong khoảng ân hạn (`EXAM_SAVE_GRACE_PERIOD_SECONDS`).
+- **Error Catalog & Response Envelope thống nhất**: Phân tách rõ lỗi nghiệp vụ an toàn (`apperror.AppError`) với lỗi hệ thống/DB (chỉ log đầy đủ ở server; client chỉ nhận thông báo chung kèm `request_id`/`trace_id`), chuẩn hóa đầy đủ HTTP code (`400`, `401`, `403`, `404`, `409`, `413`, `422`, `428`, `429`, `500`).
+- **Đa ngôn ngữ Backend (`Accept-Language: vi | en`)**: Toàn bộ thông báo lỗi và phản hồi API tự động dịch theo header `Accept-Language` (mặc định `vi`), đồng thời trả về header `Content-Language`.
+- **Logging cấu trúc `slog` + Trace ID + Log File Rotation**: Middleware gắn `trace_id` (nhận từ `X-Trace-ID` / `X-Request-ID` hoặc tự sinh) vào `context.Context` và truyền xuyên suốt `handler -> service -> repository -> GORM` (`logger.GormSlogLogger`). `slog` ghi đồng thời ra `os.Stdout` và file log (`logs/app.log`) có xoay vòng theo dung lượng (`LOG_MAX_SIZE_MB`, `LOG_MAX_BACKUPS`).
 
 ---
 
@@ -91,85 +96,136 @@
 
 ```
 exam-system-mvp/
-├── ARCHITECTURE_AND_REPORT.md   # Báo cáo kiến trúc và đặc tả kỹ thuật chi tiết
-├── README.md                    # Tài liệu hướng dẫn sử dụng và khởi chạy
-├── docker-compose.yml           # Cấu hình container 3 tầng (PostgreSQL 15, Go Backend, Nginx Frontend)
-├── backend/                     # Backend API (Golang Gin)
-│   ├── Dockerfile               # Multi-stage Docker build cho Backend (<20MB)
+├── ARCHITECTURE_AND_REPORT.md        # Báo cáo kiến trúc và đặc tả kỹ thuật chi tiết
+├── README.md                         # Tài liệu hướng dẫn sử dụng và khởi chạy
+├── docker-compose.yml                # Cấu hình container 3 tầng (PostgreSQL 15, Go Backend, Nginx Frontend)
+├── docs/
+│   ├── openapi.yaml                  # Đặc tả OpenAPI 3.0.3 (50 paths, 101 schemas)
+│   └── exam_system_postman_collection.json # Postman Collection
+├── backend/                          # Backend API (Golang Gin)
+│   ├── Dockerfile                    # Multi-stage Docker build cho Backend
+│   ├── .env.example                  # Mẫu biến môi trường đầy đủ
+│   ├── apperror/
+│   │   ├── catalog.go                # Danh mục mã lỗi tập trung & phân tách lỗi nội bộ/client
+│   │   └── catalog_test.go
 │   ├── config/
-│   │   └── database.go          # Kết nối CSDL PostgreSQL/SQLite, bật WAL Mode
-│   ├── dto/                     # Data Transfer Objects & Safe Schemas
-│   ├── handlers/
-│   │   ├── anti_cheat_audit.go  # Xử lý vi phạm chuyển tab, audit log, xuất CSV
-│   │   ├── appeal_handler.go    # Xử lý đơn khiếu nại, phúc khảo điểm
-│   │   ├── auth.go              # Đăng ký, đăng nhập, mã hóa bcrypt, JWT
-│   │   ├── classroom.go         # API nghiệp vụ lớp học phần và Sổ điểm
-│   │   ├── exam_handler.go      # Quản lý đề thi, câu hỏi và xuất bản
-│   │   ├── exam_taking_handler.go # Phòng thi trực tuyến, auto-save, nộp bài
-│   │   ├── history_appeals.go   # Lịch sử thi, quy trình xử lý đơn phúc khảo
-│   │   ├── notifications.go     # Thông báo nội bộ, đánh dấu đã đọc
-│   │   ├── schedule.go          # Lịch thi và thời khóa biểu
-│   │   ├── teacher_crud.go      # CRUD đề thi, sinh viên, sửa điểm, reset bài
-│   │   └── user.go              # Hồ sơ, danh bạ, phân quyền người dùng
+│   │   ├── config.go                 # Config tập trung & Config.Validate() (chặn JWT yếu ở prod)
+│   │   ├── config_test.go
+│   │   └── database.go               # Kết nối PostgreSQL/SQLite, pool, SQLite FK/WAL/busy_timeout
+│   ├── docs/                         # Tài liệu Swagger tự sinh từ swag init
+│   │   ├── docs.go
+│   │   ├── swagger.json
+│   │   └── swagger.yaml
+│   ├── dto/                          # Typed Request/Response DTOs (auth, exam, classroom, appeal, user, notification)
+│   ├── handlers/                     # HTTP Handlers nhận Service qua DI
+│   │   ├── appeal_handler.go
+│   │   ├── auth.go
+│   │   ├── classroom.go
+│   │   ├── exam_handler.go
+│   │   ├── exam_taking_handler.go
+│   │   ├── helpers.go                # parseUintParam, bindOptionalJSON
+│   │   ├── notifications.go
+│   │   └── user.go
+│   ├── i18n/
+│   │   ├── i18n.go                   # Parse Accept-Language & middleware Content-Language
+│   │   ├── messages.go               # Từ điển thông báo VI / EN
+│   │   └── i18n_test.go
+│   ├── logger/
+│   │   ├── trace.go                  # TraceID context helpers
+│   │   ├── logger.go                 # slog dual stdout + rotating file writer & traceHandler
+│   │   ├── gorm.go                   # GORM slog adapter gắn trace_id & slow query threshold
+│   │   └── logger_test.go
 │   ├── middleware/
-│   │   ├── auth.go              # Xác thực JWT, phân quyền Teacher/Student
-│   │   ├── ratelimit.go         # Rate limiter 15 req/phút/IP
-│   │   └── security.go          # Security headers, giới hạn body 2MB
+│   │   ├── auth.go                   # AuthRequired (JWT + kiểm tra Single Active Session/token_version) & RequireRole
+│   │   ├── logger.go                 # RequestIDMiddleware (X-Trace-ID / X-Request-ID), LoggerMiddleware, RecoveryMiddleware
+│   │   ├── ratelimit.go              # Rate limiter theo IP (sliding window)
+│   │   ├── security.go               # Security headers & MaxBytesReader (413)
+│   │   └── middleware_test.go
 │   ├── models/
-│   │   ├── migrate.go           # AutoMigrate 10 bảng, tạo composite unique index
-│   │   ├── models.go            # GORM Structs (Users, Exams, Classrooms,...)
-│   │   └── seed.go              # Dữ liệu mẫu (tài khoản demo, đề thi IT2026)
-│   ├── repository/              # Data Access Layer & DB Transactions
+│   │   ├── migrate.go                # AutoMigrate 10 bảng, tạo unique indexes (kể cả submission_id)
+│   │   ├── models.go                 # GORM Structs (Users, Exams, Questions, ExamAttempts, Appeals, Classrooms,...)
+│   │   └── seed.go                   # Dữ liệu mẫu (tài khoản demo, đề thi IT2026)
+│   ├── repository/                   # Data Access Layer & Transaction nguyên tử (WithContext)
+│   ├── response/
+│   │   ├── response.go               # Envelope chuẩn, i18n & Error Catalog mapper (413/400/403/409/500)
+│   │   └── response_test.go
 │   ├── router/
-│   │   └── router.go            # Định tuyến API, cấu hình CORS và middleware
-│   ├── service/                 # Tầng logic nghiệp vụ độc lập
+│   │   └── router.go                 # Định tuyến API, SetTrustedProxies, CORS (Accept-Language, X-Trace-ID)
+│   ├── server/
+│   │   ├── server.go                 # Khởi tạo Engine, http.Server timeouts, DI handlers & workers
+│   │   └── server_test.go
+│   ├── service/                      # Tầng logic nghiệp vụ độc lập
 │   ├── utils/
-│   │   └── helpers.go           # Hàm tiện ích (random code, shuffle slice)
-│   ├── main.go                  # Entrypoint server (cổng 8081)
-│   └── main_test.go             # 26 kịch bản kiểm thử tích hợp tự động
-└── frontend/                    # Frontend SPA (React 19 Vite)
-    ├── Dockerfile               # Multi-stage Docker build cho Frontend
-    ├── nginx.conf               # Nginx reverse proxy, security headers & Gzip
+│   │   └── helpers.go                # JWT với SessionID/TokenVersion & crypto/rand ExamCode
+│   ├── validator/
+│   │   ├── rules.go                  # Tập trung các rule kiểm tra dữ liệu đầu vào
+│   │   ├── binding.go                # Custom Gin validators & format lỗi theo json tag
+│   │   └── validator_test.go
+│   ├── main.go                       # Entrypoint server (cổng 8081)
+│   ├── main_test.go                  # Kiểm thử tích hợp toàn luồng
+│   ├── concurrency_test.go           # Kiểm thử concurrency (Save/Submit/Violation/Start/Publish) & SQLite FK
+│   └── security_rules_test.go        # Kiểm thử chốt nghiệp vụ 1A–6A, CSV Injection & TrustedProxies
+└── frontend/                         # Frontend SPA (React 19 Vite)
+    ├── Dockerfile                    # Multi-stage Docker build cho Frontend
+    ├── nginx.conf                    # Nginx reverse proxy, security headers & Gzip
     ├── src/
     │   ├── api/
-    │   │   ├── axios.js         # Axios BaseURL thích ứng Docker/Local & JWT Interceptor
-    │   │   └── endpoints.js     # Khai báo các hàm gọi API (Auth, Teacher, Student, Class,...)
+    │   │   ├── axios.js              # Axios BaseURL, Accept-Language, AUTH_SESSION_REVOKED & trace_id on 5xx
+    │   │   └── endpoints.js          # API wrappers có phân trang & helper fetchAllPages
     │   ├── components/
-    │   │   ├── NotificationDropdown.jsx # Menu thông báo (polling 5s, deep-link navigate)
+    │   │   ├── NotificationDropdown.jsx # Menu thông báo (polling 5s, tải thêm theo trang, deep-link)
+    │   │   ├── PaginationBar.jsx        # Thanh phân trang tái sử dụng
     │   │   ├── ProtectedRoute.jsx       # Bảo vệ route theo vai trò đăng nhập
     │   │   ├── Spinner.jsx              # Loading spinner
     │   │   ├── StudentLayout.jsx        # Layout Sidebar sinh viên kèm theme toggle
     │   │   ├── TeacherLayout.jsx        # Layout Sidebar giảng viên kèm theme toggle
     │   │   └── ThemeToggle.jsx          # Nút chuyển đổi Dark / Light mode
     │   ├── contexts/
-    │   │   ├── AuthContext.jsx  # Quản lý phiên đăng nhập và dữ liệu người dùng
-    │   │   └── ThemeContext.jsx # Quản lý trạng thái theme Dark / Light toàn cục
+    │   │   ├── AuthContext.jsx       # Quản lý phiên đăng nhập & đồng bộ forced-logout
+    │   │   └── ThemeContext.jsx      # Quản lý trạng thái theme Dark / Light toàn cục
     │   ├── pages/
-    │   │   ├── LoginPage.jsx            # Đăng nhập
+    │   │   ├── LoginPage.jsx            # Đăng nhập & hiển thị thông báo thu hồi phiên
     │   │   ├── RegisterPage.jsx         # Đăng ký tài khoản sinh viên
-    │   │   ├── ProfilePage.jsx          # Hồ sơ cá nhân (Avatar URL/Base64, Bio, Đổi mật khẩu)
-    │   │   ├── DirectoryPage.jsx        # Danh bạ người dùng, tra cứu và đổi vai trò
-    │   │   ├── ClassroomsPage.jsx       # Danh sách lớp học (Tạo lớp / Tham gia bằng mã)
+    │   │   ├── ProfilePage.jsx          # Hồ sơ cá nhân & tự động đăng xuất khi đổi mật khẩu
+    │   │   ├── DirectoryPage.jsx        # Danh bạ người dùng có phân trang
+    │   │   ├── ClassroomsPage.jsx       # Danh sách lớp học có phân trang
     │   │   ├── ClassDetailPage.jsx      # Chi tiết lớp (Thành viên, Đề thi & Sổ điểm tổng hợp)
     │   │   ├── ExamSchedulePage.jsx     # Thời khóa biểu và lịch thi
     │   │   ├── student/
-    │   │   │   ├── ExamResultPage.jsx          # Kết quả thi và cảnh báo vi phạm
-    │   │   │   ├── ExamTakingPage.jsx          # Giao diện phòng thi (Question Palette & Offline Cache)
-    │   │   │   ├── StudentGradesPage.jsx       # Bảng điểm cá nhân, biểu đồ GPA & Cảnh báo học vụ
-    │   │   │   ├── StudentHistoryDetailPage.jsx# Xem lại bài làm, gửi đơn phúc khảo
-    │   │   │   ├── StudentHistoryPage.jsx      # Danh sách lịch sử bài thi
-    │   │   │   └── StudentHomePage.jsx         # Đề thi đang mở, vào thi bằng mã đề
+    │   │   │   ├── ExamResultPage.jsx          # Kết quả thi (ẩn đáp án/is_correct trước end_time)
+    │   │   │   ├── ExamTakingPage.jsx          # Phòng thi, Question Palette, Offline Cache & đồng bộ 409
+    │   │   │   ├── StudentGradesPage.jsx       # Bảng điểm cá nhân (tải đủ trang), biểu đồ GPA & Cảnh báo
+    │   │   │   ├── StudentHistoryDetailPage.jsx# Xem lại bài làm (3B), lịch sử phúc khảo
+    │   │   │   ├── StudentHistoryPage.jsx      # Lịch sử bài thi & giới hạn 1 đơn phúc khảo (5A)
+    │   │   │   └── StudentHomePage.jsx         # Đề thi đang mở có phân trang, vào thi bằng mã đề
     │   │   └── teacher/
     │   │       ├── ExamAppealsTab.jsx          # Xử lý đơn phúc khảo
     │   │       ├── TeacherExamDetailPage.jsx   # Chi tiết đề thi, câu hỏi, bảng điểm
-    │   │       ├── TeacherExamsPage.jsx        # Danh sách đề thi và gán lớp học
+    │   │       ├── TeacherExamsPage.jsx        # Danh sách đề thi có phân trang & sửa thông tin an toàn 1A
     │   │       ├── TeacherResultsPage.jsx      # Bảng điểm, sửa điểm, reset bài, xuất CSV
-    │   │       └── TeacherStudentsPage.jsx     # Quản lý danh sách sinh viên
-    │   ├── App.jsx              # Cấu hình routes và SharedRoleLayout
-    │   └── main.jsx             # React entrypoint
+    │   │       └── TeacherStudentsPage.jsx     # Quản lý sinh viên trong phạm vi GV (có phân trang)
+    │   ├── App.jsx                   # Cấu hình routes và SharedRoleLayout
+    │   └── main.jsx                  # React entrypoint
     ├── package.json
-    └── vite.config.js           # Vite dev server (cổng 5173)
+    └── vite.config.js                # Vite dev server (cổng 5173)
 ```
+
+---
+
+## Cấu hình biến môi trường (Backend)
+
+Sao chép `backend/.env.example` thành `backend/.env` khi chạy local hoặc cấu hình trong `docker-compose.yml`:
+
+| Nhóm | Biến môi trường | Mặc định | Mô tả |
+| :--- | :--- | :--- | :--- |
+| **Ứng dụng** | `APP_ENV` | `development` | `development` \| `staging` \| `production` \| `test` (`production` chặn `JWT_SECRET` yếu) |
+| **HTTP Server** | `SERVER_PORT`, `SERVER_*_TIMEOUT_SECONDS` | `8081`, `10`/`30`/`30`/`60`/`5` | Cổng và timeout `ReadHeader`, `Read`, `Write`, `Idle`, `Shutdown` |
+| **Database** | `DB_DRIVER`, `DB_PATH`, `DB_HOST`..`DB_NAME` | `postgres` (Docker) / `sqlite` | Driver CSDL và thông số kết nối |
+| **DB Pool / SQLite** | `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_BUSY_TIMEOUT_MS`, `DB_SLOW_QUERY_THRESHOLD_MS` | `25`, `5`, `5000`, `200` | Giới hạn connection pool, SQLite `busy_timeout`, ngưỡng log slow query (ms) |
+| **JWT** | `JWT_SECRET`, `JWT_EXPIRY_HOURS` | `change_me_in_production`, `24` | Khóa ký HS256 (bắt buộc tối thiểu 32 ký tự và khác mặc định ở `production`) |
+| **Bảo mật & Proxy** | `SECURITY_MAX_BODY_BYTES`, `TRUSTED_PROXIES`, `RATE_LIMIT_*` | `2097152`, rỗng, `15`/`60s` | Giới hạn body (2MB), danh sách IP/CIDR proxy tin cậy, ngưỡng rate limit |
+| **Nghiệp vụ thi** | `EXAM_SAVE_GRACE_PERIOD_SECONDS`, `EXAM_MAX_VIOLATIONS`, `APPEAL_WINDOW_DAYS` | `5`, `3`, `14` | Thời gian ân hạn lưu bài, ngưỡng vi phạm thu bài, số ngày mở phúc khảo |
+| **Logging** | `LOG_LEVEL`, `LOG_FORMAT`, `LOG_FILE_PATH`, `LOG_MAX_SIZE_MB`, `LOG_MAX_BACKUPS` | `info`, `json`, `logs/app.log`, `10`, `5` | Mức log, định dạng `json`/`text`, file log ghi song song stdout + xoay vòng |
 
 ---
 
@@ -251,12 +307,22 @@ Mã đề thi mẫu có sẵn: **`IT2026`** (Kiểm tra Kiến thức Lập trì
 
 ## Chạy kiểm thử tự động
 
-Chạy 26 kịch bản kiểm thử tích hợp toàn diện trong backend:
+Chạy kiểm tra tĩnh, build và toàn bộ bộ test tích hợp + đơn vị + concurrency/security trong backend:
 ```bash
 cd backend
-go test -v ./...
+go vet ./...
+go build ./...
+go test -count=1 ./...
+go test -race -count=1 ./apperror ./config ./handlers ./i18n ./logger ./middleware ./response ./server ./validator
 ```
-Tất cả các test case đều chạy trên SQLite in-memory với các bảng và ràng buộc tương tự môi trường thật.
+Tất cả các test case đều chạy cô lập trên SQLite với `PRAGMA foreign_keys = ON`, WAL mode và các ràng buộc tương tự PostgreSQL.
+
+Kiểm tra lint & build cho Frontend:
+```bash
+cd frontend
+npm run lint
+npm run build
+```
 
 ---
 
@@ -277,5 +343,5 @@ Tài liệu đặc tả API được đặt trong thư mục `docs/`:
    - Sinh lại Swagger docs sau khi sửa API:
      ```bash
      cd backend
-     swag init -g main.go -o docs --parseDependency --parseInternal
+     swag init -g main.go -o docs --parseInternal --parseDependency=false
      ```

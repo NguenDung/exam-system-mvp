@@ -38,6 +38,15 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
+    const handleForcedLogout = () => {
+      setHasToken(false);
+      setUser(null);
+    };
+    window.addEventListener('app:auth-logout', handleForcedLogout);
+    return () => window.removeEventListener('app:auth-logout', handleForcedLogout);
+  }, []);
+
+  useEffect(() => {
     const token = localStorage.getItem('token');
     if (!token) return;
     profileAPI.getProfile()

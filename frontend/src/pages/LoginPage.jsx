@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { AUTH_NOTICE_KEY } from '../api/axios';
 import { authAPI } from '../api/endpoints';
 import { useAuth } from '../contexts/AuthContext';
 import Spinner from '../components/Spinner';
@@ -16,8 +17,21 @@ export default function LoginPage() {
   const [form, setForm] = useState({ email: '', password: '' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [sessionNotice, setSessionNotice] = useState('');
   const { login } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    try {
+      const notice = sessionStorage.getItem(AUTH_NOTICE_KEY);
+      if (notice) {
+        setSessionNotice(notice);
+        sessionStorage.removeItem(AUTH_NOTICE_KEY);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
 
   const handleChange = (e) => {
     setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
@@ -67,6 +81,12 @@ export default function LoginPage() {
 
       <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-md">
         <div className="bg-white dark:bg-slate-900 py-8 px-6 sm:px-8 shadow-sm border border-slate-200/90 dark:border-slate-800 rounded-xl">
+          {sessionNotice && (
+            <div role="alert" className="mb-5 p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg text-amber-800 dark:text-amber-200 text-xs leading-relaxed">
+              {sessionNotice}
+            </div>
+          )}
+
           {/* Demo quick fill */}
           <div className="mb-6 p-3 bg-slate-50/80 dark:bg-slate-800/60 rounded-lg border border-slate-200/70 dark:border-slate-700">
             <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2">

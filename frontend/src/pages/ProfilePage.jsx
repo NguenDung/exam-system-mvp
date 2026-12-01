@@ -1,9 +1,12 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { AUTH_NOTICE_KEY } from '../api/axios';
 import { profileAPI } from '../api/endpoints';
 
 export default function ProfilePage() {
-  const { user, updateUser } = useAuth();
+  const { user, updateUser, logout } = useAuth();
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -121,11 +124,25 @@ export default function ProfilePage() {
         avatar_url: formData.avatar_url,
       };
 
-      if (formData.new_password) {
+      const changedPassword = Boolean(formData.new_password);
+      if (changedPassword) {
         payload.password = formData.new_password;
       }
 
       const { data } = await profileAPI.updateProfile(payload);
+      if (changedPassword) {
+        try {
+          sessionStorage.setItem(
+            AUTH_NOTICE_KEY,
+            'Đổi mật khẩu thành công. Toàn bộ phiên đăng nhập cũ đã bị thu hồi — vui lòng đăng nhập lại bằng mật khẩu mới.'
+          );
+        } catch {
+          // Ignore storage errors
+        }
+        logout();
+        navigate('/login', { replace: true });
+        return;
+      }
       if (data.user) {
         updateUser({
           ...user,

@@ -235,15 +235,23 @@ export default function StudentHistoryPage() {
                           Chi tiết
                         </button>
                         <button
-                          disabled={item.appeal_status === 'PENDING'}
-                          title={item.appeal_status === 'PENDING' ? 'Đơn phúc khảo đang chờ xử lý' : 'Gửi đơn phúc khảo'}
+                          disabled={item.appeal_count >= 1 || (item.appeal_status && item.appeal_status !== 'NOT_SUBMITTED')}
+                          title={
+                            item.appeal_count >= 1 || (item.appeal_status && item.appeal_status !== 'NOT_SUBMITTED')
+                              ? 'Mỗi bài thi chỉ được gửi tối đa 1 đơn phúc khảo'
+                              : 'Gửi đơn phúc khảo (sau khi kết thúc thời gian thi)'
+                          }
                           onClick={() => {
                             setNotice('');
                             setSelectedSubmission(item);
                           }}
                           className="btn-secondary btn-sm disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                          {item.appeal_status === 'PENDING' ? 'Đang phúc khảo' : 'Phúc khảo'}
+                          {item.appeal_status === 'PENDING'
+                            ? 'Đang phúc khảo'
+                            : item.appeal_count >= 1 || (item.appeal_status && item.appeal_status !== 'NOT_SUBMITTED')
+                            ? 'Đã phúc khảo'
+                            : 'Phúc khảo'}
                         </button>
                       </div>
                     </td>

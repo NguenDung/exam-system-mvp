@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { studentAPI, scheduleAPI, classroomAPI } from '../../api/endpoints';
+import { studentAPI, scheduleAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
+import PaginationBar from '../../components/PaginationBar';
 
 const STATUS_LABELS = {
   not_attempted: { label: 'Chưa thi', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700' },
@@ -22,6 +23,8 @@ export default function StudentHomePage() {
   const [lookupError, setLookupError] = useState('');
 
   const [availableExams, setAvailableExams] = useState([]);
+  const [examPage, setExamPage] = useState(1);
+  const [examPagination, setExamPagination] = useState({ page: 1, page_size: 20, total: 0, total_pages: 1 });
   const [availableLoading, setAvailableLoading] = useState(true);
   const [availableError, setAvailableError] = useState('');
 
@@ -38,23 +41,25 @@ export default function StudentHomePage() {
   const [startingLoading, setStartingLoading] = useState(false);
   const [actionError, setActionError] = useState('');
 
-  const fetchDashboardData = useCallback(async () => {
+  const fetchAvailable = useCallback(async (targetPage = examPage) => {
     setAvailableLoading(true);
-    setAttemptsLoading(true);
     setAvailableError('');
-
     try {
-      const { data } = await studentAPI.getAvailableExams();
+      const { data } = await studentAPI.getAvailableExams({ page: targetPage, page_size: 20 });
       setAvailableExams(data.exams || []);
+      setExamPagination(data.pagination || { page: targetPage, page_size: 20, total: (data.exams || []).length, total_pages: 1 });
     } catch (err) {
       setAvailableError(err.response?.data?.error || 'Không thể tải danh sách bài thi đang mở.');
     } finally {
       setAvailableLoading(false);
     }
+  }, [examPage]);
 
+  const fetchSidebarWidgets = useCallback(async () => {
+    setAttemptsLoading(true);
     try {
-      const { data } = await studentAPI.listAttempts();
-      setAttempts(data.attempts || []);
+      const allAttempts = await fetchAllPages(studentAPI.listAttempts, 'attempts');
+      setAttempts(allAttempts);
     } catch {
       setAttempts([]);
     } finally {
@@ -72,7 +77,7 @@ export default function StudentHomePage() {
     }
 
     try {
-      const { data } = await classroomAPI.list();
+      const { data } = await classroomAPI.list({ page: 1, page_size: 5 });
       const list = data.classrooms || data.classes || [];
       setClasses(Array.isArray(list) ? list.slice(0, 3) : []);
     } catch {
@@ -80,9 +85,18 @@ export default function StudentHomePage() {
     }
   }, []);
 
+  const fetchDashboardData = useCallback(() => {
+    fetchAvailable(examPage);
+    fetchSidebarWidgets();
+  }, [fetchAvailable, fetchSidebarWidgets, examPage]);
+
   useEffect(() => {
-    fetchDashboardData();
-  }, [fetchDashboardData]);
+    fetchAvailable(examPage);
+  }, [fetchAvailable, examPage]);
+
+  useEffect(() => {
+    fetchSidebarWidgets();
+  }, [fetchSidebarWidgets]);
 
   const handleLookup = async (e) => {
     e.preventDefault();
@@ -441,6 +455,12 @@ export default function StudentHomePage() {
                 })}
               </div>
             )}
+            <PaginationBar
+              pagination={examPagination}
+              onPageChange={setExamPage}
+              itemLabel="đề thi"
+              loading={availableLoading}
+            />
           </div>
 
           {/* Recent Attempts Quick View */}

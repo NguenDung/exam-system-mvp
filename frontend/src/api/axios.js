@@ -1,40 +1,68 @@
 import axios from 'axios';
 
+export const AUTH_NOTICE_KEY = 'auth_notice';
+
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '/api' : 'http://localhost:8081/api'),
-  headers: { 'Content-Type': 'application/json' },
+  headers: {
+    'Content-Type': 'application/json',
+    'Accept-Language': 'vi',
+  },
   timeout: 10000,
 });
 
-// Attach bearer JWT token from local storage.
+// Attach bearer JWT token and Accept-Language header on every request.
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    if (!config.headers['Accept-Language']) {
+      config.headers['Accept-Language'] = 'vi';
+    }
     return config;
   },
   (error) => Promise.reject(error)
 );
 
-// Clear local session and redirect to login on 401 responses,
-// and attach request_id on 5xx responses to help users report server issues.
+// Handle 401 session expiration / single-session revocation (2A),
+// and attach trace_id/request_id on 5xx responses to help users report server issues.
 api.interceptors.response.use(
   (response) => response,
   (error) => {
     const payload = error.response?.data;
-    const reqId = payload?.request_id || error.response?.headers?.['x-request-id'];
-    if (error.response?.status >= 500 && payload?.error && reqId && !String(payload.error).includes(reqId)) {
-      payload.error = `${payload.error} (Mã tra cứu: ${reqId})`;
+    const traceId =
+      payload?.trace_id ||
+      payload?.request_id ||
+      error.response?.headers?.['x-trace-id'] ||
+      error.response?.headers?.['x-request-id'];
+
+    if (error.response?.status >= 500 && payload && typeof payload === 'object') {
+      const baseMsg = payload.error || 'Lỗi hệ thống nội bộ. Vui lòng thử lại sau.';
+      if (traceId && !String(baseMsg).includes(traceId)) {
+        payload.error = `${baseMsg} (Mã tra cứu: ${traceId})`;
+      }
     }
 
     if (error.response?.status === 401) {
       const reqUrl = error.config?.url || '';
       if (!reqUrl.includes('/auth/login')) {
+        const notice =
+          payload?.code === 'AUTH_SESSION_REVOKED'
+            ? (payload?.error || 'Phiên đăng nhập đã hết hiệu lực do đăng nhập trên thiết bị khác hoặc mật khẩu đã được thay đổi. Vui lòng đăng nhập lại.')
+            : (payload?.error || 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+        try {
+          sessionStorage.setItem(AUTH_NOTICE_KEY, notice);
+        } catch {
+          // Ignore storage quota errors
+        }
         localStorage.removeItem('token');
         localStorage.removeItem('user');
-        window.location.href = '/login';
+        window.dispatchEvent(new CustomEvent('app:auth-logout', { detail: { code: payload?.code, notice } }));
+        if (window.location.pathname !== '/login') {
+          window.location.href = '/login';
+        }
       }
     }
     return Promise.reject(error);

@@ -1,12 +1,16 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { teacherAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
+import PaginationBar from '../../components/PaginationBar';
 
 export default function TeacherStudentsPage() {
   const [students, setStudents] = useState([]);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, page_size: 20, total: 0, total_pages: 1 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeQuery, setActiveQuery] = useState('');
 
   // Modals state
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -22,26 +26,31 @@ export default function TeacherStudentsPage() {
     password: '',
   });
 
-  const fetchStudents = async (query = '') => {
+  const fetchStudents = useCallback(async (query = activeQuery, targetPage = page) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await teacherAPI.listStudents(query ? { q: query } : {});
-      setStudents(res.data.students || res.data.data || []);
+      const params = { page: targetPage, page_size: 20 };
+      if (query) params.q = query;
+      const res = await teacherAPI.listStudents(params);
+      const list = res.data.students || res.data.data || [];
+      setStudents(list);
+      setPagination(res.data.pagination || { page: targetPage, page_size: 20, total: list.length, total_pages: 1 });
     } catch (err) {
       setError(err.response?.data?.error || 'Không thể tải danh sách sinh viên');
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeQuery, page]);
 
   useEffect(() => {
-    fetchStudents();
-  }, []);
+    fetchStudents(activeQuery, page);
+  }, [fetchStudents, activeQuery, page]);
 
   const handleSearch = (e) => {
     e.preventDefault();
-    fetchStudents(searchQuery);
+    setPage(1);
+    setActiveQuery(searchQuery.trim());
   };
 
   const openCreateModal = () => {
@@ -57,7 +66,7 @@ export default function TeacherStudentsPage() {
     try {
       await teacherAPI.createStudent(formData);
       setShowCreateModal(false);
-      fetchStudents(searchQuery);
+      fetchStudents(activeQuery, page);
     } catch (err) {
       setModalError(err.response?.data?.error || 'Lỗi khi tạo tài khoản sinh viên');
     } finally {
@@ -90,7 +99,7 @@ export default function TeacherStudentsPage() {
       }
       await teacherAPI.updateStudent(editingStudent.id, payload);
       setEditingStudent(null);
-      fetchStudents(searchQuery);
+      fetchStudents(activeQuery, page);
     } catch (err) {
       setModalError(err.response?.data?.error || 'Lỗi khi cập nhật thông tin sinh viên');
     } finally {
@@ -105,7 +114,7 @@ export default function TeacherStudentsPage() {
     try {
       await teacherAPI.deleteStudent(deletingStudent.id);
       setDeletingStudent(null);
-      fetchStudents(searchQuery);
+      fetchStudents(activeQuery, page);
     } catch (err) {
       setModalError(err.response?.data?.error || 'Lỗi khi xóa tài khoản sinh viên');
     } finally {
@@ -148,7 +157,8 @@ export default function TeacherStudentsPage() {
             type="button"
             onClick={() => {
               setSearchQuery('');
-              fetchStudents('');
+              setActiveQuery('');
+              setPage(1);
             }}
             className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
           >
@@ -221,6 +231,7 @@ export default function TeacherStudentsPage() {
               ))}
             </tbody>
           </table>
+          <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel="sinh viên" loading={loading} />
         </div>
       )}
 

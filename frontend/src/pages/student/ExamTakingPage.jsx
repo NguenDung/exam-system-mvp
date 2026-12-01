@@ -91,7 +91,7 @@ function OneMinuteWarningModal({ onDismiss }) {
   );
 }
 
-function ViolationWarningModal({ count, onDismiss }) {
+function ViolationWarningModal({ count, maxViolations = 3, onDismiss }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
       <div
@@ -108,10 +108,10 @@ function ViolationWarningModal({ count, onDismiss }) {
             Hệ thống phát hiện bạn vừa rời khỏi màn hình làm bài thi (Chuyển tab hoặc thu nhỏ trình duyệt).
           </p>
           <p className="font-semibold text-red-800 dark:text-red-300">
-            Số lần vi phạm đã ghi nhận: {count} / 3 lần.
+            Số lần vi phạm đã ghi nhận: {count} / {maxViolations} lần.
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Lưu ý: Nếu vi phạm đạt 3 lần, bài thi sẽ bị hệ thống tự động khóa và thu bài ngay lập tức.
+            Lưu ý: Nếu vi phạm đạt {maxViolations} lần, bài thi sẽ bị hệ thống tự động khóa và thu bài ngay lập tức.
           </p>
         </div>
         <button onClick={onDismiss} className="btn-primary w-full py-2.5">
@@ -170,6 +170,7 @@ export default function ExamTakingPage() {
   const [submitting, setSubmitting] = useState(false);
   const [showTimeWarning, setShowTimeWarning] = useState(false);
   const [violationCount, setViolationCount] = useState(0);
+  const [maxViolations, setMaxViolations] = useState(3);
   const [showViolationWarning, setShowViolationWarning] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [submitError, setSubmitError] = useState('');
@@ -296,16 +297,15 @@ export default function ExamTakingPage() {
       }
     } catch (err) {
       const payload = err.response?.data;
-      if (payload?.auto_submitted && (payload?.attempt?.id || attempt.id)) {
+      const alreadySubmitted =
+        payload?.auto_submitted ||
+        payload?.attempt?.status === 'completed' ||
+        (err.response?.status === 409 &&
+          (payload?.code === 'EXAM_ALREADY_SUBMITTED' || payload?.code === 'EXAM_SUBMISSION_WINDOW_CLOSED'));
+      if (alreadySubmitted) {
         autoSubmittedRef.current = true;
         clearAttemptCache(payload?.attempt?.id || attempt.id);
-        navigate(`/student/attempts/${payload.attempt?.id || attempt.id}/result`, { replace: true });
-        return;
-      }
-      if (payload?.attempt?.status === 'completed') {
-        autoSubmittedRef.current = true;
-        clearAttemptCache(payload.attempt.id);
-        navigate(`/student/attempts/${payload.attempt.id}/result`, { replace: true });
+        navigate(`/student/attempts/${payload?.attempt?.id || attempt.id}/result`, { replace: true });
         return;
       }
       if (seq === saveSeqRef.current) {
@@ -316,6 +316,14 @@ export default function ExamTakingPage() {
       saveStatusTimerRef.current = setTimeout(() => setSaveStatus(''), 2500);
     }
   }, [attempt, submitting, navigate, clearAttemptCache]);
+
+  useEffect(() => {
+    return () => {
+      if (saveStatusTimerRef.current) {
+        clearTimeout(saveStatusTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!attempt) return;
@@ -364,23 +372,34 @@ export default function ExamTakingPage() {
     try {
       const { data } = await studentAPI.recordViolation(attempt.id, { reason });
       const currentViolations = data.violation_count !== undefined ? data.violation_count : (violationCount + 1);
+      const effectiveLimit = data.max_violations || maxViolations;
+      if (data.max_violations) {
+        setMaxViolations(data.max_violations);
+      }
       setViolationCount(currentViolations);
 
-      if (data.auto_submitted || currentViolations >= 3) {
+      if (data.auto_submitted || currentViolations >= effectiveLimit) {
         autoSubmittedRef.current = true;
         clearAttemptCache(attempt.id);
         navigate(`/student/attempts/${attempt.id}/result`, {
           replace: true,
-          state: { violationNotice: 'Bài thi đã tự động khóa và thu bài do thí sinh vi phạm quy chế rời màn hình làm bài 3 lần.' }
+          state: { violationNotice: `Bài thi đã tự động khóa và thu bài do thí sinh vi phạm quy chế rời màn hình làm bài ${effectiveLimit} lần.` }
         });
         return;
       }
 
       setShowViolationWarning(true);
     } catch (err) {
+      const payload = err.response?.data;
+      if (err.response?.status === 409 && payload?.code === 'EXAM_ALREADY_SUBMITTED') {
+        autoSubmittedRef.current = true;
+        clearAttemptCache(attempt.id);
+        navigate(`/student/attempts/${attempt.id}/result`, { replace: true });
+        return;
+      }
       console.error('Không thể ghi nhận vi phạm:', err);
     }
-  }, [attempt, submitting, violationCount, navigate, clearAttemptCache]);
+  }, [attempt, submitting, violationCount, maxViolations, navigate, clearAttemptCache]);
 
   useEffect(() => {
     if (!attempt || attempt.status === 'completed') return;
@@ -439,7 +458,8 @@ export default function ExamTakingPage() {
       const alreadyDone =
         payload?.attempt?.status === 'completed' ||
         payload?.auto_submitted ||
-        (err.response?.status === 400 && /already submitted/i.test(payload?.error || ''));
+        (err.response?.status === 409 &&
+          (payload?.code === 'EXAM_ALREADY_SUBMITTED' || payload?.code === 'EXAM_SUBMISSION_WINDOW_CLOSED'));
       if (alreadyDone) {
         clearAttemptCache(payload?.attempt?.id || attempt.id);
         navigate(`/student/attempts/${payload?.attempt?.id || attempt.id}/result`, { replace: true });
@@ -547,7 +567,7 @@ export default function ExamTakingPage() {
           <div className="flex items-center gap-4">
             {violationCount > 0 && (
               <span className="text-xs px-2 py-0.5 rounded font-medium bg-red-100 text-red-800 border border-red-200">
-                Vi phạm: {violationCount}/3
+                Vi phạm: {violationCount}/{maxViolations}
               </span>
             )}
             {saveStatus === 'saving' && <span className="text-xs text-slate-300">Đang lưu...</span>}
@@ -774,6 +794,7 @@ export default function ExamTakingPage() {
       {showViolationWarning && !submitting && (
         <ViolationWarningModal
           count={violationCount}
+          maxViolations={maxViolations}
           onDismiss={() => setShowViolationWarning(false)}
         />
       )}

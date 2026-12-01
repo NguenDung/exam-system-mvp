@@ -1,10 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { directoryAPI, teacherAPI } from '../api/endpoints';
+import PaginationBar from '../components/PaginationBar';
 
 export default function DirectoryPage() {
   const { user: currentUser } = useAuth();
   const [users, setUsers] = useState([]);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, page_size: 20, total: 0, total_pages: 1 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -14,18 +17,20 @@ export default function DirectoryPage() {
   const [updatingId, setUpdatingId] = useState(null);
   const [confirmRoleChange, setConfirmRoleChange] = useState(null);
 
-  const fetchDirectory = useCallback(async (silent = false) => {
+  const fetchDirectory = useCallback(async (silent = false, targetPage = page) => {
     try {
       if (!silent) {
         setLoading(true);
         setError('');
       }
-      const params = {};
+      const params = { page: targetPage, page_size: 20 };
       if (searchQuery.trim()) params.q = searchQuery.trim();
       if (roleFilter) params.role = roleFilter;
 
       const { data } = await directoryAPI.getDirectory(params);
-      setUsers(data.users || []);
+      const list = data.users || [];
+      setUsers(list);
+      setPagination(data.pagination || { page: targetPage, page_size: 20, total: list.length, total_pages: 1 });
     } catch (err) {
       setError(err.response?.data?.error || 'Không thể tải danh bạ người dùng');
     } finally {
@@ -33,14 +38,14 @@ export default function DirectoryPage() {
         setLoading(false);
       }
     }
-  }, [searchQuery, roleFilter]);
+  }, [searchQuery, roleFilter, page]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      fetchDirectory();
+      fetchDirectory(false, page);
     }, 250);
     return () => clearTimeout(timer);
-  }, [fetchDirectory]);
+  }, [fetchDirectory, page]);
 
   const requestRoleChange = (targetUser, newRole) => {
     if (targetUser.id === currentUser?.id) {
@@ -102,14 +107,20 @@ export default function DirectoryPage() {
             type="text"
             placeholder="Tìm theo họ tên, email, mã số SV/GV, khoa bộ môn..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setPage(1);
+            }}
             className="w-full text-sm px-3.5 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
           />
         </div>
         <div className="w-full sm:w-48">
           <select
             value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
+            onChange={(e) => {
+              setRoleFilter(e.target.value);
+              setPage(1);
+            }}
             className="w-full text-sm px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg focus:ring-1 focus:ring-blue-500 focus:outline-none bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200"
           >
             <option value="">Tất cả vai trò</option>
@@ -129,6 +140,7 @@ export default function DirectoryPage() {
           Không tìm thấy tài khoản nào khớp với điều kiện tìm kiếm.
         </div>
       ) : (
+        <>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {users.map((item) => {
             const initial = (item.full_name || 'U').charAt(0).toUpperCase();
@@ -226,6 +238,8 @@ export default function DirectoryPage() {
             );
           })}
         </div>
+        <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel="người dùng" loading={loading} />
+        </>
       )}
 
       {confirmRoleChange && (

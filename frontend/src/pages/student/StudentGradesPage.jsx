@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { studentAPI, classroomAPI } from '../../api/endpoints';
+import { studentAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 
 // Map 10-point score to Vietnamese university credit letter grade and 4.0 GPA scale.
@@ -34,19 +34,19 @@ export default function StudentGradesPage() {
       setLoading(true);
       try {
         const [attRes, exRes, classRes] = await Promise.allSettled([
-          studentAPI.listAttempts(),
-          studentAPI.getAvailableExams(),
-          classroomAPI.list(),
+          fetchAllPages(studentAPI.listAttempts, 'attempts'),
+          fetchAllPages(studentAPI.getAvailableExams, 'exams'),
+          fetchAllPages(classroomAPI.list, 'classes'),
         ]);
 
         if (attRes.status === 'fulfilled') {
-          setAttempts(attRes.value.data?.attempts || []);
+          setAttempts(attRes.value || []);
         }
         if (exRes.status === 'fulfilled') {
-          setAvailableExams(exRes.value.data?.exams || []);
+          setAvailableExams(exRes.value || []);
         }
         if (classRes.status === 'fulfilled') {
-          setClasses(classRes.value.data?.classes || classRes.value.data?.classrooms || []);
+          setClasses(classRes.value || []);
         }
       } finally {
         setLoading(false);

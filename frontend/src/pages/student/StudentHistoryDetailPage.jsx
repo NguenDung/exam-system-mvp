@@ -52,7 +52,7 @@ export default function StudentHistoryDetailPage() {
   }
   if (!detail) return null;
 
-  const showCorrectAnswers = detail.show_correct_answers !== false;
+  const showCorrectAnswers = Boolean(detail.show_correct_answers);
 
   return (
     <div className="space-y-6">
@@ -105,7 +105,7 @@ export default function StudentHistoryDetailPage() {
         ) : (
           <div className="space-y-4">
             {detail.answers.map((answer, index) => {
-              const canReveal = showCorrectAnswers && Boolean(answer.correct_option);
+              const canReveal = showCorrectAnswers && answer.correct_option !== undefined && answer.is_correct !== undefined;
               return (
               <article
                 key={answer.question_id}
@@ -169,6 +169,9 @@ export default function StudentHistoryDetailPage() {
                   <span>Bạn đã chọn: <strong className="text-slate-800 dark:text-slate-200">{answer.chosen_option || 'Chưa chọn'}</strong></span>
                   {canReveal && (
                     <span>Đáp án chuẩn: <strong className="text-emerald-700 dark:text-emerald-400">{answer.correct_option}</strong></span>
+                  )}
+                  {canReveal && answer.points_awarded !== undefined && (
+                    <span>Điểm đạt: <strong className="text-slate-800 dark:text-slate-200">{Number(answer.points_awarded).toFixed(2)} / {Number(answer.points).toFixed(2)}</strong></span>
                   )}
                 </div>
               </article>

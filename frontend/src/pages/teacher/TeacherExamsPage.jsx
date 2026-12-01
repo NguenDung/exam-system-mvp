@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { teacherAPI, classroomAPI } from '../../api/endpoints';
+import { teacherAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
+import PaginationBar from '../../components/PaginationBar';
 
 function toLocalDatetimeInputValue(isoString) {
   if (!isoString) return '';
@@ -39,7 +40,7 @@ function CreateExamModal({ onClose, onCreated }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    classroomAPI.list().then((res) => setClasses(res.data.classes || [])).catch(() => {});
+    fetchAllPages(classroomAPI.list, 'classes').then(setClasses).catch(() => {});
   }, []);
 
   const handleChange = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
@@ -180,7 +181,7 @@ function EditExamModal({ exam, onClose, onUpdated }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    classroomAPI.list().then((res) => setClasses(res.data.classes || [])).catch(() => {});
+    fetchAllPages(classroomAPI.list, 'classes').then(setClasses).catch(() => {});
   }, []);
 
   const handleChange = (e) => {
@@ -197,15 +198,39 @@ function EditExamModal({ exam, onClose, onUpdated }) {
     setLoading(true);
     setError('');
     try {
+      // Only send structural/schedule fields when modified so editing title/description
+      // on an exam with existing student attempts (Rule 1A) does not trigger 409 lock.
       const payload = {
         title: form.title,
         description: form.description,
-        duration: parseInt(form.duration, 10),
-        start_time: form.start_time ? new Date(form.start_time).toISOString() : exam.start_time,
-        end_time: form.end_time ? new Date(form.end_time).toISOString() : exam.end_time,
-        status: form.is_published ? 'published' : 'draft',
-        classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : 0,
       };
+
+      const parsedDuration = parseInt(form.duration, 10);
+      if (parsedDuration !== exam.duration) {
+        payload.duration = parsedDuration;
+      }
+
+      const initStart = toLocalDatetimeInputValue(exam.start_time);
+      if (form.start_time && form.start_time !== initStart) {
+        payload.start_time = new Date(form.start_time).toISOString();
+      }
+
+      const initEnd = toLocalDatetimeInputValue(exam.end_time);
+      if (form.end_time && form.end_time !== initEnd) {
+        payload.end_time = new Date(form.end_time).toISOString();
+      }
+
+      const nextStatus = form.is_published ? 'published' : 'draft';
+      if (nextStatus !== exam.status) {
+        payload.status = nextStatus;
+      }
+
+      const nextClassId = form.classroom_id ? parseInt(form.classroom_id, 10) : 0;
+      const prevClassId = exam.classroom_id || 0;
+      if (nextClassId !== prevClassId) {
+        payload.classroom_id = nextClassId;
+      }
+
       const { data } = await teacherAPI.updateExam(exam.id, payload);
       onUpdated(data.exam);
     } catch (err) {
@@ -324,6 +349,8 @@ function EditExamModal({ exam, onClose, onUpdated }) {
 
 export default function TeacherExamsPage() {
   const [exams, setExams] = useState([]);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, page_size: 20, total: 0, total_pages: 1 });
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -333,21 +360,23 @@ export default function TeacherExamsPage() {
   const [deleteError, setDeleteError] = useState('');
   const navigate = useNavigate();
 
-  const fetchExams = async () => {
+  const fetchExams = useCallback(async (targetPage = page) => {
     setFetchError('');
+    setLoading(true);
     try {
-      const { data } = await teacherAPI.listExams();
+      const { data } = await teacherAPI.listExams({ page: targetPage, page_size: 20 });
       setExams(data.exams || []);
+      setPagination(data.pagination || { page: targetPage, page_size: 20, total: (data.exams || []).length, total_pages: 1 });
     } catch (err) {
       setFetchError(err.response?.data?.error || 'Không thể tải danh sách đề thi');
     } finally {
       setLoading(false);
     }
-  };
+  }, [page]);
 
   useEffect(() => {
-    fetchExams();
-  }, []);
+    fetchExams(page);
+  }, [fetchExams, page]);
 
   const handleCreated = (exam) => {
     setShowCreateModal(false);
@@ -388,7 +417,7 @@ export default function TeacherExamsPage() {
       {fetchError && (
         <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3.5 text-sm text-red-700 flex items-center justify-between gap-2">
           <span>{fetchError}</span>
-          <button onClick={fetchExams} className="btn-secondary btn-sm">Thử lại</button>
+          <button onClick={() => fetchExams(page)} className="btn-secondary btn-sm">Thử lại</button>
         </div>
       )}
 
@@ -400,6 +429,7 @@ export default function TeacherExamsPage() {
           <button onClick={() => setShowCreateModal(true)} className="btn-primary mx-auto">Tạo đề thi</button>
         </div>
       ) : (
+        <>
         <div className="grid gap-3.5">
           {exams.map((exam) => (
             <div
@@ -462,6 +492,8 @@ export default function TeacherExamsPage() {
             </div>
           ))}
         </div>
+        <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel="đề thi" loading={loading} />
+        </>
       )}
 
       {showCreateModal && (

@@ -6,6 +6,9 @@ export default function NotificationDropdown() {
   const [isOpen, setIsOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notifPage, setNotifPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const dropdownRef = useRef(null);
   const mutationVersionRef = useRef(0);
@@ -15,14 +18,42 @@ export default function NotificationDropdown() {
   const fetchNotifications = useCallback(async () => {
     const startVersion = mutationVersionRef.current;
     try {
-      const { data } = await notificationAPI.getAll();
+      const { data } = await notificationAPI.getAll({ page: 1, page_size: 20 });
       if (mutationVersionRef.current !== startVersion) return;
-      setNotifications(data.notifications || []);
+      const fresh = data.notifications || [];
+      setNotifications(fresh);
       setUnreadCount(data.unread_count || 0);
+      setNotifPage(1);
+      setTotalPages(data.pagination?.total_pages || 1);
     } catch {
       // Keep previous state when background polling fails.
     }
   }, []);
+
+  const handleLoadMore = async (e) => {
+    e.stopPropagation();
+    if (loadingMore || notifPage >= totalPages) return;
+    const nextPage = notifPage + 1;
+    setLoadingMore(true);
+    try {
+      const { data } = await notificationAPI.getAll({ page: nextPage, page_size: 20 });
+      const extra = data.notifications || [];
+      setNotifications((prev) => {
+        const seen = new Set(prev.map((n) => n.id));
+        const merged = [...prev];
+        extra.forEach((n) => {
+          if (!seen.has(n.id)) merged.push(n);
+        });
+        return merged;
+      });
+      setNotifPage(nextPage);
+      setTotalPages(data.pagination?.total_pages || totalPages);
+    } catch {
+      // Ignore load-more errors
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     fetchNotifications();
@@ -233,6 +264,18 @@ export default function NotificationDropdown() {
               ))
             )}
           </div>
+          {notifPage < totalPages && (
+            <div className="border-t border-slate-100 dark:border-slate-800 px-4 py-2 text-center">
+              <button
+                type="button"
+                onClick={handleLoadMore}
+                disabled={loadingMore}
+                className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50"
+              >
+                {loadingMore ? 'Đang tải...' : 'Tải thêm thông báo'}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

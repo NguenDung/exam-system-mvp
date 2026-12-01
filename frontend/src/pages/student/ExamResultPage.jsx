@@ -126,13 +126,14 @@ export default function ExamResultPage() {
 
           <div className="space-y-3">
             {answers.map((a, idx) => {
-              const isCorrect = a.is_correct;
+              const canReveal = Boolean(show_correct_answers) && a.is_correct !== undefined && a.correct_option !== undefined;
+              const isCorrect = canReveal && Boolean(a.is_correct);
               const isUnanswered = !a.chosen_option;
 
               return (
                 <div
                   key={a.question_id}
-                  className={`bg-white dark:bg-slate-900 rounded-xl border p-4 shadow-sm ${!show_correct_answers || isUnanswered
+                  className={`bg-white dark:bg-slate-900 rounded-xl border p-4 shadow-sm ${!canReveal || isUnanswered
                     ? 'border-slate-200 dark:border-slate-800'
                     : isCorrect
                       ? 'border-emerald-200 dark:border-emerald-800'
@@ -147,13 +148,17 @@ export default function ExamResultPage() {
                       <p className="font-medium text-slate-900 dark:text-slate-100 text-sm">{a.prompt}</p>
                       <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Trọng số: {a.points} điểm</p>
                     </div>
-                    {show_correct_answers && (
+                    {canReveal ? (
                       <span className="text-xs font-semibold">
                         {isCorrect ? (
-                          <span className="text-emerald-700 dark:text-emerald-400">+{Number(a.points_awarded).toFixed(2)}</span>
+                          <span className="text-emerald-700 dark:text-emerald-400">+{Number(a.points_awarded ?? 0).toFixed(2)}</span>
                         ) : (
                           <span className="text-slate-400 dark:text-slate-500">0</span>
                         )}
+                      </span>
+                    ) : (
+                      <span className="rounded px-2 py-0.5 text-[11px] font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        Chưa mở đáp án
                       </span>
                     )}
                   </div>
@@ -162,10 +167,10 @@ export default function ExamResultPage() {
                     {OPTIONS.map((opt) => {
                       const field = OPTION_FIELDS[opt];
                       const isChosen = a.chosen_option === opt;
-                      const isAnswer = show_correct_answers && a.correct_option === opt;
+                      const isAnswer = canReveal && a.correct_option === opt;
 
                       let cls = 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200';
-                      if (!show_correct_answers) {
+                      if (!canReveal) {
                         if (isChosen) cls = 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200 font-semibold';
                       } else {
                         if (isAnswer) cls = 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-semibold';
@@ -176,7 +181,7 @@ export default function ExamResultPage() {
                       return (
                         <div key={opt} className={`flex items-center gap-2 px-3 py-2 rounded border ${cls}`}>
                           <span
-                            className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold flex-shrink-0 ${!show_correct_answers
+                            className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold flex-shrink-0 ${!canReveal
                               ? isChosen
                                 ? 'bg-blue-600 text-white'
                                 : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
@@ -192,7 +197,7 @@ export default function ExamResultPage() {
                           <span className="truncate">{a[field]}</span>
                           {isChosen && (
                             <span className="ml-auto text-xs font-medium">
-                              {show_correct_answers ? (isCorrect ? '(Đúng)' : '(Bạn chọn)') : '(Bạn chọn)'}
+                              {canReveal ? (isCorrect ? '(Đúng)' : '(Bạn chọn)') : '(Bạn chọn)'}
                             </span>
                           )}
                           {isAnswer && !isChosen && (

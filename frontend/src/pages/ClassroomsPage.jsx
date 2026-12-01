@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { classroomAPI } from '../api/endpoints';
+import PaginationBar from '../components/PaginationBar';
 
 export default function ClassroomsPage() {
   const { user } = useAuth();
@@ -9,6 +10,8 @@ export default function ClassroomsPage() {
   const isTeacher = user?.role === 'teacher';
 
   const [classes, setClasses] = useState([]);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, page_size: 20, total: 0, total_pages: 1 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -34,22 +37,24 @@ export default function ClassroomsPage() {
   const [copiedCode, setCopiedCode] = useState('');
   const [modalError, setModalError] = useState('');
 
-  const fetchClasses = useCallback(async () => {
+  const fetchClasses = useCallback(async (targetPage = page) => {
     try {
       setLoading(true);
       setError('');
-      const { data } = await classroomAPI.list();
-      setClasses(data.classes || []);
+      const { data } = await classroomAPI.list({ page: targetPage, page_size: 20 });
+      const list = data.classes || [];
+      setClasses(list);
+      setPagination(data.pagination || { page: targetPage, page_size: 20, total: list.length, total_pages: 1 });
     } catch (err) {
       setError(err.response?.data?.error || 'Không thể tải danh sách lớp học');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page]);
 
   useEffect(() => {
-    fetchClasses();
-  }, [fetchClasses]);
+    fetchClasses(page);
+  }, [fetchClasses, page]);
 
   const handleCopyCode = (code) => {
     if (navigator.clipboard?.writeText) {
@@ -213,6 +218,7 @@ export default function ClassroomsPage() {
             : 'Bạn chưa tham gia lớp học nào. Nhập mã lớp do giảng viên cung cấp để tham gia.'}
         </div>
       ) : (
+        <>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {classes.map((cls) => (
             <div
@@ -303,6 +309,8 @@ export default function ClassroomsPage() {
             </div>
           ))}
         </div>
+        <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel="lớp học" loading={loading} />
+        </>
       )}
 
       {/* Teacher Create Class Modal */}

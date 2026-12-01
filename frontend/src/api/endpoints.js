@@ -15,7 +15,7 @@ export const directoryAPI = {
 };
 
 export const classroomAPI = {
-  list: () => api.get('/classes'),
+  list: (params) => api.get('/classes', { params }),
   get: (id) => api.get(`/classes/${id}`),
   create: (data) => api.post('/teacher/classes', data),
   update: (id, data) => api.put(`/teacher/classes/${id}`, data),
@@ -27,7 +27,7 @@ export const classroomAPI = {
 };
 
 export const teacherAPI = {
-  listExams: () => api.get('/teacher/exams'),
+  listExams: (params) => api.get('/teacher/exams', { params }),
   createExam: (data) => api.post('/teacher/exams', data),
   getExam: (id) => api.get(`/teacher/exams/${id}`),
   updateExam: (id, data) => api.put(`/teacher/exams/${id}`, data),
@@ -50,14 +50,14 @@ export const teacherAPI = {
   updateStudent: (studentId, data) => api.put(`/teacher/students/${studentId}`, data),
   deleteStudent: (studentId) => api.delete(`/teacher/students/${studentId}`),
   updateUserRole: (id, role) => api.patch(`/teacher/users/${id}/role`, { role }),
-  getAuditLogs: () => api.get('/teacher/audit-logs'),
+  getAuditLogs: (params) => api.get('/teacher/audit-logs', { params }),
   exportResultsCSV: (examId) => api.get(`/teacher/exams/${examId}/results/export`, { responseType: 'blob' }),
 };
 
 export const studentAPI = {
-  getAvailableExams: () => api.get('/student/exams/available'),
-  lookupExam: (code) => api.get(`/student/exams/lookup?code=${code}`),
-  listAttempts: () => api.get('/student/attempts'),
+  getAvailableExams: (params) => api.get('/student/exams/available', { params }),
+  lookupExam: (code) => api.get(`/student/exams/lookup?code=${encodeURIComponent(code)}`),
+  listAttempts: (params) => api.get('/student/attempts', { params }),
   getHistory: (params) => api.get('/student/history', { params }),
   getHistoryDetail: (submissionId) => api.get(`/student/history/${submissionId}`),
   createAppeal: (data) => api.post('/student/appeals', data),
@@ -69,7 +69,7 @@ export const studentAPI = {
 };
 
 export const notificationAPI = {
-  getAll: () => api.get('/notifications'),
+  getAll: (params) => api.get('/notifications', { params }),
   markAsRead: (id) => api.patch(`/notifications/${id}/read`),
   markAllAsRead: () => api.patch('/notifications/read-all'),
   delete: (id) => api.delete(`/notifications/${id}`),
@@ -79,3 +79,26 @@ export const notificationAPI = {
 export const scheduleAPI = {
   getSchedule: () => api.get('/exams/schedule'),
 };
+
+/**
+ * Fetches all pages from a paginated endpoint so aggregate calculations (e.g. CPA)
+ * and selector dropdowns never truncate silently at the default 20-item page size.
+ */
+export async function fetchAllPages(fetcher, listKey, baseParams = {}, pageSize = 100) {
+  const allItems = [];
+  let page = 1;
+  const maxPages = 25;
+
+  while (page <= maxPages) {
+    const { data } = await fetcher({ ...baseParams, page, page_size: pageSize });
+    const items = Array.isArray(data?.[listKey]) ? data[listKey] : [];
+    allItems.push(...items);
+
+    const totalPages = data?.pagination?.total_pages || 1;
+    if (page >= totalPages || items.length === 0) {
+      break;
+    }
+    page += 1;
+  }
+  return allItems;
+}
