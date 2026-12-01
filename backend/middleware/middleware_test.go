@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"exam-system-mvp/logger"
 	"github.com/gin-gonic/gin"
 )
 
@@ -20,10 +21,16 @@ func TestRequestIDMiddleware_GeneratesAndPropagates(t *testing.T) {
 	r.Use(RequestIDMiddleware())
 	r.GET("/ping", func(c *gin.Context) {
 		id, _ := c.Get(RequestIDKey)
-		c.JSON(http.StatusOK, gin.H{"request_id": id})
+		traceID, _ := c.Get(TraceIDKey)
+		ctxTrace := logger.TraceIDFromContext(c.Request.Context())
+		c.JSON(http.StatusOK, gin.H{
+			"request_id": id,
+			"trace_id":   traceID,
+			"ctx_trace":  ctxTrace,
+		})
 	})
 
-	// 1. Auto-generates X-Request-ID when absent
+	// 1. Auto-generates X-Request-ID and X-Trace-ID when absent
 	w1 := httptest.NewRecorder()
 	req1 := httptest.NewRequest(http.MethodGet, "/ping", nil)
 	r.ServeHTTP(w1, req1)
@@ -32,15 +39,36 @@ func TestRequestIDMiddleware_GeneratesAndPropagates(t *testing.T) {
 	if len(gotHeader) != 32 {
 		t.Fatalf("expected 32-char hex request id, got %q", gotHeader)
 	}
+	if w1.Header().Get(TraceIDHeader) != gotHeader {
+		t.Fatalf("expected X-Trace-ID %q to equal X-Request-ID %q", w1.Header().Get(TraceIDHeader), gotHeader)
+	}
 
-	// 2. Preserves incoming X-Request-ID header
+	// 2. Preserves incoming X-Request-ID header and injects into context
 	w2 := httptest.NewRecorder()
 	req2 := httptest.NewRequest(http.MethodGet, "/ping", nil)
 	req2.Header.Set(RequestIDHeader, "trace-abc-123")
 	r.ServeHTTP(w2, req2)
 
-	if w2.Header().Get(RequestIDHeader) != "trace-abc-123" {
-		t.Fatalf("expected propagated request id %q, got %q", "trace-abc-123", w2.Header().Get(RequestIDHeader))
+	if w2.Header().Get(RequestIDHeader) != "trace-abc-123" || w2.Header().Get(TraceIDHeader) != "trace-abc-123" {
+		t.Fatalf("expected propagated request/trace id %q, got req=%q trace=%q", "trace-abc-123", w2.Header().Get(RequestIDHeader), w2.Header().Get(TraceIDHeader))
+	}
+	var body2 map[string]string
+	if err := json.Unmarshal(w2.Body.Bytes(), &body2); err != nil {
+		t.Fatalf("unmarshal body2: %v", err)
+	}
+	if body2["ctx_trace"] != "trace-abc-123" || body2["trace_id"] != "trace-abc-123" {
+		t.Fatalf("expected context trace_id %q, got %+v", "trace-abc-123", body2)
+	}
+
+	// 3. X-Trace-ID takes precedence over X-Request-ID
+	w3 := httptest.NewRecorder()
+	req3 := httptest.NewRequest(http.MethodGet, "/ping", nil)
+	req3.Header.Set(RequestIDHeader, "fallback-req-id")
+	req3.Header.Set(TraceIDHeader, "primary-trace-999")
+	r.ServeHTTP(w3, req3)
+
+	if w3.Header().Get(TraceIDHeader) != "primary-trace-999" || w3.Header().Get(RequestIDHeader) != "primary-trace-999" {
+		t.Fatalf("expected X-Trace-ID precedence, got trace=%q req=%q", w3.Header().Get(TraceIDHeader), w3.Header().Get(RequestIDHeader))
 	}
 }
 

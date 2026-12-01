@@ -1,18 +1,15 @@
 package middleware
 
 import (
-	"crypto/rand"
-	"encoding/hex"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"runtime/debug"
 	"strings"
 	"time"
 
 	"exam-system-mvp/apperror"
+	"exam-system-mvp/logger"
 	"exam-system-mvp/response"
 
 	"github.com/gin-gonic/gin"
@@ -21,69 +18,48 @@ import (
 const (
 	RequestIDKey    = "request_id"
 	RequestIDHeader = "X-Request-ID"
+	TraceIDKey      = "trace_id"
+	TraceIDHeader   = "X-Trace-ID"
 )
 
-// NewLogger creates a structured slog.Logger configured by level (debug|info|warn|error)
+// NewLogger creates a trace-aware structured slog.Logger configured by level (debug|info|warn|error)
 // and format (json|text). If w is nil, logs are written to os.Stdout.
 func NewLogger(level, format string, w io.Writer) *slog.Logger {
-	if w == nil {
-		w = os.Stdout
-	}
-
-	opts := &slog.HandlerOptions{
-		Level: parseLogLevel(level),
-	}
-
-	var handler slog.Handler
-	if strings.EqualFold(strings.TrimSpace(format), "text") {
-		handler = slog.NewTextHandler(w, opts)
-	} else {
-		handler = slog.NewJSONHandler(w, opts)
-	}
-	return slog.New(handler)
+	return logger.NewFromWriter(level, format, w)
 }
 
-func parseLogLevel(level string) slog.Level {
-	switch strings.ToLower(strings.TrimSpace(level)) {
-	case "debug":
-		return slog.LevelDebug
-	case "warn", "warning":
-		return slog.LevelWarn
-	case "error":
-		return slog.LevelError
-	default:
-		return slog.LevelInfo
-	}
-}
-
-func generateRequestID() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return fmt.Sprintf("%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(b[:])
-}
-
-// RequestIDMiddleware attaches a unique correlation ID to every request and response
-// (reusing an incoming X-Request-ID header if present) so logs can be traced end-to-end.
+// RequestIDMiddleware attaches a unique trace/correlation ID to every request and response
+// (reusing an incoming X-Trace-ID or X-Request-ID header if present) and injects it into
+// c.Request.Context() so all downstream service/repository/DB logs share the same trace_id.
 func RequestIDMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		reqID := strings.TrimSpace(c.GetHeader(RequestIDHeader))
-		if reqID == "" || len(reqID) > 128 {
-			reqID = generateRequestID()
+		traceID := strings.TrimSpace(c.GetHeader(TraceIDHeader))
+		if traceID == "" || len(traceID) > 128 {
+			traceID = strings.TrimSpace(c.GetHeader(RequestIDHeader))
+		}
+		if traceID == "" || len(traceID) > 128 {
+			traceID = logger.NewTraceID()
 		}
 
-		c.Set(RequestIDKey, reqID)
-		c.Header(RequestIDHeader, reqID)
+		c.Set(TraceIDKey, traceID)
+		c.Set(RequestIDKey, traceID)
+		c.Header(TraceIDHeader, traceID)
+		c.Header(RequestIDHeader, traceID)
+		c.Request = c.Request.WithContext(logger.WithTraceID(c.Request.Context(), traceID))
 		c.Next()
 	}
 }
 
+// TraceIDMiddleware is an alias for RequestIDMiddleware.
+func TraceIDMiddleware() gin.HandlerFunc {
+	return RequestIDMiddleware()
+}
+
 // LoggerMiddleware records structured HTTP request/response logs with status-based severity
 // (INFO for 2xx/3xx, WARN for 4xx, ERROR for 5xx) to aid debugging and auditing.
-func LoggerMiddleware(logger *slog.Logger) gin.HandlerFunc {
-	if logger == nil {
-		logger = slog.Default()
+func LoggerMiddleware(log *slog.Logger) gin.HandlerFunc {
+	if log == nil {
+		log = slog.Default()
 	}
 
 	return func(c *gin.Context) {
@@ -102,8 +78,13 @@ func LoggerMiddleware(logger *slog.Logger) gin.HandlerFunc {
 
 		reqID, _ := c.Get(RequestIDKey)
 		reqIDStr, _ := reqID.(string)
+		traceID := logger.TraceIDFromContext(c.Request.Context())
+		if traceID == "" {
+			traceID = reqIDStr
+		}
 
 		attrs := []slog.Attr{
+			slog.String("trace_id", traceID),
 			slog.String("request_id", reqIDStr),
 			slog.String("method", c.Request.Method),
 			slog.String("path", path),
@@ -145,15 +126,15 @@ func LoggerMiddleware(logger *slog.Logger) gin.HandlerFunc {
 			msg = "HTTP request warning"
 		}
 
-		logger.LogAttrs(c.Request.Context(), level, msg, attrs...)
+		log.LogAttrs(c.Request.Context(), level, msg, attrs...)
 	}
 }
 
 // RecoveryMiddleware catches unhandled panics, logs structured error details with a stack trace,
 // and returns a safe 500 JSON response without leaking internal details to clients.
-func RecoveryMiddleware(logger *slog.Logger) gin.HandlerFunc {
-	if logger == nil {
-		logger = slog.Default()
+func RecoveryMiddleware(log *slog.Logger) gin.HandlerFunc {
+	if log == nil {
+		log = slog.Default()
 	}
 
 	return func(c *gin.Context) {
@@ -161,8 +142,13 @@ func RecoveryMiddleware(logger *slog.Logger) gin.HandlerFunc {
 			if rec := recover(); rec != nil {
 				reqID, _ := c.Get(RequestIDKey)
 				reqIDStr, _ := reqID.(string)
+				traceID := logger.TraceIDFromContext(c.Request.Context())
+				if traceID == "" {
+					traceID = reqIDStr
+				}
 
-				logger.LogAttrs(c.Request.Context(), slog.LevelError, "HTTP panic recovered",
+				log.LogAttrs(c.Request.Context(), slog.LevelError, "HTTP panic recovered",
+					slog.String("trace_id", traceID),
 					slog.String("request_id", reqIDStr),
 					slog.String("method", c.Request.Method),
 					slog.String("path", c.Request.URL.Path),

@@ -2,7 +2,7 @@ package models
 
 import (
 	"errors"
-	"log"
+	"log/slog"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -24,9 +24,14 @@ func SeedData(db *gorm.DB) {
 
 	var teacher User
 	for _, demoUser := range demoUsers {
-		user, err := ensureDemoUser(db, demoUser.email, demoUser.fullName, demoUser.role)
+		var creatorID *uint
+		if demoUser.role == RoleStudent && teacher.ID > 0 {
+			tid := teacher.ID
+			creatorID = &tid
+		}
+		user, err := ensureDemoUser(db, demoUser.email, demoUser.fullName, demoUser.role, creatorID)
 		if err != nil {
-			log.Printf("Seed: failed to ensure demo user %s: %v", demoUser.email, err)
+			slog.Error("Seed failed to ensure demo user", slog.String("email", demoUser.email), slog.Any("error", err))
 			return
 		}
 		if demoUser.role == RoleTeacher {
@@ -37,7 +42,7 @@ func SeedData(db *gorm.DB) {
 	var exam Exam
 	err := db.Unscoped().Where("exam_code = ?", "IT2026").First(&exam).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		log.Printf("Seed: failed to find sample exam: %v", err)
+		slog.Error("Seed failed to find sample exam", slog.Any("error", err))
 		return
 	}
 
@@ -54,7 +59,7 @@ func SeedData(db *gorm.DB) {
 			Status:      "published",
 		}
 		if err := db.Create(&exam).Error; err != nil {
-			log.Printf("Seed: failed to create sample exam: %v", err)
+			slog.Error("Seed failed to create sample exam", slog.Any("error", err))
 			return
 		}
 	} else if exam.DeletedAt.Valid {
@@ -69,11 +74,11 @@ func SeedData(db *gorm.DB) {
 
 	var questionCount int64
 	if err := db.Model(&Question{}).Where("exam_id = ?", exam.ID).Count(&questionCount).Error; err != nil {
-		log.Printf("Seed: failed to count sample questions: %v", err)
+		slog.Error("Seed failed to count sample questions", slog.Any("error", err))
 		return
 	}
 	if questionCount > 0 {
-		log.Printf("Seed data ready: demo users ensured, exam=%s (id=%d)", exam.ExamCode, exam.ID)
+		slog.Info("Seed data ready", slog.String("exam_code", exam.ExamCode), slog.Uint64("exam_id", uint64(exam.ID)))
 		return
 	}
 
@@ -135,17 +140,25 @@ func SeedData(db *gorm.DB) {
 		},
 	}
 	if err := db.Create(&questions).Error; err != nil {
-		log.Printf("Seed: failed to create sample questions: %v", err)
+		slog.Error("Seed failed to create sample questions", slog.Any("error", err))
 		return
 	}
 
-	log.Printf("Seed data ready: demo users ensured, exam=%s (id=%d)", exam.ExamCode, exam.ID)
+	slog.Info("Seed data ready", slog.String("exam_code", exam.ExamCode), slog.Uint64("exam_id", uint64(exam.ID)))
 }
 
-func ensureDemoUser(db *gorm.DB, email, fullName, role string) (User, error) {
+func ensureDemoUser(db *gorm.DB, email, fullName, role string, createdByTeacherID *uint) (User, error) {
 	var user User
 	err := db.Where("email = ?", email).First(&user).Error
 	if err == nil {
+		if user.TokenVersion < 1 {
+			_ = db.Model(&user).Update("token_version", 1).Error
+			user.TokenVersion = 1
+		}
+		if user.Role == RoleStudent && user.CreatedByTeacherID == nil && createdByTeacherID != nil {
+			_ = db.Model(&user).Update("created_by_teacher_id", *createdByTeacherID).Error
+			user.CreatedByTeacherID = createdByTeacherID
+		}
 		return user, nil
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -157,10 +170,12 @@ func ensureDemoUser(db *gorm.DB, email, fullName, role string) (User, error) {
 		return User{}, err
 	}
 	user = User{
-		Email:        email,
-		PasswordHash: string(passwordHash),
-		FullName:     fullName,
-		Role:         role,
+		Email:              email,
+		PasswordHash:       string(passwordHash),
+		FullName:           fullName,
+		Role:               role,
+		TokenVersion:       1,
+		CreatedByTeacherID: createdByTeacherID,
 	}
 	if err := db.Create(&user).Error; err != nil {
 		return User{}, err

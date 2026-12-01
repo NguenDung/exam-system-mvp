@@ -17,18 +17,21 @@ const (
 )
 
 type User struct {
-	ID           uint           `gorm:"primaryKey;autoIncrement" json:"id"`
-	Email        string         `gorm:"uniqueIndex;not null;size:255" json:"email"`
-	PasswordHash string         `gorm:"not null" json:"-"`
-	FullName     string         `gorm:"not null;size:255" json:"full_name"`
-	Role         string         `gorm:"not null;default:'student';size:20;check:chk_users_role,role IN ('teacher','student')" json:"role"`
-	AvatarURL    string         `gorm:"type:text" json:"avatar_url"`
-	Bio          string         `gorm:"type:text" json:"bio"`
-	Department   string         `gorm:"size:255" json:"department"`
-	StudentCode  string         `gorm:"size:50;index" json:"student_code"`
-	CreatedAt    time.Time      `json:"created_at"`
-	UpdatedAt    time.Time      `json:"updated_at"`
-	DeletedAt    gorm.DeletedAt `gorm:"index" json:"-"`
+	ID                 uint           `gorm:"primaryKey;autoIncrement" json:"id"`
+	Email              string         `gorm:"uniqueIndex;not null;size:255" json:"email"`
+	PasswordHash       string         `gorm:"not null" json:"-"`
+	FullName           string         `gorm:"not null;size:255" json:"full_name"`
+	Role               string         `gorm:"not null;default:'student';size:20;check:chk_users_role,role IN ('teacher','student')" json:"role"`
+	AvatarURL          string         `gorm:"type:text" json:"avatar_url"`
+	Bio                string         `gorm:"type:text" json:"bio"`
+	Department         string         `gorm:"size:255" json:"department"`
+	StudentCode        string         `gorm:"size:50;index" json:"student_code"`
+	ActiveSessionID    string         `gorm:"size:64;default:''" json:"-"`
+	TokenVersion       uint           `gorm:"not null;default:1" json:"-"`
+	CreatedByTeacherID *uint          `gorm:"index" json:"-"`
+	CreatedAt          time.Time      `json:"created_at"`
+	UpdatedAt          time.Time      `json:"updated_at"`
+	DeletedAt          gorm.DeletedAt `gorm:"index" json:"-"`
 
 	Exams        []Exam        `gorm:"foreignKey:TeacherID" json:"-"`
 	ExamAttempts []ExamAttempt `gorm:"foreignKey:UserID" json:"-"`

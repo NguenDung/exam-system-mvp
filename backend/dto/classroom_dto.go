@@ -82,16 +82,16 @@ type StudentGradeEntry struct {
 }
 
 type StudentGradebookRow struct {
-	StudentID      uint                         `json:"student_id"`
-	FullName       string                       `json:"full_name"`
-	Email          string                       `json:"email"`
-	StudentCode    string                       `json:"student_code"`
-	Department     string                       `json:"department"`
-	AvatarURL      string                       `json:"avatar_url"`
-	ExamScores     map[uint]StudentGradeEntry   `json:"exam_scores"` // examID -> entry
-	AverageScore   float64                      `json:"average_score"`
-	CompletedCount int                          `json:"completed_count"`
-	AcademicRank   string                       `json:"academic_rank"` // "Xuất sắc", "Giỏi", "Khá", "Trung bình", "Yếu"
+	StudentID      uint                       `json:"student_id"`
+	FullName       string                     `json:"full_name"`
+	Email          string                     `json:"email"`
+	StudentCode    string                     `json:"student_code"`
+	Department     string                     `json:"department"`
+	AvatarURL      string                     `json:"avatar_url"`
+	ExamScores     map[uint]StudentGradeEntry `json:"exam_scores"` // examID -> entry
+	AverageScore   float64                    `json:"average_score"`
+	CompletedCount int                        `json:"completed_count"`
+	AcademicRank   string                     `json:"academic_rank"` // "Xuất sắc", "Giỏi", "Khá", "Trung bình", "Yếu"
 }
 
 type ClassGradebookExam struct {

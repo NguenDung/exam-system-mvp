@@ -2,15 +2,13 @@ package server
 
 import (
 	"context"
-	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"time"
 
 	"exam-system-mvp/config"
 	"exam-system-mvp/handlers"
-	"exam-system-mvp/middleware"
+	"exam-system-mvp/logger"
 	"exam-system-mvp/repository"
 	"exam-system-mvp/router"
 	"exam-system-mvp/service"
@@ -25,22 +23,56 @@ type Server struct {
 	cfg               *config.Config
 	db                *gorm.DB
 	logger            *slog.Logger
+	closeLog          func() error
 	engine            *gin.Engine
 	httpServer        *http.Server
 	examTakingService service.ExamTakingService
 }
 
-// New constructs a Server by wiring repositories, services, handlers, router, and http.Server once at startup.
+// New constructs a Server using a logger derived from cfg.Log (discarded in gin.TestMode).
 func New(cfg *config.Config, db *gorm.DB) *Server {
 	if cfg == nil {
 		cfg = config.LoadFromEnv()
 	}
 
-	var logWriter io.Writer = os.Stdout
+	var (
+		appLogger *slog.Logger
+		closeFn   func() error
+	)
 	if gin.Mode() == gin.TestMode {
-		logWriter = io.Discard
+		appLogger, closeFn, _ = logger.New(logger.Options{
+			Level:         cfg.Log.Level,
+			Format:        cfg.Log.Format,
+			DisableStdout: true,
+		})
+	} else {
+		var err error
+		appLogger, closeFn, err = logger.New(logger.Options{
+			Level:      cfg.Log.Level,
+			Format:     cfg.Log.Format,
+			FilePath:   cfg.Log.FilePath,
+			MaxSizeMB:  cfg.Log.MaxSizeMB,
+			MaxBackups: cfg.Log.MaxBackups,
+		})
+		if err != nil {
+			appLogger = logger.NewFromWriter(cfg.Log.Level, cfg.Log.Format, nil)
+			appLogger.Warn("Failed to open log file, falling back to stdout only", slog.Any("error", err))
+		}
 	}
-	logger := middleware.NewLogger(cfg.Log.Level, cfg.Log.Format, logWriter)
+
+	srv := NewWithLogger(cfg, db, appLogger)
+	srv.closeLog = closeFn
+	return srv
+}
+
+// NewWithLogger constructs a Server with an explicitly provided *slog.Logger.
+func NewWithLogger(cfg *config.Config, db *gorm.DB, appLogger *slog.Logger) *Server {
+	if cfg == nil {
+		cfg = config.LoadFromEnv()
+	}
+	if appLogger == nil {
+		appLogger = slog.Default()
+	}
 
 	// 1. Repositories
 	userRepo := repository.NewUserRepository(db)
@@ -50,13 +82,13 @@ func New(cfg *config.Config, db *gorm.DB) *Server {
 	appealRepo := repository.NewAppealRepository(db)
 
 	// 2. Services
-	notifSvc := service.NewNotificationService(notifRepo)
+	notifSvc := service.NewNotificationService(notifRepo, appLogger)
 	authSvc := service.NewAuthService(userRepo, cfg.JWT)
 	userSvc := service.NewUserService(userRepo, notifSvc)
 	classSvc := service.NewClassroomService(classRepo, userRepo, notifSvc)
 	examSvc := service.NewExamService(examRepo, userRepo, notifSvc)
-	examTakingSvc := service.NewExamTakingService(examRepo, classRepo, userRepo)
-	appealSvc := service.NewAppealService(appealRepo, examRepo, notifSvc)
+	examTakingSvc := service.NewExamTakingService(examRepo, classRepo, userRepo, cfg.Exam)
+	appealSvc := service.NewAppealService(appealRepo, examRepo, notifSvc, cfg.Exam.AppealWindow)
 
 	// 3. Handlers
 	h := router.Handlers{
@@ -70,17 +102,20 @@ func New(cfg *config.Config, db *gorm.DB) *Server {
 	}
 
 	// 4. Router & HTTP Server
-	engine := router.SetupRouter(cfg, db, h, logger)
+	engine := router.SetupRouter(cfg, db, h, appLogger)
 	httpSrv := &http.Server{
 		Addr:              ":" + cfg.Server.Port,
 		Handler:           engine,
-		ReadHeaderTimeout: 10 * time.Second,
+		ReadHeaderTimeout: cfg.Server.ReadHeaderTimeout,
+		ReadTimeout:       cfg.Server.ReadTimeout,
+		WriteTimeout:      cfg.Server.WriteTimeout,
+		IdleTimeout:       cfg.Server.IdleTimeout,
 	}
 
 	return &Server{
 		cfg:               cfg,
 		db:                db,
-		logger:            logger,
+		logger:            appLogger,
 		engine:            engine,
 		httpServer:        httpSrv,
 		examTakingService: examTakingSvc,
@@ -109,8 +144,9 @@ func (s *Server) StartWorkers(ctx context.Context) {
 				return
 			case <-ticker.C:
 				if s.db != nil {
-					if err := s.examTakingService.AutoSubmitExpiredAttempts(); err != nil {
-						s.logger.Error("Auto-submit worker error", slog.Any("error", err))
+					workerCtx := logger.WithTraceID(ctx, "worker-"+logger.NewTraceID()[:12])
+					if err := s.examTakingService.AutoSubmitExpiredAttempts(workerCtx); err != nil {
+						s.logger.ErrorContext(workerCtx, "Auto-submit worker error", slog.Any("error", err))
 					}
 				}
 			}
@@ -126,5 +162,9 @@ func (s *Server) Start() error {
 
 // Shutdown gracefully stops the HTTP server within the given context deadline.
 func (s *Server) Shutdown(ctx context.Context) error {
-	return s.httpServer.Shutdown(ctx)
+	err := s.httpServer.Shutdown(ctx)
+	if s.closeLog != nil {
+		_ = s.closeLog()
+	}
+	return err
 }

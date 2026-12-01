@@ -29,6 +29,7 @@ definitions:
       questions:
         items:
           $ref: '#/definitions/dto.QuestionDTO'
+        maxItems: 500
         minItems: 1
         type: array
     required:
@@ -75,12 +76,53 @@ definitions:
       pagination:
         $ref: '#/definitions/dto.PaginationMeta'
     type: object
+  dto.AutoSubmittedErrorResponse:
+    properties:
+      auto_submitted:
+        type: boolean
+      code:
+        type: string
+      error:
+        type: string
+      request_id:
+        type: string
+      status:
+        type: integer
+      trace_id:
+        type: string
+    type: object
+  dto.AvailableExamItem:
+    properties:
+      attempt:
+        $ref: '#/definitions/models.ExamAttempt'
+      attempt_status:
+        type: string
+      description:
+        type: string
+      duration:
+        type: integer
+      end_time:
+        type: string
+      exam_code:
+        type: string
+      exam_status:
+        type: string
+      id:
+        type: integer
+      question_count:
+        type: integer
+      start_time:
+        type: string
+      title:
+        type: string
+      total_points:
+        type: number
+    type: object
   dto.AvailableExamsResponse:
     properties:
       exams:
         items:
-          additionalProperties: true
-          type: object
+          $ref: '#/definitions/dto.AvailableExamItem'
         type: array
       pagination:
         $ref: '#/definitions/dto.PaginationMeta'
@@ -279,8 +321,10 @@ definitions:
         maxLength: 2000
         type: string
       duration:
+        maximum: 720
         type: integer
       duration_minutes:
+        maximum: 720
         type: integer
       end_time:
         type: string
@@ -303,8 +347,6 @@ definitions:
         maxLength: 100
         type: string
       password:
-        maxLength: 72
-        minLength: 6
         type: string
     required:
     - email
@@ -322,12 +364,20 @@ definitions:
     type: object
   dto.ErrorResponse:
     properties:
+      code:
+        type: string
+      details:
+        items:
+          type: string
+        type: array
       error:
         type: string
       request_id:
         type: string
       status:
         type: integer
+      trace_id:
+        type: string
     type: object
   dto.ExamEnvelope:
     properties:
@@ -335,6 +385,176 @@ definitions:
         $ref: '#/definitions/models.Exam'
       message:
         type: string
+    type: object
+  dto.ExamResultAnswerDetail:
+    properties:
+      chosen_option:
+        type: string
+      correct_option:
+        type: string
+      is_correct:
+        type: boolean
+      option_a:
+        type: string
+      option_b:
+        type: string
+      option_c:
+        type: string
+      option_d:
+        type: string
+      points:
+        type: number
+      points_awarded:
+        type: number
+      prompt:
+        type: string
+      question_id:
+        type: integer
+    type: object
+  dto.ExamResultItem:
+    properties:
+      attempt_id:
+        type: integer
+      correct_count:
+        type: integer
+      email:
+        type: string
+      full_name:
+        type: string
+      score:
+        type: number
+      started_at:
+        type: string
+      status:
+        type: string
+      student_email:
+        type: string
+      student_id:
+        type: integer
+      student_name:
+        type: string
+      submitted_at:
+        type: string
+      teacher_note:
+        type: string
+      user_id:
+        type: integer
+      violation_count:
+        type: integer
+      wrong_count:
+        type: integer
+    type: object
+  dto.ExamResultsResponse:
+    properties:
+      exam:
+        $ref: '#/definitions/models.Exam'
+      results:
+        items:
+          $ref: '#/definitions/dto.ExamResultItem'
+        type: array
+      statistics:
+        $ref: '#/definitions/dto.ExamResultsStatistics'
+      stats:
+        $ref: '#/definitions/dto.ExamResultsStatsSummary'
+    type: object
+  dto.ExamResultsStatistics:
+    properties:
+      avg_score:
+        type: number
+      max_score:
+        type: number
+      min_score:
+        type: number
+      total_students:
+        type: integer
+    type: object
+  dto.ExamResultsStatsSummary:
+    properties:
+      average_score:
+        type: number
+      completed:
+        type: integer
+      highest_score:
+        type: number
+      lowest_score:
+        type: number
+      total_attempts:
+        type: integer
+    type: object
+  dto.ExamScheduleItem:
+    properties:
+      attempt_id:
+        type: integer
+      attempt_status:
+        type: string
+      classroom_code:
+        type: string
+      classroom_id:
+        type: integer
+      classroom_name:
+        type: string
+      countdown_seconds:
+        type: integer
+      description:
+        type: string
+      duration:
+        type: integer
+      end_time:
+        type: string
+      exam_code:
+        type: string
+      id:
+        type: integer
+      question_count:
+        type: integer
+      score:
+        type: number
+      start_time:
+        type: string
+      status:
+        type: string
+      teacher_id:
+        type: integer
+      teacher_name:
+        type: string
+      time_status:
+        type: string
+      title:
+        type: string
+      total_attempts:
+        type: integer
+      total_points:
+        type: number
+    type: object
+  dto.ExamScheduleResponse:
+    properties:
+      ongoing:
+        items:
+          $ref: '#/definitions/dto.ExamScheduleItem'
+        type: array
+      past:
+        items:
+          $ref: '#/definitions/dto.ExamScheduleItem'
+        type: array
+      role:
+        type: string
+      summary:
+        $ref: '#/definitions/dto.ExamScheduleSummary'
+      upcoming:
+        items:
+          $ref: '#/definitions/dto.ExamScheduleItem'
+        type: array
+    type: object
+  dto.ExamScheduleSummary:
+    properties:
+      ongoing_count:
+        type: integer
+      past_count:
+        type: integer
+      total:
+        type: integer
+      upcoming_count:
+        type: integer
     type: object
   dto.ExamsListResponse:
     properties:
@@ -382,6 +602,21 @@ definitions:
         type: string
       user:
         $ref: '#/definitions/dto.UserProfileResponse'
+    type: object
+  dto.LookupExamResponse:
+    properties:
+      attempt:
+        $ref: '#/definitions/models.ExamAttempt'
+      attempt_status:
+        type: string
+      exam:
+        $ref: '#/definitions/models.Exam'
+      exam_status:
+        type: string
+      question_count:
+        type: integer
+      total_points:
+        type: number
     type: object
   dto.MemberInfo:
     properties:
@@ -457,6 +692,7 @@ definitions:
         maxLength: 500
         type: string
       points:
+        maximum: 100
         minimum: 0
         type: number
       prompt:
@@ -495,8 +731,6 @@ definitions:
         maxLength: 100
         type: string
       password:
-        maxLength: 72
-        minLength: 6
         type: string
     required:
     - email
@@ -514,7 +748,6 @@ definitions:
     properties:
       response:
         maxLength: 2000
-        minLength: 1
         type: string
     required:
     - response
@@ -568,12 +801,46 @@ definitions:
       start_time:
         type: string
     type: object
+  dto.StudentAttemptListItem:
+    properties:
+      correct_count:
+        type: integer
+      exam_code:
+        type: string
+      exam_duration:
+        type: integer
+      exam_id:
+        type: integer
+      exam_title:
+        type: string
+      id:
+        type: integer
+      last_saved_at:
+        type: string
+      score:
+        type: number
+      started_at:
+        type: string
+      status:
+        type: string
+      submitted_at:
+        type: string
+      teacher_note:
+        type: string
+      total_points:
+        type: number
+      user_id:
+        type: integer
+      violation_count:
+        type: integer
+      wrong_count:
+        type: integer
+    type: object
   dto.StudentAttemptsResponse:
     properties:
       attempts:
         items:
-          additionalProperties: true
-          type: object
+          $ref: '#/definitions/dto.StudentAttemptListItem'
         type: array
       pagination:
         $ref: '#/definitions/dto.PaginationMeta'
@@ -584,6 +851,19 @@ definitions:
         type: string
       student:
         $ref: '#/definitions/models.User'
+    type: object
+  dto.StudentExamResultResponse:
+    properties:
+      answers:
+        items:
+          $ref: '#/definitions/dto.ExamResultAnswerDetail'
+        type: array
+      attempt:
+        $ref: '#/definitions/models.ExamAttempt'
+      exam:
+        $ref: '#/definitions/models.Exam'
+      show_correct_answers:
+        type: boolean
     type: object
   dto.StudentGradeEntry:
     properties:
@@ -630,20 +910,127 @@ definitions:
       student_id:
         type: integer
     type: object
+  dto.StudentHistoryAnswerDetail:
+    properties:
+      chosen_option:
+        type: string
+      correct_option:
+        type: string
+      is_correct:
+        type: boolean
+      option_a:
+        type: string
+      option_b:
+        type: string
+      option_c:
+        type: string
+      option_d:
+        type: string
+      points:
+        type: number
+      points_awarded:
+        type: number
+      prompt:
+        type: string
+      question_id:
+        type: integer
+      sort_order:
+        type: integer
+    type: object
+  dto.StudentHistoryDetailResponse:
+    properties:
+      answers:
+        items:
+          $ref: '#/definitions/dto.StudentHistoryAnswerDetail'
+        type: array
+      appeals:
+        items:
+          $ref: '#/definitions/models.Appeal'
+        type: array
+      exam:
+        $ref: '#/definitions/dto.StudentHistoryExamSummary'
+      max_score:
+        type: number
+      score:
+        type: number
+      show_correct_answers:
+        type: boolean
+      started_at:
+        type: string
+      submission_id:
+        type: integer
+      submitted_at:
+        type: string
+      teacher_note:
+        type: string
+    type: object
+  dto.StudentHistoryExamSummary:
+    properties:
+      duration:
+        type: integer
+      end_time:
+        type: string
+      exam_code:
+        type: string
+      id:
+        type: integer
+      title:
+        type: string
+    type: object
+  dto.StudentHistoryItem:
+    properties:
+      appeal_count:
+        type: integer
+      appeal_status:
+        type: string
+      exam_id:
+        type: integer
+      exam_title:
+        type: string
+      max_score:
+        type: number
+      published_at:
+        type: string
+      score:
+        type: number
+      started_at:
+        type: string
+      submission_id:
+        type: integer
+      submitted_at:
+        type: string
+    type: object
   dto.StudentHistoryResponse:
     properties:
       history:
         items:
-          additionalProperties: true
-          type: object
+          $ref: '#/definitions/dto.StudentHistoryItem'
         type: array
       items:
         items:
-          additionalProperties: true
-          type: object
+          $ref: '#/definitions/dto.StudentHistoryItem'
         type: array
       pagination:
         $ref: '#/definitions/dto.PaginationMeta'
+    type: object
+  dto.StudentListItem:
+    properties:
+      avatar_url:
+        type: string
+      created_at:
+        type: string
+      department:
+        type: string
+      email:
+        type: string
+      exams_taken:
+        type: integer
+      full_name:
+        type: string
+      id:
+        type: integer
+      student_code:
+        type: string
     type: object
   dto.StudentsListResponse:
     properties:
@@ -651,8 +1038,7 @@ definitions:
         $ref: '#/definitions/dto.PaginationMeta'
       students:
         items:
-          additionalProperties: true
-          type: object
+          $ref: '#/definitions/dto.StudentListItem'
         type: array
     type: object
   dto.SubmitExamRequest:
@@ -661,6 +1047,53 @@ definitions:
         items:
           $ref: '#/definitions/dto.AnswerInputDTO'
         type: array
+    type: object
+  dto.TeacherAppealAnswerDetail:
+    properties:
+      chosen_option:
+        type: string
+      correct_option:
+        type: string
+      is_correct:
+        type: boolean
+      option_a:
+        type: string
+      option_b:
+        type: string
+      option_c:
+        type: string
+      option_d:
+        type: string
+      points:
+        type: number
+      prompt:
+        type: string
+      question_id:
+        type: integer
+      sort_order:
+        type: integer
+    type: object
+  dto.TeacherAppealDetailResponse:
+    properties:
+      answers:
+        items:
+          $ref: '#/definitions/dto.TeacherAppealAnswerDetail'
+        type: array
+      appeal:
+        $ref: '#/definitions/models.Appeal'
+      exam:
+        $ref: '#/definitions/dto.TeacherAppealExamSummary'
+      student:
+        $ref: '#/definitions/models.User'
+      submission:
+        $ref: '#/definitions/dto.TeacherAppealSubmissionSummary'
+    type: object
+  dto.TeacherAppealExamSummary:
+    properties:
+      id:
+        type: integer
+      title:
+        type: string
     type: object
   dto.TeacherAppealItem:
     properties:
@@ -685,6 +1118,19 @@ definitions:
       submission_id:
         type: integer
       title:
+        type: string
+    type: object
+  dto.TeacherAppealSubmissionSummary:
+    properties:
+      id:
+        type: integer
+      max_score:
+        type: number
+      score:
+        type: number
+      started_at:
+        type: string
+      submitted_at:
         type: string
     type: object
   dto.TeacherAppealsResponse:
@@ -718,8 +1164,10 @@ definitions:
         maxLength: 2000
         type: string
       duration:
+        maximum: 720
         type: integer
       duration_minutes:
+        maximum: 720
         type: integer
       end_time:
         type: string
@@ -737,7 +1185,6 @@ definitions:
   dto.UpdateProfileRequest:
     properties:
       avatar_url:
-        maxLength: 2097152
         type: string
       bio:
         maxLength: 500
@@ -749,7 +1196,6 @@ definitions:
         maxLength: 100
         type: string
       password:
-        maxLength: 72
         type: string
       student_code:
         maxLength: 50
@@ -761,6 +1207,7 @@ definitions:
         maxLength: 1000
         type: string
       score:
+        maximum: 10000
         minimum: 0
         type: number
       teacher_note:
@@ -778,7 +1225,6 @@ definitions:
         maxLength: 100
         type: string
       password:
-        maxLength: 72
         type: string
     type: object
   dto.UpdateUserRoleRequest:
@@ -861,6 +1307,19 @@ definitions:
       reason:
         maxLength: 500
         type: string
+    type: object
+  dto.ViolationResponse:
+    properties:
+      attempt:
+        $ref: '#/definitions/models.ExamAttempt'
+      auto_submitted:
+        type: boolean
+      max_violations:
+        type: integer
+      message:
+        type: string
+      violation_count:
+        type: integer
     type: object
   models.Appeal:
     properties:
@@ -1243,8 +1702,7 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/dto.ExamScheduleResponse'
       security:
       - BearerAuth: []
       summary: Lấy thời khóa biểu & lịch thi phân nhóm theo thời gian
@@ -1404,6 +1862,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Cập nhật hồ sơ cá nhân hoặc đổi mật khẩu
@@ -1437,6 +1899,10 @@ paths:
             $ref: '#/definitions/dto.ErrorResponse'
         "409":
           description: Conflict
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
       security:
@@ -1485,14 +1951,13 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/dto.ErrorResponse'
+            $ref: '#/definitions/dto.StudentExamResultResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
       security:
@@ -1534,7 +1999,7 @@ paths:
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/dto.ErrorResponse'
+            $ref: '#/definitions/dto.AutoSubmittedErrorResponse'
       security:
       - BearerAuth: []
       summary: Tự động lưu đáp án (Atomic UPSERT)
@@ -1570,6 +2035,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Nộp bài thi chính thức và chấm điểm tự động
@@ -1596,14 +2065,17 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/dto.ViolationResponse'
         "400":
           description: Bad Request
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
       security:
@@ -1680,6 +2152,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
         "428":
           description: Precondition Required
           schema:
@@ -1730,8 +2206,7 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/dto.LookupExamResponse'
         "400":
           description: Bad Request
           schema:
@@ -1802,8 +2277,7 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/dto.StudentHistoryDetailResponse'
         "404":
           description: Not Found
           schema:
@@ -1828,8 +2302,7 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/dto.TeacherAppealDetailResponse'
         "404":
           description: Not Found
           schema:
@@ -1964,6 +2437,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/dto.MessageResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
         "404":
           description: Not Found
           schema:
@@ -2000,8 +2477,16 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
       security:
@@ -2080,6 +2565,10 @@ paths:
             $ref: '#/definitions/dto.MessageResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
       security:
@@ -2287,6 +2776,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Xóa đề thi và dữ liệu liên quan
@@ -2343,6 +2836,14 @@ paths:
             $ref: '#/definitions/dto.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
       security:
@@ -2405,12 +2906,12 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/dto.ExamEnvelope'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/dto.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
       security:
@@ -2445,6 +2946,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Thêm câu hỏi vào đề thi
@@ -2477,6 +2986,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Nhập câu hỏi hàng loạt trong một transaction
@@ -2496,8 +3013,7 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/dto.ExamResultsResponse'
         "404":
           description: Not Found
           schema:
@@ -2558,8 +3074,16 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
       security:
@@ -2586,8 +3110,16 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
       security:
@@ -2671,6 +3203,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/dto.MessageResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
         "404":
           description: Not Found
           schema:
@@ -2704,6 +3240,10 @@ paths:
             $ref: '#/definitions/dto.StudentEnvelope'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "403":
+          description: Forbidden
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
         "404":

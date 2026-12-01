@@ -1,54 +1,95 @@
 package repository
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
 	"time"
 
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/models"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
+// ErrSaveWindowClosed is returned when an attempt's deadline + grace period has elapsed
+// inside a save transaction so the caller can auto-submit atomically.
+var ErrSaveWindowClosed = errors.New("save window closed")
+
 type ExamRepository interface {
-	CreateExam(exam *models.Exam) error
-	FindExamByID(id uint) (*models.Exam, error)
-	FindExamByIDWithQuestions(id uint) (*models.Exam, error)
-	FindExamByCode(code string) (*models.Exam, error)
-	ListExamsByTeacher(teacherID uint) ([]models.Exam, error)
-	ListExamsByTeacherPaginated(teacherID uint, page, pageSize int) ([]models.Exam, int64, error)
-	UpdateExam(exam *models.Exam, updates map[string]interface{}) error
-	DeleteExam(id uint) error
-	GetPublishedExams(enrolledClassIDs []uint) ([]models.Exam, error)
-	GetPublishedExamsPaginated(enrolledClassIDs []uint, page, pageSize int) ([]models.Exam, int64, error)
-	GetAllClassrooms() ([]models.Classroom, error)
-	FindClassroomByID(id uint) (*models.Classroom, error)
+	CreateExam(ctx context.Context, exam *models.Exam) error
+	FindExamByID(ctx context.Context, id uint) (*models.Exam, error)
+	FindExamByIDWithQuestions(ctx context.Context, id uint) (*models.Exam, error)
+	FindExamByCode(ctx context.Context, code string) (*models.Exam, error)
+	ListExamsByTeacher(ctx context.Context, teacherID uint) ([]models.Exam, error)
+	ListExamsByTeacherPaginated(ctx context.Context, teacherID uint, page, pageSize int) ([]models.Exam, int64, error)
+	UpdateExam(ctx context.Context, exam *models.Exam, updates map[string]interface{}) error
+	UpdateExamAtomic(ctx context.Context, teacherID, examID uint, updates map[string]interface{}, checkNoQuestionsForPublish, checkNoAttemptsForUnpublish bool) (*models.Exam, error)
+	PublishExamAtomic(ctx context.Context, teacherID, examID uint) (*models.Exam, error)
+	DeleteExam(ctx context.Context, id uint) error
+	DeleteExamAtomic(ctx context.Context, teacherID, examID uint) error
+	GetPublishedExams(ctx context.Context, enrolledClassIDs []uint) ([]models.Exam, error)
+	GetPublishedExamsPaginated(ctx context.Context, enrolledClassIDs []uint, page, pageSize int) ([]models.Exam, int64, error)
+	GetAllClassrooms(ctx context.Context) ([]models.Classroom, error)
+	FindClassroomByID(ctx context.Context, id uint) (*models.Classroom, error)
 
-	AddQuestions(examID uint, questions []models.Question) ([]models.Question, error)
-	FindQuestionByID(id uint) (*models.Question, error)
-	UpdateQuestion(q *models.Question) error
-	DeleteQuestion(id uint) error
-	GetQuestionStats(examID uint) (count int64, points float64, err error)
-	GetMaxQuestionSortOrder(examID uint) (int, error)
-	GetQuestionsByExamID(examID uint) ([]models.Question, error)
+	AddQuestions(ctx context.Context, examID uint, questions []models.Question) ([]models.Question, error)
+	AddQuestionsIfDraft(ctx context.Context, teacherID, examID uint, questions []models.Question) ([]models.Question, error)
+	FindQuestionByID(ctx context.Context, id uint) (*models.Question, error)
+	UpdateQuestion(ctx context.Context, q *models.Question) error
+	UpdateQuestionIfDraft(ctx context.Context, teacherID, questionID uint, apply func(*models.Question)) (*models.Question, error)
+	DeleteQuestion(ctx context.Context, id uint) error
+	DeleteQuestionIfDraft(ctx context.Context, teacherID, questionID uint) error
+	GetQuestionStats(ctx context.Context, examID uint) (count int64, points float64, err error)
+	GetMaxQuestionSortOrder(ctx context.Context, examID uint) (int, error)
+	GetQuestionsByExamID(ctx context.Context, examID uint) ([]models.Question, error)
 
-	CreateAttempt(attempt *models.ExamAttempt) error
-	FindAttemptByID(id uint) (*models.ExamAttempt, error)
-	FindAttemptByExamAndUser(examID, userID uint) (*models.ExamAttempt, error)
-	FindInProgressAttemptsByExam(examID uint) ([]models.ExamAttempt, error)
-	FindAllInProgressAttempts() ([]models.ExamAttempt, error)
-	ListAttemptsByExamID(examID uint) ([]models.ExamAttempt, error)
-	ListAttemptsByUserID(userID uint) ([]models.ExamAttempt, error)
-	ListAttemptsByUserIDPaginated(userID uint, page, pageSize int) ([]models.ExamAttempt, int64, error)
-	CountAttemptsByExamID(examID uint) (int64, error)
-	UpdateAttempt(attempt *models.ExamAttempt) error
-	DeleteAttempt(id uint) error
+	CreateAttempt(ctx context.Context, attempt *models.ExamAttempt) error
+	StartAttemptAtomic(ctx context.Context, examID, studentID uint, confirmed bool, now time.Time) (*models.ExamAttempt, *models.Exam, bool, error)
+	FindAttemptByID(ctx context.Context, id uint) (*models.ExamAttempt, error)
+	FindAttemptByExamAndUser(ctx context.Context, examID, userID uint) (*models.ExamAttempt, error)
+	FindInProgressAttemptsByExam(ctx context.Context, examID uint) ([]models.ExamAttempt, error)
+	FindAllInProgressAttempts(ctx context.Context) ([]models.ExamAttempt, error)
+	ListAttemptsByExamID(ctx context.Context, examID uint) ([]models.ExamAttempt, error)
+	ListAttemptsByUserID(ctx context.Context, userID uint) ([]models.ExamAttempt, error)
+	ListAttemptsByUserIDPaginated(ctx context.Context, userID uint, page, pageSize int) ([]models.ExamAttempt, int64, error)
+	CountAttemptsByExamID(ctx context.Context, examID uint) (int64, error)
+	UpdateAttemptScoreAtomic(ctx context.Context, attemptID uint, score float64, teacherNote string) (*models.ExamAttempt, error)
+	DeleteAttempt(ctx context.Context, id uint) error
 
-	SaveAnswersAtomic(attemptID uint, answers []models.AttemptAnswer) error
-	GradeAttemptAtomic(attemptID uint, updatedAnswers []models.AttemptAnswer, attempt *models.ExamAttempt) error
-	GetAttemptAnswers(attemptID uint) ([]models.AttemptAnswer, error)
+	SaveAnswersAtomic(ctx context.Context, attemptID, studentID uint, answers []models.AttemptAnswer, gracePeriod time.Duration) error
+	RecordViolationAtomic(ctx context.Context, attemptID, studentID uint, maxViolations int) (attempt *models.ExamAttempt, autoSubmitted bool, err error)
+	SubmitAttemptAtomic(ctx context.Context, attemptID, studentID uint, answers []models.AttemptAnswer, gracePeriod time.Duration) (*models.ExamAttempt, *models.Exam, error)
+	GradeAttemptAtomic(ctx context.Context, attemptID uint) (attempt *models.ExamAttempt, graded bool, err error)
+	GetAttemptAnswers(ctx context.Context, attemptID uint) ([]models.AttemptAnswer, error)
 
-	CreateAuditLog(log *models.AuditLog) error
-	ListAuditLogs(page, pageSize int) ([]models.AuditLog, int64, error)
+	CreateAuditLog(ctx context.Context, log *models.AuditLog) error
+	ListAuditLogs(ctx context.Context, page, pageSize int) ([]models.AuditLog, int64, error)
+	ListAuditLogsByTeacher(ctx context.Context, teacherID uint, page, pageSize int) ([]models.AuditLog, int64, error)
+}
+
+func lockForUpdate(tx *gorm.DB) *gorm.DB {
+	if tx.Dialector.Name() == "sqlite" {
+		return tx
+	}
+	return tx.Clauses(clause.Locking{Strength: "UPDATE"})
+}
+
+func lockForShare(tx *gorm.DB) *gorm.DB {
+	if tx.Dialector.Name() == "sqlite" {
+		return tx
+	}
+	return tx.Clauses(clause.Locking{Strength: "SHARE"})
+}
+
+func computeAttemptDeadline(startedAt time.Time, exam models.Exam) time.Time {
+	durationDeadline := startedAt.Add(time.Duration(exam.Duration) * time.Minute)
+	if durationDeadline.Before(exam.EndTime) {
+		return durationDeadline
+	}
+	return exam.EndTime
 }
 
 type gormExamRepository struct {
@@ -59,21 +100,21 @@ func NewExamRepository(db *gorm.DB) ExamRepository {
 	return &gormExamRepository{db: db}
 }
 
-func (r *gormExamRepository) CreateExam(exam *models.Exam) error {
-	return r.db.Create(exam).Error
+func (r *gormExamRepository) CreateExam(ctx context.Context, exam *models.Exam) error {
+	return r.db.WithContext(ctx).Create(exam).Error
 }
 
-func (r *gormExamRepository) FindExamByID(id uint) (*models.Exam, error) {
+func (r *gormExamRepository) FindExamByID(ctx context.Context, id uint) (*models.Exam, error) {
 	var exam models.Exam
-	if err := r.db.First(&exam, id).Error; err != nil {
+	if err := r.db.WithContext(ctx).First(&exam, id).Error; err != nil {
 		return nil, err
 	}
 	return &exam, nil
 }
 
-func (r *gormExamRepository) FindExamByIDWithQuestions(id uint) (*models.Exam, error) {
+func (r *gormExamRepository) FindExamByIDWithQuestions(ctx context.Context, id uint) (*models.Exam, error) {
 	var exam models.Exam
-	if err := r.db.Preload("Questions", func(db *gorm.DB) *gorm.DB {
+	if err := r.db.WithContext(ctx).Preload("Questions", func(db *gorm.DB) *gorm.DB {
 		return db.Order("sort_order ASC, id ASC")
 	}).First(&exam, id).Error; err != nil {
 		return nil, err
@@ -81,22 +122,22 @@ func (r *gormExamRepository) FindExamByIDWithQuestions(id uint) (*models.Exam, e
 	return &exam, nil
 }
 
-func (r *gormExamRepository) FindExamByCode(code string) (*models.Exam, error) {
+func (r *gormExamRepository) FindExamByCode(ctx context.Context, code string) (*models.Exam, error) {
 	var exam models.Exam
-	if err := r.db.Where("exam_code = ?", code).First(&exam).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("exam_code = ?", code).First(&exam).Error; err != nil {
 		return nil, err
 	}
 	return &exam, nil
 }
 
-func (r *gormExamRepository) ListExamsByTeacher(teacherID uint) ([]models.Exam, error) {
+func (r *gormExamRepository) ListExamsByTeacher(ctx context.Context, teacherID uint) ([]models.Exam, error) {
 	var exams []models.Exam
-	err := r.db.Where("teacher_id = ?", teacherID).Order("created_at DESC").Find(&exams).Error
+	err := r.db.WithContext(ctx).Where("teacher_id = ?", teacherID).Order("created_at DESC").Find(&exams).Error
 	return exams, err
 }
 
-func (r *gormExamRepository) ListExamsByTeacherPaginated(teacherID uint, page, pageSize int) ([]models.Exam, int64, error) {
-	db := r.db.Model(&models.Exam{}).Where("teacher_id = ?", teacherID)
+func (r *gormExamRepository) ListExamsByTeacherPaginated(ctx context.Context, teacherID uint, page, pageSize int) ([]models.Exam, int64, error) {
+	db := r.db.WithContext(ctx).Model(&models.Exam{}).Where("teacher_id = ?", teacherID)
 
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
@@ -111,12 +152,205 @@ func (r *gormExamRepository) ListExamsByTeacherPaginated(teacherID uint, page, p
 	return exams, total, err
 }
 
-func (r *gormExamRepository) UpdateExam(exam *models.Exam, updates map[string]interface{}) error {
-	return r.db.Model(exam).Updates(updates).Error
+func (r *gormExamRepository) UpdateExam(ctx context.Context, exam *models.Exam, updates map[string]interface{}) error {
+	return r.db.WithContext(ctx).Model(exam).Updates(updates).Error
 }
 
-func (r *gormExamRepository) DeleteExam(id uint) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
+func (r *gormExamRepository) UpdateExamAtomic(
+	ctx context.Context,
+	teacherID, examID uint,
+	updates map[string]interface{},
+	checkNoQuestionsForPublish, checkNoAttemptsForUnpublish bool,
+) (*models.Exam, error) {
+	var updated models.Exam
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var exam models.Exam
+		if err := lockForUpdate(tx).First(&exam, examID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrExamNotFound
+			}
+			return err
+		}
+		if exam.TeacherID != teacherID {
+			return apperror.ErrExamNotFound
+		}
+
+		// Rule 1A: once any student attempt exists (in_progress or completed),
+		// lock structure, schedule, classroom, and status — only title/description may change.
+		var attemptCount int64
+		if err := tx.Model(&models.ExamAttempt{}).Where("exam_id = ?", examID).Count(&attemptCount).Error; err != nil {
+			return err
+		}
+		if attemptCount > 0 {
+			if v, ok := updates["duration"].(int); ok && v != exam.Duration {
+				return apperror.ErrExamHasAttemptsLocked
+			}
+			if v, ok := updates["start_time"].(time.Time); ok && !v.Equal(exam.StartTime) {
+				return apperror.ErrExamHasAttemptsLocked
+			}
+			if v, ok := updates["end_time"].(time.Time); ok && !v.Equal(exam.EndTime) {
+				return apperror.ErrExamHasAttemptsLocked
+			}
+			if v, ok := updates["status"].(string); ok && v != exam.Status {
+				return apperror.ErrExamHasAttemptsLocked
+			}
+			if rawCls, exists := updates["classroom_id"]; exists {
+				var newCls *uint
+				switch val := rawCls.(type) {
+				case uint:
+					v := val
+					newCls = &v
+				case *uint:
+					newCls = val
+				}
+				sameCls := (exam.ClassroomID == nil && newCls == nil) ||
+					(exam.ClassroomID != nil && newCls != nil && *exam.ClassroomID == *newCls)
+				if !sameCls {
+					return apperror.ErrExamHasAttemptsLocked
+				}
+			}
+		}
+
+		// Re-validate time range against current DB values in case of concurrent edits.
+		effectiveStart := exam.StartTime
+		effectiveEnd := exam.EndTime
+		if v, ok := updates["start_time"].(time.Time); ok {
+			effectiveStart = v
+		}
+		if v, ok := updates["end_time"].(time.Time); ok {
+			effectiveEnd = v
+		}
+		if !effectiveEnd.After(effectiveStart) {
+			return apperror.ErrInvalidTimeRange
+		}
+
+		if checkNoQuestionsForPublish && exam.Status != "published" {
+			var qCount int64
+			if err := tx.Model(&models.Question{}).Where("exam_id = ?", examID).Count(&qCount).Error; err != nil {
+				return err
+			}
+			if qCount == 0 {
+				return apperror.ErrNoQuestionsInExam
+			}
+			if exam.PublishedAt == nil {
+				now := time.Now()
+				updates["published_at"] = &now
+			}
+		}
+
+		if checkNoAttemptsForUnpublish && exam.Status == "published" {
+			var attemptCount int64
+			if err := tx.Model(&models.ExamAttempt{}).Where("exam_id = ?", examID).Count(&attemptCount).Error; err != nil {
+				return err
+			}
+			if attemptCount > 0 {
+				return apperror.ErrInvalidExamState
+			}
+		}
+
+		if len(updates) > 0 {
+			if err := tx.Model(&models.Exam{}).Where("id = ?", examID).Updates(updates).Error; err != nil {
+				return err
+			}
+		}
+		return tx.First(&updated, examID).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
+func (r *gormExamRepository) PublishExamAtomic(ctx context.Context, teacherID, examID uint) (*models.Exam, error) {
+	var published models.Exam
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var exam models.Exam
+		if err := lockForUpdate(tx).First(&exam, examID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrExamNotFound
+			}
+			return err
+		}
+		if exam.TeacherID != teacherID {
+			return apperror.ErrExamNotFound
+		}
+
+		var qCount int64
+		if err := tx.Model(&models.Question{}).Where("exam_id = ?", examID).Count(&qCount).Error; err != nil {
+			return err
+		}
+		if qCount == 0 {
+			return apperror.ErrNoQuestionsInExam
+		}
+
+		// Idempotent: if already published, keep original published_at intact.
+		if exam.Status == "published" {
+			published = exam
+			return nil
+		}
+
+		now := time.Now()
+		updates := map[string]interface{}{
+			"status": "published",
+		}
+		if exam.PublishedAt == nil {
+			updates["published_at"] = &now
+		}
+		if err := tx.Model(&models.Exam{}).Where("id = ? AND status != ?", examID, "published").Updates(updates).Error; err != nil {
+			return err
+		}
+		return tx.First(&published, examID).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &published, nil
+}
+
+func (r *gormExamRepository) DeleteExamAtomic(ctx context.Context, teacherID, examID uint) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var exam models.Exam
+		if err := lockForUpdate(tx).First(&exam, examID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrExamNotFound
+			}
+			return err
+		}
+		if exam.TeacherID != teacherID {
+			return apperror.ErrExamNotFound
+		}
+
+		// Rule 1A: forbid deleting an exam that already has student attempts.
+		var attemptCount int64
+		if err := tx.Model(&models.ExamAttempt{}).Where("exam_id = ?", examID).Count(&attemptCount).Error; err != nil {
+			return err
+		}
+		if attemptCount > 0 {
+			return apperror.ErrExamHasAttemptsLocked
+		}
+
+		if err := tx.Where("exam_id = ?", examID).Delete(&models.Appeal{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("exam_id = ?", examID).Delete(&models.Question{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&models.Exam{}, examID).Error; err != nil {
+			return err
+		}
+
+		return tx.Create(&models.AuditLog{
+			ActorID:   teacherID,
+			Action:    "DELETE_EXAM",
+			TargetID:  examID,
+			Details:   fmt.Sprintf("Deleted exam %s (%s)", exam.ExamCode, exam.Title),
+			CreatedAt: time.Now(),
+		}).Error
+	})
+}
+
+func (r *gormExamRepository) DeleteExam(ctx context.Context, id uint) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var attemptIDs []uint
 		if err := tx.Model(&models.ExamAttempt{}).Where("exam_id = ?", id).Pluck("id", &attemptIDs).Error; err != nil {
 			return err
@@ -142,9 +376,9 @@ func (r *gormExamRepository) DeleteExam(id uint) error {
 	})
 }
 
-func (r *gormExamRepository) GetPublishedExams(enrolledClassIDs []uint) ([]models.Exam, error) {
+func (r *gormExamRepository) GetPublishedExams(ctx context.Context, enrolledClassIDs []uint) ([]models.Exam, error) {
 	var exams []models.Exam
-	query := r.db.Where("status = ?", "published")
+	query := r.db.WithContext(ctx).Where("status = ?", "published")
 	if len(enrolledClassIDs) > 0 {
 		query = query.Where("classroom_id IS NULL OR classroom_id IN ?", enrolledClassIDs)
 	} else {
@@ -154,8 +388,8 @@ func (r *gormExamRepository) GetPublishedExams(enrolledClassIDs []uint) ([]model
 	return exams, err
 }
 
-func (r *gormExamRepository) GetPublishedExamsPaginated(enrolledClassIDs []uint, page, pageSize int) ([]models.Exam, int64, error) {
-	query := r.db.Model(&models.Exam{}).Where("status = ?", "published")
+func (r *gormExamRepository) GetPublishedExamsPaginated(ctx context.Context, enrolledClassIDs []uint, page, pageSize int) ([]models.Exam, int64, error) {
+	query := r.db.WithContext(ctx).Model(&models.Exam{}).Where("status = ?", "published")
 	if len(enrolledClassIDs) > 0 {
 		query = query.Where("classroom_id IS NULL OR classroom_id IN ?", enrolledClassIDs)
 	} else {
@@ -175,22 +409,22 @@ func (r *gormExamRepository) GetPublishedExamsPaginated(enrolledClassIDs []uint,
 	return exams, total, err
 }
 
-func (r *gormExamRepository) GetAllClassrooms() ([]models.Classroom, error) {
+func (r *gormExamRepository) GetAllClassrooms(ctx context.Context) ([]models.Classroom, error) {
 	var classrooms []models.Classroom
-	err := r.db.Find(&classrooms).Error
+	err := r.db.WithContext(ctx).Find(&classrooms).Error
 	return classrooms, err
 }
 
-func (r *gormExamRepository) FindClassroomByID(id uint) (*models.Classroom, error) {
+func (r *gormExamRepository) FindClassroomByID(ctx context.Context, id uint) (*models.Classroom, error) {
 	var classroom models.Classroom
-	if err := r.db.First(&classroom, id).Error; err != nil {
+	if err := r.db.WithContext(ctx).First(&classroom, id).Error; err != nil {
 		return nil, err
 	}
 	return &classroom, nil
 }
 
-func (r *gormExamRepository) AddQuestions(examID uint, questions []models.Question) ([]models.Question, error) {
-	err := r.db.Transaction(func(tx *gorm.DB) error {
+func (r *gormExamRepository) AddQuestions(ctx context.Context, examID uint, questions []models.Question) ([]models.Question, error) {
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for i := range questions {
 			questions[i].ExamID = examID
 			if err := tx.Create(&questions[i]).Error; err != nil {
@@ -202,95 +436,291 @@ func (r *gormExamRepository) AddQuestions(examID uint, questions []models.Questi
 	return questions, err
 }
 
-func (r *gormExamRepository) FindQuestionByID(id uint) (*models.Question, error) {
+func (r *gormExamRepository) AddQuestionsIfDraft(ctx context.Context, teacherID, examID uint, questions []models.Question) ([]models.Question, error) {
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var exam models.Exam
+		if err := lockForUpdate(tx).First(&exam, examID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrExamNotFound
+			}
+			return err
+		}
+		if exam.TeacherID != teacherID {
+			return apperror.ErrExamNotFound
+		}
+		if exam.Status != "draft" {
+			return apperror.ErrExamNotDraft
+		}
+
+		var maxOrder int
+		if err := tx.Model(&models.Question{}).
+			Where("exam_id = ?", examID).
+			Select("COALESCE(MAX(sort_order), 0)").
+			Scan(&maxOrder).Error; err != nil {
+			return err
+		}
+
+		for i := range questions {
+			questions[i].ExamID = examID
+			questions[i].SortOrder = maxOrder + i + 1
+			if err := tx.Create(&questions[i]).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return questions, nil
+}
+
+func (r *gormExamRepository) FindQuestionByID(ctx context.Context, id uint) (*models.Question, error) {
 	var q models.Question
-	if err := r.db.First(&q, id).Error; err != nil {
+	if err := r.db.WithContext(ctx).First(&q, id).Error; err != nil {
 		return nil, err
 	}
 	return &q, nil
 }
 
-func (r *gormExamRepository) UpdateQuestion(q *models.Question) error {
-	return r.db.Save(q).Error
+func (r *gormExamRepository) UpdateQuestion(ctx context.Context, q *models.Question) error {
+	return r.db.WithContext(ctx).Save(q).Error
 }
 
-func (r *gormExamRepository) DeleteQuestion(id uint) error {
-	return r.db.Delete(&models.Question{}, id).Error
+func (r *gormExamRepository) UpdateQuestionIfDraft(ctx context.Context, teacherID, questionID uint, apply func(*models.Question)) (*models.Question, error) {
+	var updated models.Question
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var q models.Question
+		if err := tx.First(&q, questionID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrQuestionNotFound
+			}
+			return err
+		}
+
+		var exam models.Exam
+		if err := lockForUpdate(tx).First(&exam, q.ExamID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrPermissionDenied
+			}
+			return err
+		}
+		if exam.TeacherID != teacherID {
+			return apperror.ErrPermissionDenied
+		}
+		if exam.Status != "draft" {
+			return apperror.ErrExamNotDraft
+		}
+
+		apply(&q)
+		if err := tx.Model(&models.Question{}).Where("id = ?", q.ID).Updates(map[string]interface{}{
+			"prompt":         q.Prompt,
+			"option_a":       q.OptionA,
+			"option_b":       q.OptionB,
+			"option_c":       q.OptionC,
+			"option_d":       q.OptionD,
+			"correct_option": q.CorrectOption,
+			"points":         q.Points,
+		}).Error; err != nil {
+			return err
+		}
+		return tx.First(&updated, q.ID).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &updated, nil
 }
 
-func (r *gormExamRepository) GetQuestionStats(examID uint) (count int64, points float64, err error) {
+func (r *gormExamRepository) DeleteQuestion(ctx context.Context, id uint) error {
+	return r.db.WithContext(ctx).Delete(&models.Question{}, id).Error
+}
+
+func (r *gormExamRepository) DeleteQuestionIfDraft(ctx context.Context, teacherID, questionID uint) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var q models.Question
+		if err := tx.First(&q, questionID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrQuestionNotFound
+			}
+			return err
+		}
+
+		var exam models.Exam
+		if err := lockForUpdate(tx).First(&exam, q.ExamID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrPermissionDenied
+			}
+			return err
+		}
+		if exam.TeacherID != teacherID {
+			return apperror.ErrPermissionDenied
+		}
+		if exam.Status != "draft" {
+			return apperror.ErrExamNotDraft
+		}
+
+		return tx.Delete(&models.Question{}, q.ID).Error
+	})
+}
+
+func (r *gormExamRepository) GetQuestionStats(ctx context.Context, examID uint) (count int64, points float64, err error) {
 	var stats struct {
 		Count  int64
 		Points float64
 	}
-	err = r.db.Model(&models.Question{}).
+	err = r.db.WithContext(ctx).Model(&models.Question{}).
 		Where("exam_id = ?", examID).
 		Select("COUNT(id) AS count, COALESCE(SUM(points), 0) AS points").
 		Scan(&stats).Error
 	return stats.Count, stats.Points, err
 }
 
-func (r *gormExamRepository) GetMaxQuestionSortOrder(examID uint) (int, error) {
+func (r *gormExamRepository) GetMaxQuestionSortOrder(ctx context.Context, examID uint) (int, error) {
 	var maxOrder int
-	err := r.db.Model(&models.Question{}).
+	err := r.db.WithContext(ctx).Model(&models.Question{}).
 		Where("exam_id = ?", examID).
 		Select("COALESCE(MAX(sort_order), 0)").
 		Scan(&maxOrder).Error
 	return maxOrder, err
 }
 
-func (r *gormExamRepository) GetQuestionsByExamID(examID uint) ([]models.Question, error) {
+func (r *gormExamRepository) GetQuestionsByExamID(ctx context.Context, examID uint) ([]models.Question, error) {
 	var questions []models.Question
-	err := r.db.Where("exam_id = ?", examID).Order("sort_order ASC, id ASC").Find(&questions).Error
+	err := r.db.WithContext(ctx).Where("exam_id = ?", examID).Order("sort_order ASC, id ASC").Find(&questions).Error
 	return questions, err
 }
 
-func (r *gormExamRepository) CreateAttempt(attempt *models.ExamAttempt) error {
-	return r.db.Create(attempt).Error
+func (r *gormExamRepository) CreateAttempt(ctx context.Context, attempt *models.ExamAttempt) error {
+	return r.db.WithContext(ctx).Create(attempt).Error
 }
 
-func (r *gormExamRepository) FindAttemptByID(id uint) (*models.ExamAttempt, error) {
+func (r *gormExamRepository) StartAttemptAtomic(
+	ctx context.Context,
+	examID, studentID uint,
+	confirmed bool,
+	now time.Time,
+) (*models.ExamAttempt, *models.Exam, bool, error) {
+	var (
+		attempt models.ExamAttempt
+		exam    models.Exam
+		created bool
+	)
+
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockForShare(tx).First(&exam, examID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrExamNotFound
+			}
+			return err
+		}
+		if exam.Status != "published" {
+			return apperror.ErrExamNotPublished
+		}
+		if now.Before(exam.StartTime) {
+			return apperror.ErrExamNotStarted
+		}
+		if now.After(exam.EndTime) {
+			return apperror.ErrExamEnded
+		}
+
+		if exam.ClassroomID != nil {
+			var memberCount int64
+			if err := tx.Model(&models.ClassroomMember{}).
+				Where("classroom_id = ? AND student_id = ?", *exam.ClassroomID, studentID).
+				Count(&memberCount).Error; err != nil {
+				return err
+			}
+			if memberCount == 0 {
+				return apperror.ErrExamNotEnrolled
+			}
+		}
+
+		err := tx.Where("exam_id = ? AND user_id = ?", examID, studentID).First(&attempt).Error
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+
+		if !confirmed {
+			return apperror.ErrParticipationNotConfirmed
+		}
+
+		newAttempt := models.ExamAttempt{
+			ExamID:         examID,
+			UserID:         studentID,
+			Status:         "in_progress",
+			StartedAt:      now,
+			ViolationCount: 0,
+		}
+		res := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "exam_id"}, {Name: "user_id"}},
+			DoNothing: true,
+		}).Create(&newAttempt)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			if err := tx.Where("exam_id = ? AND user_id = ?", examID, studentID).First(&attempt).Error; err != nil {
+				return err
+			}
+			return nil
+		}
+
+		attempt = newAttempt
+		created = true
+		return nil
+	})
+	if err != nil {
+		return nil, nil, false, err
+	}
+	return &attempt, &exam, created, nil
+}
+
+func (r *gormExamRepository) FindAttemptByID(ctx context.Context, id uint) (*models.ExamAttempt, error) {
 	var attempt models.ExamAttempt
-	if err := r.db.First(&attempt, id).Error; err != nil {
+	if err := r.db.WithContext(ctx).First(&attempt, id).Error; err != nil {
 		return nil, err
 	}
 	return &attempt, nil
 }
 
-func (r *gormExamRepository) FindAttemptByExamAndUser(examID, userID uint) (*models.ExamAttempt, error) {
+func (r *gormExamRepository) FindAttemptByExamAndUser(ctx context.Context, examID, userID uint) (*models.ExamAttempt, error) {
 	var attempt models.ExamAttempt
-	if err := r.db.Where("exam_id = ? AND user_id = ?", examID, userID).First(&attempt).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("exam_id = ? AND user_id = ?", examID, userID).First(&attempt).Error; err != nil {
 		return nil, err
 	}
 	return &attempt, nil
 }
 
-func (r *gormExamRepository) FindInProgressAttemptsByExam(examID uint) ([]models.ExamAttempt, error) {
+func (r *gormExamRepository) FindInProgressAttemptsByExam(ctx context.Context, examID uint) ([]models.ExamAttempt, error) {
 	var attempts []models.ExamAttempt
-	err := r.db.Where("exam_id = ? AND status = ?", examID, "in_progress").Find(&attempts).Error
+	err := r.db.WithContext(ctx).Where("exam_id = ? AND status = ?", examID, "in_progress").Find(&attempts).Error
 	return attempts, err
 }
 
-func (r *gormExamRepository) FindAllInProgressAttempts() ([]models.ExamAttempt, error) {
+func (r *gormExamRepository) FindAllInProgressAttempts(ctx context.Context) ([]models.ExamAttempt, error) {
 	var attempts []models.ExamAttempt
-	err := r.db.Where("status = ?", "in_progress").Find(&attempts).Error
+	err := r.db.WithContext(ctx).Where("status = ?", "in_progress").Find(&attempts).Error
 	return attempts, err
 }
 
-func (r *gormExamRepository) ListAttemptsByExamID(examID uint) ([]models.ExamAttempt, error) {
+func (r *gormExamRepository) ListAttemptsByExamID(ctx context.Context, examID uint) ([]models.ExamAttempt, error) {
 	var attempts []models.ExamAttempt
-	err := r.db.Where("exam_id = ?", examID).Preload("User").Order("started_at DESC").Find(&attempts).Error
+	err := r.db.WithContext(ctx).Where("exam_id = ?", examID).Preload("User").Order("started_at DESC").Find(&attempts).Error
 	return attempts, err
 }
 
-func (r *gormExamRepository) ListAttemptsByUserID(userID uint) ([]models.ExamAttempt, error) {
+func (r *gormExamRepository) ListAttemptsByUserID(ctx context.Context, userID uint) ([]models.ExamAttempt, error) {
 	var attempts []models.ExamAttempt
-	err := r.db.Where("user_id = ?", userID).Preload("Exam").Order("started_at DESC").Find(&attempts).Error
+	err := r.db.WithContext(ctx).Where("user_id = ?", userID).Preload("Exam").Order("started_at DESC").Find(&attempts).Error
 	return attempts, err
 }
 
-func (r *gormExamRepository) ListAttemptsByUserIDPaginated(userID uint, page, pageSize int) ([]models.ExamAttempt, int64, error) {
-	db := r.db.Model(&models.ExamAttempt{}).Where("user_id = ?", userID)
+func (r *gormExamRepository) ListAttemptsByUserIDPaginated(ctx context.Context, userID uint, page, pageSize int) ([]models.ExamAttempt, int64, error) {
+	db := r.db.WithContext(ctx).Model(&models.ExamAttempt{}).Where("user_id = ?", userID)
 
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
@@ -306,86 +736,459 @@ func (r *gormExamRepository) ListAttemptsByUserIDPaginated(userID uint, page, pa
 	return attempts, total, err
 }
 
-func (r *gormExamRepository) CountAttemptsByExamID(examID uint) (int64, error) {
+func (r *gormExamRepository) CountAttemptsByExamID(ctx context.Context, examID uint) (int64, error) {
 	var count int64
-	err := r.db.Model(&models.ExamAttempt{}).Where("exam_id = ?", examID).Count(&count).Error
+	err := r.db.WithContext(ctx).Model(&models.ExamAttempt{}).Where("exam_id = ?", examID).Count(&count).Error
 	return count, err
 }
 
-func (r *gormExamRepository) UpdateAttempt(attempt *models.ExamAttempt) error {
-	return r.db.Save(attempt).Error
-}
-
-func (r *gormExamRepository) DeleteAttempt(id uint) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		tx.Where("attempt_id = ?", id).Delete(&models.AttemptAnswer{})
-		return tx.Delete(&models.ExamAttempt{}, id).Error
-	})
-}
-
-func (r *gormExamRepository) SaveAnswersAtomic(attemptID uint, answers []models.AttemptAnswer) error {
-	if len(answers) == 0 {
-		return nil
-	}
-	now := time.Now()
-	for i := range answers {
-		answers[i].AttemptID = attemptID
-		answers[i].UpdatedAt = now
-	}
-	return r.db.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "attempt_id"}, {Name: "question_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"chosen_option", "updated_at"}),
-	}).Create(&answers).Error
-}
-
-func (r *gormExamRepository) GradeAttemptAtomic(attemptID uint, updatedAnswers []models.AttemptAnswer, attempt *models.ExamAttempt) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		now := time.Now()
+func (r *gormExamRepository) UpdateAttemptScoreAtomic(ctx context.Context, attemptID uint, score float64, teacherNote string) (*models.ExamAttempt, error) {
+	var updated models.ExamAttempt
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&models.ExamAttempt{}).
-			Where("id = ? AND status = ?", attemptID, "in_progress").
+			Where("id = ? AND status = ?", attemptID, "completed").
 			Updates(map[string]interface{}{
-				"score":         attempt.Score,
-				"correct_count": attempt.CorrectCount,
-				"wrong_count":   attempt.WrongCount,
-				"status":        "completed",
-				"submitted_at":  attempt.SubmittedAt,
+				"score":        score,
+				"teacher_note": teacherNote,
 			})
 		if res.Error != nil {
 			return res.Error
 		}
 		if res.RowsAffected == 0 {
-			return nil
-		}
-		if len(updatedAnswers) > 0 {
-			for i := range updatedAnswers {
-				updatedAnswers[i].AttemptID = attemptID
-				if updatedAnswers[i].UpdatedAt.IsZero() {
-					updatedAnswers[i].UpdatedAt = now
+			var existing models.ExamAttempt
+			if err := tx.First(&existing, attemptID).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return apperror.ErrAttemptNotFound
 				}
-			}
-			if err := tx.Clauses(clause.OnConflict{
-				Columns:   []clause.Column{{Name: "attempt_id"}, {Name: "question_id"}},
-				DoUpdates: clause.AssignmentColumns([]string{"chosen_option", "is_correct", "points_awarded", "updated_at"}),
-			}).Create(&updatedAnswers).Error; err != nil {
 				return err
 			}
+			return apperror.ErrAttemptNotCompleted
 		}
-		return nil
+		return tx.First(&updated, attemptID).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
+func (r *gormExamRepository) DeleteAttempt(ctx context.Context, id uint) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("submission_id = ?", id).Delete(&models.Appeal{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("attempt_id = ?", id).Delete(&models.AttemptAnswer{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&models.ExamAttempt{}, id).Error
 	})
 }
 
-func (r *gormExamRepository) GetAttemptAnswers(attemptID uint) ([]models.AttemptAnswer, error) {
+func (r *gormExamRepository) SaveAnswersAtomic(
+	ctx context.Context,
+	attemptID, studentID uint,
+	answers []models.AttemptAnswer,
+	gracePeriod time.Duration,
+) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		now := time.Now()
+
+		// Conditional update first: acquires row lock (PostgreSQL) / write lock (SQLite)
+		// and ensures only an in_progress attempt owned by studentID can be saved.
+		// Never uses tx.Save(attempt) so status, score, and violation_count cannot be clobbered.
+		res := tx.Model(&models.ExamAttempt{}).
+			Where("id = ? AND user_id = ? AND status = ?", attemptID, studentID, "in_progress").
+			Update("last_saved_at", now)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			var existing models.ExamAttempt
+			if err := tx.First(&existing, attemptID).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return apperror.ErrAttemptNotFound
+				}
+				return err
+			}
+			if existing.UserID != studentID {
+				return apperror.ErrAttemptNotFound
+			}
+			return apperror.ErrExamAlreadySubmitted
+		}
+
+		var attempt models.ExamAttempt
+		if err := tx.First(&attempt, attemptID).Error; err != nil {
+			return err
+		}
+
+		var exam models.Exam
+		if err := tx.First(&exam, attempt.ExamID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrExamNotFound
+			}
+			return err
+		}
+
+		deadline := computeAttemptDeadline(attempt.StartedAt, exam)
+		if now.After(deadline.Add(gracePeriod)) {
+			// Roll back last_saved_at and signal caller to auto-submit.
+			return ErrSaveWindowClosed
+		}
+
+		if len(answers) == 0 {
+			return apperror.ErrNoAnswersProvided
+		}
+
+		var validQuestionIDs []uint
+		if err := tx.Model(&models.Question{}).
+			Where("exam_id = ?", attempt.ExamID).
+			Pluck("id", &validQuestionIDs).Error; err != nil {
+			return err
+		}
+		validMap := make(map[uint]bool, len(validQuestionIDs))
+		for _, qID := range validQuestionIDs {
+			validMap[qID] = true
+		}
+
+		rows := make([]models.AttemptAnswer, len(answers))
+		for i := range answers {
+			if !validMap[answers[i].QuestionID] {
+				return apperror.ErrQuestionNotInExam
+			}
+			rows[i] = models.AttemptAnswer{
+				AttemptID:    attemptID,
+				QuestionID:   answers[i].QuestionID,
+				ChosenOption: answers[i].ChosenOption,
+				UpdatedAt:    now,
+			}
+		}
+
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "attempt_id"}, {Name: "question_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"chosen_option", "updated_at"}),
+		}).Create(&rows).Error
+	})
+}
+
+func (r *gormExamRepository) RecordViolationAtomic(
+	ctx context.Context,
+	attemptID, studentID uint,
+	maxViolations int,
+) (*models.ExamAttempt, bool, error) {
+	var (
+		attempt       models.ExamAttempt
+		autoSubmitted bool
+	)
+
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Atomic in-DB increment gated on status='in_progress' prevents lost updates
+		// and prevents reopening an already-submitted attempt.
+		res := tx.Model(&models.ExamAttempt{}).
+			Where("id = ? AND user_id = ? AND status = ?", attemptID, studentID, "in_progress").
+			Update("violation_count", gorm.Expr("violation_count + 1"))
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			var existing models.ExamAttempt
+			if err := tx.First(&existing, attemptID).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return apperror.ErrAttemptNotFound
+				}
+				return err
+			}
+			if existing.UserID != studentID {
+				return apperror.ErrAttemptNotFound
+			}
+			return apperror.ErrExamAlreadySubmitted
+		}
+
+		if err := tx.First(&attempt, attemptID).Error; err != nil {
+			return err
+		}
+
+		if attempt.ViolationCount >= maxViolations {
+			now := time.Now()
+			if err := gradeClaimedAttemptInTx(tx, &attempt, now); err != nil {
+				return err
+			}
+			if err := tx.Create(&models.AuditLog{
+				ActorID:   studentID,
+				Action:    "CHEATING_VIOLATION_AUTO_SUBMIT",
+				TargetID:  attemptID,
+				Details:   fmt.Sprintf("Tự động thu bài attempt #%d do vi phạm quy chế phòng thi %d lần", attemptID, attempt.ViolationCount),
+				CreatedAt: now,
+			}).Error; err != nil {
+				return err
+			}
+			autoSubmitted = true
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	return &attempt, autoSubmitted, nil
+}
+
+func (r *gormExamRepository) SubmitAttemptAtomic(
+	ctx context.Context,
+	attemptID, studentID uint,
+	answers []models.AttemptAnswer,
+	gracePeriod time.Duration,
+) (*models.ExamAttempt, *models.Exam, error) {
+	var (
+		attempt models.ExamAttempt
+		exam    models.Exam
+	)
+
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Claim the in_progress -> completed transition atomically first so concurrent
+		// SubmitExam / AutoSubmit / SaveAnswers cannot interleave.
+		res := tx.Model(&models.ExamAttempt{}).
+			Where("id = ? AND user_id = ? AND status = ?", attemptID, studentID, "in_progress").
+			Update("status", "completed")
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			var existing models.ExamAttempt
+			if err := tx.First(&existing, attemptID).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return apperror.ErrAttemptNotFound
+				}
+				return err
+			}
+			if existing.UserID != studentID {
+				return apperror.ErrAttemptNotFound
+			}
+			return apperror.ErrExamAlreadySubmitted
+		}
+
+		if err := tx.First(&attempt, attemptID).Error; err != nil {
+			return err
+		}
+		if err := tx.First(&exam, attempt.ExamID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrExamNotFound
+			}
+			return err
+		}
+
+		now := time.Now()
+		deadline := computeAttemptDeadline(attempt.StartedAt, exam)
+		isExpired := now.After(deadline.Add(gracePeriod))
+
+		if len(answers) > 0 && !isExpired {
+			var validQuestionIDs []uint
+			if err := tx.Model(&models.Question{}).
+				Where("exam_id = ?", attempt.ExamID).
+				Pluck("id", &validQuestionIDs).Error; err != nil {
+				return err
+			}
+			validMap := make(map[uint]bool, len(validQuestionIDs))
+			for _, qID := range validQuestionIDs {
+				validMap[qID] = true
+			}
+			var validRows []models.AttemptAnswer
+			for _, a := range answers {
+				if !validMap[a.QuestionID] {
+					continue
+				}
+				validRows = append(validRows, models.AttemptAnswer{
+					AttemptID:    attemptID,
+					QuestionID:   a.QuestionID,
+					ChosenOption: a.ChosenOption,
+					UpdatedAt:    now,
+				})
+			}
+			if len(validRows) > 0 {
+				if err := tx.Clauses(clause.OnConflict{
+					Columns:   []clause.Column{{Name: "attempt_id"}, {Name: "question_id"}},
+					DoUpdates: clause.AssignmentColumns([]string{"chosen_option", "updated_at"}),
+				}).Create(&validRows).Error; err != nil {
+					return err
+				}
+			}
+		}
+
+		return gradeClaimedAttemptInTx(tx, &attempt, now)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return &attempt, &exam, nil
+}
+
+func (r *gormExamRepository) GradeAttemptAtomic(ctx context.Context, attemptID uint) (*models.ExamAttempt, bool, error) {
+	var (
+		attempt models.ExamAttempt
+		graded  bool
+	)
+
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&models.ExamAttempt{}).
+			Where("id = ? AND status = ?", attemptID, "in_progress").
+			Update("status", "completed")
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			if err := tx.First(&attempt, attemptID).Error; err != nil {
+				return err
+			}
+			return nil
+		}
+
+		if err := tx.First(&attempt, attemptID).Error; err != nil {
+			return err
+		}
+		if err := gradeClaimedAttemptInTx(tx, &attempt, time.Now()); err != nil {
+			return err
+		}
+		graded = true
+		return nil
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	return &attempt, graded, nil
+}
+
+// gradeClaimedAttemptInTx reads questions and saved answers INSIDE the active transaction,
+// computes the score, updates only grading columns (never overwriting chosen_option on conflict),
+// and finalizes the attempt row.
+func gradeClaimedAttemptInTx(tx *gorm.DB, attempt *models.ExamAttempt, now time.Time) error {
+	var questions []models.Question
+	if err := tx.Where("exam_id = ?", attempt.ExamID).
+		Order("sort_order ASC, id ASC").
+		Find(&questions).Error; err != nil {
+		return err
+	}
+
+	var savedAnswers []models.AttemptAnswer
+	if err := tx.Where("attempt_id = ?", attempt.ID).Find(&savedAnswers).Error; err != nil {
+		return err
+	}
+
+	ansMap := make(map[uint]models.AttemptAnswer, len(savedAnswers))
+	for _, a := range savedAnswers {
+		ansMap[a.QuestionID] = a
+	}
+
+	var (
+		totalScore   float64
+		correctCount int
+		wrongCount   int
+		gradedRows   = make([]models.AttemptAnswer, 0, len(questions))
+	)
+
+	for _, q := range questions {
+		userAns, hasAns := ansMap[q.ID]
+		isCorrect := false
+		var pts float64
+
+		if hasAns && userAns.ChosenOption != nil {
+			if strings.EqualFold(strings.TrimSpace(*userAns.ChosenOption), strings.TrimSpace(q.CorrectOption)) {
+				isCorrect = true
+				pts = q.Points
+				correctCount++
+			} else {
+				wrongCount++
+			}
+			gradedRows = append(gradedRows, models.AttemptAnswer{
+				AttemptID:     attempt.ID,
+				QuestionID:    q.ID,
+				ChosenOption:  userAns.ChosenOption,
+				IsCorrect:     isCorrect,
+				PointsAwarded: pts,
+				UpdatedAt:     now,
+			})
+		} else {
+			wrongCount++
+			gradedRows = append(gradedRows, models.AttemptAnswer{
+				AttemptID:     attempt.ID,
+				QuestionID:    q.ID,
+				ChosenOption:  nil,
+				IsCorrect:     false,
+				PointsAwarded: 0,
+				UpdatedAt:     now,
+			})
+		}
+		totalScore += pts
+	}
+
+	if len(gradedRows) > 0 {
+		// OnConflict MUST NOT include chosen_option in DoUpdates so existing saved choices
+		// are never overwritten during grading.
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "attempt_id"}, {Name: "question_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"is_correct", "points_awarded", "updated_at"}),
+		}).Create(&gradedRows).Error; err != nil {
+			return err
+		}
+	}
+
+	if err := tx.Model(&models.ExamAttempt{}).
+		Where("id = ?", attempt.ID).
+		Updates(map[string]interface{}{
+			"score":         totalScore,
+			"correct_count": correctCount,
+			"wrong_count":   wrongCount,
+			"status":        "completed",
+			"submitted_at":  &now,
+		}).Error; err != nil {
+		return err
+	}
+
+	attempt.Score = totalScore
+	attempt.CorrectCount = correctCount
+	attempt.WrongCount = wrongCount
+	attempt.Status = "completed"
+	attempt.SubmittedAt = &now
+	return nil
+}
+
+func (r *gormExamRepository) GetAttemptAnswers(ctx context.Context, attemptID uint) ([]models.AttemptAnswer, error) {
 	var answers []models.AttemptAnswer
-	err := r.db.Where("attempt_id = ?", attemptID).Find(&answers).Error
+	err := r.db.WithContext(ctx).Where("attempt_id = ?", attemptID).Find(&answers).Error
 	return answers, err
 }
 
-func (r *gormExamRepository) CreateAuditLog(log *models.AuditLog) error {
-	return r.db.Create(log).Error
+func (r *gormExamRepository) CreateAuditLog(ctx context.Context, log *models.AuditLog) error {
+	return r.db.WithContext(ctx).Create(log).Error
 }
 
-func (r *gormExamRepository) ListAuditLogs(page, pageSize int) ([]models.AuditLog, int64, error) {
-	db := r.db.Model(&models.AuditLog{})
+func (r *gormExamRepository) ListAuditLogsByTeacher(ctx context.Context, teacherID uint, page, pageSize int) ([]models.AuditLog, int64, error) {
+	db := r.db.WithContext(ctx).Model(&models.AuditLog{}).Where(`
+		audit_logs.actor_id = ?
+		OR (
+			audit_logs.action IN ('STUDENT_SUBMIT_EXAM', 'CHEATING_VIOLATION_AUTO_SUBMIT')
+			AND EXISTS (
+				SELECT 1 FROM exam_attempts ea
+				JOIN exams e ON e.id = ea.exam_id
+				WHERE ea.id = audit_logs.target_id AND e.teacher_id = ?
+			)
+		)
+	`, teacherID, teacherID)
+
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	var logs []models.AuditLog
+	err := db.Preload("Actor").
+		Order("created_at DESC, id DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&logs).Error
+	return logs, total, err
+}
+
+func (r *gormExamRepository) ListAuditLogs(ctx context.Context, page, pageSize int) ([]models.AuditLog, int64, error) {
+	db := r.db.WithContext(ctx).Model(&models.AuditLog{})
 
 	var total int64
 	if err := db.Count(&total).Error; err != nil {

@@ -7,6 +7,8 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"exam-system-mvp/config"
+	applogger "exam-system-mvp/logger"
 	"exam-system-mvp/middleware"
 	"exam-system-mvp/models"
 	"exam-system-mvp/server"
@@ -198,11 +201,16 @@ func (r *testRows) Next(dest []driver.Value) error {
 
 const testJWTSecret = "test_secret_key_2026"
 
+// testDB holds the in-memory SQLite handle for the currently running test.
+var testDB *gorm.DB
+
 func setupTestServer(t *testing.T) *gin.Engine {
 	t.Helper()
 
+	slog.SetDefault(applogger.NewFromWriter("error", "json", io.Discard))
+
 	// Use a unique SQLite file per test run (in-process, auto-cleaned)
-	dbPath := fmt.Sprintf("file:test_%d?mode=memory&cache=shared&_foreign_keys=on", time.Now().UnixNano())
+	dbPath := fmt.Sprintf("file:test_%d?mode=memory&cache=shared&_foreign_keys=on&_busy_timeout=5000&_txlock=immediate", time.Now().UnixNano())
 	db, err := gorm.Open(sqlite.Dialector{DriverName: "sqlite3_test", DSN: dbPath}, &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
@@ -210,10 +218,16 @@ func setupTestServer(t *testing.T) *gin.Engine {
 		t.Fatalf("failed to open test DB: %v", err)
 	}
 
-	config.DB = db
-	config.EnableSQLitePragmas(db)
+	testDB = db
+	if sqlDB, sqlErr := db.DB(); sqlErr == nil {
+		// In-memory SQLite with cache=shared returns SQLITE_LOCKED (ignoring busy_timeout)
+		// across multiple connections; limit pool to 1 connection for shared-cache memory DBs.
+		sqlDB.SetMaxOpenConns(1)
+		t.Cleanup(func() { _ = sqlDB.Close() })
+	}
 	t.Setenv("JWT_SECRET", testJWTSecret)
 	cfg := config.LoadFromEnv()
+	config.EnableSQLitePragmas(db, cfg.Database.BusyTimeoutMs)
 
 	// Migrate schema
 	if err := db.AutoMigrate(
@@ -231,10 +245,11 @@ func setupTestServer(t *testing.T) *gin.Engine {
 		t.Fatalf("AutoMigrate failed: %v", err)
 	}
 
-	// SQLite unique index for (exam_id, user_id) and (attempt_id, question_id)
+	// SQLite unique index for (exam_id, user_id), (attempt_id, question_id), (classroom_id, student_id), and (submission_id)
 	db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_ea_exam_user ON exam_attempts(exam_id, user_id)`)
 	db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_aa_attempt_question ON attempt_answers(attempt_id, question_id)`)
 	db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_classroom_members_class_student ON classroom_members(classroom_id, student_id)`)
+	db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_appeals_submission_unique ON appeals(submission_id)`)
 
 	models.SeedData(db)
 
@@ -349,7 +364,7 @@ func TestMVP_FullFlow(t *testing.T) {
 		}
 		for _, expected := range users {
 			var user models.User
-			if err := config.DB.Where("email = ?", expected.email).First(&user).Error; err != nil {
+			if err := testDB.Where("email = ?", expected.email).First(&user).Error; err != nil {
 				t.Fatalf("seeded user %q not found: %v", expected.email, err)
 			}
 			if user.Role != expected.role {
@@ -766,7 +781,7 @@ func TestAuth_BadInputs(t *testing.T) {
 
 func TestTeacher_ExamLifecycle(t *testing.T) {
 	srv := setupTestServer(t)
-	models.SeedData(config.DB)
+	models.SeedData(testDB)
 
 	// Login teacher
 	w := do(t, srv, "POST", "/api/auth/login", "", map[string]interface{}{
@@ -841,7 +856,7 @@ func TestTeacher_ExamLifecycle(t *testing.T) {
 
 func TestStudent_GradingAccuracy(t *testing.T) {
 	srv := setupTestServer(t)
-	models.SeedData(config.DB)
+	models.SeedData(testDB)
 
 	now := time.Now()
 
@@ -921,7 +936,7 @@ func TestStudent_GradingAccuracy(t *testing.T) {
 
 func TestSecurity_SQLi_DeleteQuestion_InvalidID(t *testing.T) {
 	srv := setupTestServer(t)
-	models.SeedData(config.DB)
+	models.SeedData(testDB)
 
 	w := do(t, srv, "POST", "/api/auth/login", "", map[string]interface{}{
 		"email": "teacher@test.com", "password": "123456",
@@ -942,7 +957,7 @@ func TestSecurity_SQLi_DeleteQuestion_InvalidID(t *testing.T) {
 
 func TestSecurity_IDOR_SaveForeignQuestion(t *testing.T) {
 	srv := setupTestServer(t)
-	models.SeedData(config.DB)
+	models.SeedData(testDB)
 	now := time.Now()
 
 	w := do(t, srv, "POST", "/api/auth/login", "", map[string]interface{}{
@@ -1016,7 +1031,7 @@ func TestSecurity_IDOR_SaveForeignQuestion(t *testing.T) {
 
 func TestSecurity_InvalidChosenOption(t *testing.T) {
 	srv := setupTestServer(t)
-	models.SeedData(config.DB)
+	models.SeedData(testDB)
 	now := time.Now()
 
 	w := do(t, srv, "POST", "/api/auth/login", "", map[string]interface{}{
@@ -1063,7 +1078,7 @@ func TestSecurity_InvalidChosenOption(t *testing.T) {
 
 func TestTeacher_Stats_OnlyCompleted(t *testing.T) {
 	srv := setupTestServer(t)
-	models.SeedData(config.DB)
+	models.SeedData(testDB)
 	now := time.Now()
 
 	w := do(t, srv, "POST", "/api/auth/login", "", map[string]interface{}{
@@ -1163,7 +1178,7 @@ func TestStudent_ConsentAndDeadlineAutograding(t *testing.T) {
 	studentToken := getString(parseJSON(t, w), "token")
 
 	var exam models.Exam
-	if err := config.DB.Where("exam_code = ?", "IT2026").First(&exam).Error; err != nil {
+	if err := testDB.Where("exam_code = ?", "IT2026").First(&exam).Error; err != nil {
 		t.Fatalf("seeded exam not found: %v", err)
 	}
 	startURL := fmt.Sprintf("/api/student/exams/%d/start", exam.ID)
@@ -1173,7 +1188,7 @@ func TestStudent_ConsentAndDeadlineAutograding(t *testing.T) {
 		t.Fatalf("start without consent: want 428, got %d — %s", w.Code, w.Body)
 	}
 	var attemptCount int64
-	config.DB.Model(&models.ExamAttempt{}).Count(&attemptCount)
+	testDB.Model(&models.ExamAttempt{}).Count(&attemptCount)
 	if attemptCount != 0 {
 		t.Fatalf("start without consent created %d attempts", attemptCount)
 	}
@@ -1187,7 +1202,7 @@ func TestStudent_ConsentAndDeadlineAutograding(t *testing.T) {
 	attemptID := uint(attemptData["id"].(float64))
 
 	var question models.Question
-	if err := config.DB.Where("exam_id = ?", exam.ID).Order("sort_order ASC").First(&question).Error; err != nil {
+	if err := testDB.Where("exam_id = ?", exam.ID).Order("sort_order ASC").First(&question).Error; err != nil {
 		t.Fatalf("seeded question not found: %v", err)
 	}
 	w = do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/save", attemptID), studentToken, map[string]interface{}{
@@ -1198,7 +1213,7 @@ func TestStudent_ConsentAndDeadlineAutograding(t *testing.T) {
 	}
 
 	pastDeadline := time.Now().Add(-time.Duration(exam.Duration+1) * time.Minute)
-	if err := config.DB.Model(&models.ExamAttempt{}).Where("id = ?", attemptID).
+	if err := testDB.Model(&models.ExamAttempt{}).Where("id = ?", attemptID).
 		Update("started_at", pastDeadline).Error; err != nil {
 		t.Fatalf("expire attempt: %v", err)
 	}
@@ -1221,7 +1236,7 @@ func TestStudent_ConsentAndDeadlineAutograding(t *testing.T) {
 	}
 
 	var attempt models.ExamAttempt
-	if err := config.DB.First(&attempt, attemptID).Error; err != nil {
+	if err := testDB.First(&attempt, attemptID).Error; err != nil {
 		t.Fatalf("load auto-submitted attempt: %v", err)
 	}
 	if attempt.Status != "completed" {
@@ -1264,7 +1279,7 @@ func TestStudentHistoryAndAppealsOwnershipAndWorkflow(t *testing.T) {
 	teacherToken := login("teacher@test.com")
 
 	var exam models.Exam
-	if err := config.DB.Where("exam_code = ?", "IT2026").First(&exam).Error; err != nil {
+	if err := testDB.Where("exam_code = ?", "IT2026").First(&exam).Error; err != nil {
 		t.Fatalf("seeded exam not found: %v", err)
 	}
 	w := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", exam.ID), studentToken, map[string]bool{"confirmed": true})
@@ -1315,7 +1330,7 @@ func TestStudentHistoryAndAppealsOwnershipAndWorkflow(t *testing.T) {
 	}
 
 	origEndTime := exam.EndTime
-	config.DB.Model(&exam).Update("end_time", time.Now().Add(-time.Minute))
+	testDB.Model(&exam).Update("end_time", time.Now().Add(-time.Minute))
 	wAfter := do(t, srv, "GET", fmt.Sprintf("/api/student/history/%d", attemptID), studentToken, nil)
 	if wAfter.Code != http.StatusOK {
 		t.Fatalf("history detail after close: want 200, got %d — %s", wAfter.Code, wAfter.Body)
@@ -1327,16 +1342,17 @@ func TestStudentHistoryAndAppealsOwnershipAndWorkflow(t *testing.T) {
 	if detailAfterClose["answers"].([]interface{})[0].(map[string]interface{})["correct_option"] == nil {
 		t.Fatal("student history detail should show correct_option after exam end_time")
 	}
-	config.DB.Model(&exam).Update("end_time", origEndTime)
+	testDB.Model(&exam).Update("end_time", origEndTime)
 
 	otherStudent := models.User{
 		Email: "other-history-student@test.com", PasswordHash: "unused",
 		FullName: "Other Student", Role: models.RoleStudent,
+		ActiveSessionID: "other-student-sid-1", TokenVersion: 1,
 	}
-	if err := config.DB.Create(&otherStudent).Error; err != nil {
+	if err := testDB.Create(&otherStudent).Error; err != nil {
 		t.Fatalf("create other student: %v", err)
 	}
-	otherToken, err := utils.GenerateJWT(otherStudent.ID, otherStudent.Email, otherStudent.Role, testJWTSecret, 24*time.Hour)
+	otherToken, err := utils.GenerateJWTWithSession(otherStudent.ID, otherStudent.Email, otherStudent.Role, otherStudent.ActiveSessionID, otherStudent.TokenVersion, testJWTSecret, 24*time.Hour)
 	if err != nil {
 		t.Fatalf("generate other student token: %v", err)
 	}
@@ -1344,6 +1360,9 @@ func TestStudentHistoryAndAppealsOwnershipAndWorkflow(t *testing.T) {
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("other student history access: want 404, got %d", w.Code)
 	}
+
+	// Move exam end_time into the past so appeals are allowed under rule 5A.
+	testDB.Model(&exam).Update("end_time", time.Now().Add(-time.Minute))
 
 	createAppeal := func(content string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -1397,11 +1416,12 @@ func TestStudentHistoryAndAppealsOwnershipAndWorkflow(t *testing.T) {
 	otherTeacher := models.User{
 		Email: "other-appeal-teacher@test.com", PasswordHash: "unused",
 		FullName: "Other Teacher", Role: models.RoleTeacher,
+		ActiveSessionID: "other-teacher-sid-1", TokenVersion: 1,
 	}
-	if err := config.DB.Create(&otherTeacher).Error; err != nil {
+	if err := testDB.Create(&otherTeacher).Error; err != nil {
 		t.Fatalf("create other teacher: %v", err)
 	}
-	otherTeacherToken, err := utils.GenerateJWT(otherTeacher.ID, otherTeacher.Email, otherTeacher.Role, testJWTSecret, 24*time.Hour)
+	otherTeacherToken, err := utils.GenerateJWTWithSession(otherTeacher.ID, otherTeacher.Email, otherTeacher.Role, otherTeacher.ActiveSessionID, otherTeacher.TokenVersion, testJWTSecret, 24*time.Hour)
 	if err != nil {
 		t.Fatalf("generate other teacher token: %v", err)
 	}
@@ -1445,16 +1465,12 @@ func TestStudentHistoryAndAppealsOwnershipAndWorkflow(t *testing.T) {
 		t.Fatalf("student history should preserve appeal response and final status: %s", w.Body)
 	}
 
+	// Rule 5A: max 1 appeal per submission (even after the first appeal is resolved).
 	w = createAppeal("Em xin kiểm tra lại điểm tổng của bài thi.")
-	if w.Code != http.StatusCreated {
-		t.Fatalf("create second appeal: want 201, got %d — %s", w.Code, w.Body)
+	if w.Code != http.StatusConflict || parseJSON(t, w)["code"] != "APPEAL_ALREADY_EXISTS" {
+		t.Fatalf("create second appeal on same submission: want 409 APPEAL_ALREADY_EXISTS, got %d — %s", w.Code, w.Body)
 	}
-	secondAppealID := uint(parseJSON(t, w)["appeal"].(map[string]interface{})["id"].(float64))
-	w = do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/appeals/%d/reject", secondAppealID), teacherToken, nil)
-	if w.Code != http.StatusOK || parseJSON(t, w)["appeal"].(map[string]interface{})["status"] != models.AppealStatusRejected {
-		t.Fatalf("teacher reject failed: status=%d body=%s", w.Code, w.Body)
-	}
-	w = do(t, srv, "GET", "/api/student/history?appeal_status=REJECTED", studentToken, nil)
+	w = do(t, srv, "GET", "/api/student/history?appeal_status=RESOLVED", studentToken, nil)
 	if w.Code != http.StatusOK || parseJSON(t, w)["pagination"].(map[string]interface{})["total"].(float64) != 1 {
 		t.Fatalf("student appeal status filter failed: status=%d body=%s", w.Code, w.Body)
 	}
@@ -1613,7 +1629,7 @@ func TestTeacher_ScoreUpdate_And_ResetAttempt(t *testing.T) {
 	studentToken := getString(parseJSON(t, w), "token")
 
 	var exam models.Exam
-	config.DB.Where("exam_code = ?", "IT2026").First(&exam)
+	testDB.Where("exam_code = ?", "IT2026").First(&exam)
 
 	// Student starts and submits exam
 	w = do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", exam.ID), studentToken, map[string]bool{"confirmed": true})
@@ -2011,7 +2027,8 @@ func TestNotifications_FullWorkflow(t *testing.T) {
 	do(t, srv, "POST", "/api/student/exams/1/start", studentToken, gin.H{"confirmed": true})
 	do(t, srv, "POST", "/api/student/attempts/1/submit", studentToken, gin.H{})
 
-	// 3. Student files an appeal -> Teacher should receive a notification
+	// 3. Student files an appeal (after exam end_time per rule 5A) -> Teacher should receive a notification
+	testDB.Model(&models.Exam{}).Where("id = ?", 1).Update("end_time", time.Now().Add(-time.Minute))
 	wAppeal := do(t, srv, "POST", "/api/student/appeals", studentToken, gin.H{
 		"submissionId": 1,
 		"title":        "Cần kiểm tra lại câu 1",
@@ -2347,8 +2364,8 @@ func TestTeacher_ClassGradebook(t *testing.T) {
 
 	// 3. Link seeded exam to this classroom
 	var exam models.Exam
-	config.DB.Where("exam_code = ?", "IT2026").First(&exam)
-	config.DB.Model(&exam).Update("classroom_id", classID)
+	testDB.Where("exam_code = ?", "IT2026").First(&exam)
+	testDB.Model(&exam).Update("classroom_id", classID)
 
 	// 4. Student takes and completes exam
 	wStart := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", exam.ID), studentToken, map[string]bool{"confirmed": true})
@@ -2412,7 +2429,7 @@ func TestTeacher_ClassGradebook(t *testing.T) {
 		FullName:     "Giảng viên Khác",
 		Role:         "teacher",
 	}
-	config.DB.Where("email = ?", otherTeacherUser.Email).FirstOrCreate(&otherTeacherUser)
+	testDB.Where("email = ?", otherTeacherUser.Email).FirstOrCreate(&otherTeacherUser)
 	otherTeacherToken := loginUser(t, srv, "other_teacher@test.com", "123456")
 
 	wOtherTeacher := do(t, srv, "GET", fmt.Sprintf("/api/teacher/classes/%d/gradebook", classID), otherTeacherToken, nil)
@@ -2421,8 +2438,8 @@ func TestTeacher_ClassGradebook(t *testing.T) {
 	}
 
 	// Clean up
-	config.DB.Model(&exam).Update("classroom_id", nil)
-	config.DB.Delete(&models.Classroom{}, classID)
+	testDB.Model(&exam).Update("classroom_id", nil)
+	testDB.Delete(&models.Classroom{}, classID)
 }
 
 func TestSwagger_UIAndDocJSON(t *testing.T) {
@@ -2450,7 +2467,7 @@ func TestRegression_UpdateScoreZeroAndValidation(t *testing.T) {
 	studentToken := loginUser(t, srv, "student@test.com", "123456")
 
 	var exam models.Exam
-	config.DB.Where("exam_code = ?", "IT2026").First(&exam)
+	testDB.Where("exam_code = ?", "IT2026").First(&exam)
 
 	wStart := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", exam.ID), studentToken, map[string]bool{"confirmed": true})
 	if wStart.Code != http.StatusOK {
@@ -2504,9 +2521,9 @@ func TestRegression_ExamValidationUnlinkAndQuestionOrdering(t *testing.T) {
 	// Create other teacher and classroom to verify classroom ownership validation
 	otherHash, _ := bcrypt.GenerateFromPassword([]byte("123456"), bcrypt.DefaultCost)
 	otherTeacher := models.User{Email: "other-owner@test.com", PasswordHash: string(otherHash), FullName: "Other Owner", Role: models.RoleTeacher}
-	config.DB.Create(&otherTeacher)
+	testDB.Create(&otherTeacher)
 	otherClass := models.Classroom{Name: "Other Class", Code: "OTH001", TeacherID: otherTeacher.ID}
-	config.DB.Create(&otherClass)
+	testDB.Create(&otherClass)
 
 	now := time.Now()
 	// Zero duration -> 400
@@ -2605,7 +2622,7 @@ func TestRegression_LookupExamClassroomRestrictionAndAutoSubmit(t *testing.T) {
 
 	otherHash, _ := bcrypt.GenerateFromPassword([]byte("123456"), bcrypt.DefaultCost)
 	outsider := models.User{Email: "outsider-lookup@test.com", PasswordHash: string(otherHash), FullName: "Outsider", Role: models.RoleStudent}
-	config.DB.Create(&outsider)
+	testDB.Create(&outsider)
 	outsiderToken := loginUser(t, srv, "outsider-lookup@test.com", "123456")
 
 	wCls := do(t, srv, "POST", "/api/teacher/classes", teacherToken, gin.H{"name": "Private Exam Class"})
@@ -2648,7 +2665,7 @@ func TestRegression_LookupExamClassroomRestrictionAndAutoSubmit(t *testing.T) {
 		t.Fatalf("start private exam: want 200, got %d", wStart.Code)
 	}
 	attemptID := uint(parseJSON(t, wStart)["attempt"].(map[string]interface{})["id"].(float64))
-	config.DB.Model(&models.ExamAttempt{}).Where("id = ?", attemptID).Update("started_at", now.Add(-20*time.Minute))
+	testDB.Model(&models.ExamAttempt{}).Where("id = ?", attemptID).Update("started_at", now.Add(-20*time.Minute))
 
 	// Lookup auto-submits expired in_progress attempt so attempt_status="submitted" and result returns 200
 	wLookup := do(t, srv, "GET", "/api/student/exams/lookup?code="+examCode, studentToken, nil)
@@ -2677,12 +2694,12 @@ func TestRegression_GradebookScaling(t *testing.T) {
 
 	// Seeded IT2026 has 5 questions * 1.0 = 5.0 total points
 	var exam models.Exam
-	config.DB.Where("exam_code = ?", "IT2026").First(&exam)
-	config.DB.Model(&exam).Update("classroom_id", classID)
-	defer config.DB.Model(&exam).Update("classroom_id", nil)
+	testDB.Where("exam_code = ?", "IT2026").First(&exam)
+	testDB.Model(&exam).Update("classroom_id", classID)
+	defer testDB.Model(&exam).Update("classroom_id", nil)
 
 	var questions []models.Question
-	config.DB.Where("exam_id = ?", exam.ID).Find(&questions)
+	testDB.Where("exam_id = ?", exam.ID).Find(&questions)
 
 	wStart := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", exam.ID), studentToken, gin.H{"confirmed": true})
 	attemptID := uint(parseJSON(t, wStart)["attempt"].(map[string]interface{})["id"].(float64))
@@ -2899,7 +2916,7 @@ func TestErrorCatalog_HTTPStatusCodes_And_I18n(t *testing.T) {
 	teacherAToken := loginUser(t, srv, "teacher@test.com", "123456")
 	otherHash, _ := bcrypt.GenerateFromPassword([]byte("123456"), bcrypt.DefaultCost)
 	teacherB := models.User{Email: "teacher-b-403@test.com", PasswordHash: string(otherHash), FullName: "Teacher B", Role: models.RoleTeacher}
-	config.DB.Create(&teacherB)
+	testDB.Create(&teacherB)
 	teacherBToken := loginUser(t, srv, "teacher-b-403@test.com", "123456")
 
 	now := time.Now()
@@ -2943,7 +2960,7 @@ func TestErrorCatalog_HTTPStatusCodes_And_I18n(t *testing.T) {
 	}
 
 	// 5. AutoSubmittedErrorResponse (409) includes request_id, trace_id, code, auto_submitted and localized error
-	config.DB.Model(&models.ExamAttempt{}).Where("id = ?", attemptID).
+	testDB.Model(&models.ExamAttempt{}).Where("id = ?", attemptID).
 		Update("started_at", time.Now().Add(-2*time.Hour))
 	wLateSave := doLang("POST", fmt.Sprintf("/api/student/attempts/%d/save", attemptID), studentToken, "en", gin.H{
 		"question_id": qID, "chosen_option": "A",
@@ -2956,5 +2973,70 @@ func TestErrorCatalog_HTTPStatusCodes_And_I18n(t *testing.T) {
 		resLate["request_id"] == "" || resLate["trace_id"] == "" ||
 		resLate["error"] != "Time is up. Your exam has been automatically submitted." {
 		t.Errorf("unexpected 409 AutoSubmittedErrorResponse: %+v", resLate)
+	}
+}
+
+func TestTraceID_PropagatesToGormAndLogs(t *testing.T) {
+	var logBuf bytes.Buffer
+	appLog := applogger.NewFromWriter("debug", "json", &logBuf)
+
+	dbPath := fmt.Sprintf("file:trace_%d?mode=memory&cache=shared&_foreign_keys=on", time.Now().UnixNano())
+	db, err := gorm.Open(sqlite.Dialector{DriverName: "sqlite3_test", DSN: dbPath}, &gorm.Config{
+		Logger: applogger.NewGormLogger(appLog, 200*time.Millisecond, "debug"),
+	})
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Setenv("JWT_SECRET", testJWTSecret)
+	cfg := config.LoadFromEnv()
+	config.EnableSQLitePragmas(db, cfg.Database.BusyTimeoutMs)
+	if err := models.Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	models.SeedData(db)
+
+	// Clear startup logs so we only inspect logs generated by the HTTP request below.
+	logBuf.Reset()
+
+	gin.SetMode(gin.TestMode)
+	srv := server.NewWithLogger(cfg, db, appLog)
+
+	body := bytes.NewBufferString(`{"email":"student@test.com","password":"123456"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", body)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(middleware.TraceIDHeader, "trace-e2e-999")
+	w := httptest.NewRecorder()
+	srv.Engine().ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("login failed: status=%d body=%s", w.Code, w.Body.String())
+	}
+	if w.Header().Get(middleware.TraceIDHeader) != "trace-e2e-999" || w.Header().Get(middleware.RequestIDHeader) != "trace-e2e-999" {
+		t.Fatalf("expected trace headers trace-e2e-999, got trace=%q req=%q", w.Header().Get(middleware.TraceIDHeader), w.Header().Get(middleware.RequestIDHeader))
+	}
+
+	var sawGormTrace, sawHTTPTrace bool
+	for _, line := range strings.Split(strings.TrimSpace(logBuf.String()), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var rec map[string]interface{}
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("invalid json log line %q: %v", line, err)
+		}
+		if rec["trace_id"] == "trace-e2e-999" {
+			if rec["component"] == "gorm" {
+				sawGormTrace = true
+			}
+			if rec["msg"] == "HTTP request" {
+				sawHTTPTrace = true
+			}
+		}
+	}
+	if !sawGormTrace {
+		t.Errorf("expected GORM SQL log with trace_id=trace-e2e-999, logs:\n%s", logBuf.String())
+	}
+	if !sawHTTPTrace {
+		t.Errorf("expected HTTP request log with trace_id=trace-e2e-999, logs:\n%s", logBuf.String())
 	}
 }

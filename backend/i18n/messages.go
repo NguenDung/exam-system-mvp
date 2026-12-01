@@ -26,6 +26,7 @@ var catalog = map[string]map[string]string{
 		"err.auth.header_required":      "Thiếu tiêu đề xác thực Authorization",
 		"err.auth.header_invalid":       "Định dạng tiêu đề Authorization không hợp lệ",
 		"err.auth.invalid_token":        "Phiên đăng nhập không hợp lệ hoặc đã hết hạn",
+		"err.auth.session_revoked":      "Phiên đăng nhập đã hết hiệu lực do đăng nhập trên thiết bị khác hoặc mật khẩu đã được thay đổi",
 		"err.auth.account_inactive":     "Tài khoản không tồn tại hoặc đã bị vô hiệu hóa",
 		"err.auth.insufficient_role":    "Truy cập bị từ chối: vai trò không đủ quyền",
 		"err.auth.session_verify_error": "Không thể xác minh phiên đăng nhập",
@@ -63,6 +64,7 @@ var catalog = map[string]map[string]string{
 		"err.classroom.empty_name":           "Tên lớp học không được để trống",
 		"err.classroom.empty_code":           "Mã lớp học là bắt buộc",
 		"err.classroom.missing_student":      "Vui lòng cung cấp student_id, email hoặc student_code",
+		"err.classroom.has_active_exams":     "Không thể xóa lớp học khi vẫn còn đề thi đã công bố hoặc đã có sinh viên làm bài",
 
 		// Exam, Question & Attempt (Teacher) errors
 		"err.exam.not_found":            "Không tìm thấy đề thi hoặc bạn không có quyền truy cập",
@@ -70,6 +72,7 @@ var catalog = map[string]map[string]string{
 		"err.exam.attempt_not_found":    "Không tìm thấy lượt làm bài",
 		"err.exam.email_in_use":         "Email đã được sử dụng",
 		"err.exam.not_draft":            "Đề thi đã xuất bản, không thể chỉnh sửa câu hỏi",
+		"err.exam.has_attempts_locked":  "Đề thi đã có sinh viên làm bài, chỉ được sửa tiêu đề/mô tả và không thể xóa",
 		"err.exam.invalid_time_range":   "Thời gian đóng đề (end_time) phải sau thời gian mở đề (start_time)",
 		"err.exam.no_questions":         "Đề thi phải có ít nhất 1 câu hỏi trước khi xuất bản",
 		"err.exam.invalid_duration":     "Thời lượng làm bài phải lớn hơn 0",
@@ -108,6 +111,8 @@ var catalog = map[string]map[string]string{
 		"err.appeal.title_too_long":       "Tiêu đề phúc khảo tối đa 255 ký tự",
 		"err.appeal.not_completed":        "Chỉ có thể phúc khảo bài thi đã nộp",
 		"err.appeal.pending_exists":       "Bạn đã có đơn phúc khảo đang chờ xử lý cho bài thi này",
+		"err.appeal.already_exists":       "Mỗi bài thi chỉ được gửi tối đa 1 đơn phúc khảo",
+		"err.appeal.before_exam_end":      "Chỉ được gửi đơn phúc khảo sau khi kết thúc thời gian làm bài của đề thi",
 		"err.appeal.window_expired":       "Thời hạn nhận đơn phúc khảo cho kỳ thi này đã kết thúc (tối đa 14 ngày sau khi kết thúc kỳ thi)",
 
 		// Notification errors
@@ -173,6 +178,7 @@ var catalog = map[string]map[string]string{
 		"err.auth.header_required":      "Authorization header required",
 		"err.auth.header_invalid":       "Invalid Authorization header format",
 		"err.auth.invalid_token":        "Invalid or expired token",
+		"err.auth.session_revoked":      "Session has been revoked due to a login on another device or a password change",
 		"err.auth.account_inactive":     "User account not found or deactivated",
 		"err.auth.insufficient_role":    "Access denied: insufficient role",
 		"err.auth.session_verify_error": "Failed to verify user session",
@@ -210,6 +216,7 @@ var catalog = map[string]map[string]string{
 		"err.classroom.empty_name":           "Class name cannot be empty",
 		"err.classroom.empty_code":           "Class code is required",
 		"err.classroom.missing_student":      "Please provide student_id, email, or student_code",
+		"err.classroom.has_active_exams":     "Cannot delete classroom while it still has published exams or student attempts",
 
 		// Exam, Question & Attempt (Teacher) errors
 		"err.exam.not_found":            "Exam not found or you do not have permission",
@@ -217,6 +224,7 @@ var catalog = map[string]map[string]string{
 		"err.exam.attempt_not_found":    "Attempt not found",
 		"err.exam.email_in_use":         "Email already in use",
 		"err.exam.not_draft":            "Exam is already published and questions cannot be modified",
+		"err.exam.has_attempts_locked":  "Exam already has student attempts; only title and description can be edited and deletion is forbidden",
 		"err.exam.invalid_time_range":   "end_time must be after start_time",
 		"err.exam.no_questions":         "Exam must have at least 1 question before publishing",
 		"err.exam.invalid_duration":     "duration must be greater than 0",
@@ -255,6 +263,8 @@ var catalog = map[string]map[string]string{
 		"err.appeal.title_too_long":       "Title must be at most 255 characters",
 		"err.appeal.not_completed":        "Can only appeal a completed submission",
 		"err.appeal.pending_exists":       "You already have a pending appeal for this exam",
+		"err.appeal.already_exists":       "Only one appeal is allowed per submission",
+		"err.appeal.before_exam_end":      "Appeals can only be submitted after the exam end time",
 		"err.appeal.window_expired":       "The appeal window for this exam has closed (maximum 14 days after exam end)",
 
 		// Notification errors

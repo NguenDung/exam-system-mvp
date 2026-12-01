@@ -36,7 +36,7 @@ func (h *ClassroomHandler) TeacherCreateClass(c *gin.Context) {
 		return
 	}
 
-	class, err := h.service.CreateClass(teacherID, req)
+	class, err := h.service.CreateClass(c.Request.Context(), teacherID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -75,7 +75,7 @@ func (h *ClassroomHandler) TeacherUpdateClass(c *gin.Context) {
 		return
 	}
 
-	class, err := h.service.UpdateClass(teacherID, classID, req)
+	class, err := h.service.UpdateClass(c.Request.Context(), teacherID, classID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -95,6 +95,7 @@ func (h *ClassroomHandler) TeacherUpdateClass(c *gin.Context) {
 // @Param id path int true "ID lớp học phần"
 // @Success 200 {object} dto.MessageResponse
 // @Failure 404 {object} dto.ErrorResponse
+// @Failure 409 {object} dto.ErrorResponse
 // @Router /api/teacher/classes/{id} [delete]
 func (h *ClassroomHandler) TeacherDeleteClass(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
@@ -105,7 +106,7 @@ func (h *ClassroomHandler) TeacherDeleteClass(c *gin.Context) {
 		return
 	}
 
-	if err := h.service.DeleteClass(teacherID, classID); err != nil {
+	if err := h.service.DeleteClass(c.Request.Context(), teacherID, classID); err != nil {
 		response.FromError(c, err)
 		return
 	}
@@ -141,7 +142,7 @@ func (h *ClassroomHandler) TeacherAddClassMember(c *gin.Context) {
 		return
 	}
 
-	member, err := h.service.AddMember(teacherID, classID, req)
+	member, err := h.service.AddMember(c.Request.Context(), teacherID, classID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -189,7 +190,7 @@ func (h *ClassroomHandler) TeacherRemoveClassMember(c *gin.Context) {
 		return
 	}
 
-	if err := h.service.RemoveMember(teacherID, classID, studentID); err != nil {
+	if err := h.service.RemoveMember(c.Request.Context(), teacherID, classID, studentID); err != nil {
 		response.FromError(c, err)
 		return
 	}
@@ -219,7 +220,7 @@ func (h *ClassroomHandler) StudentJoinClass(c *gin.Context) {
 		return
 	}
 
-	class, err := h.service.JoinClass(userID, req)
+	class, err := h.service.JoinClass(c.Request.Context(), userID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -254,7 +255,7 @@ func (h *ClassroomHandler) ListClasses(c *gin.Context) {
 	}
 	query.Normalize(20)
 
-	items, total, err := h.service.ListClasses(userID, role, query)
+	items, total, err := h.service.ListClasses(c.Request.Context(), userID, role, query)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -287,7 +288,7 @@ func (h *ClassroomHandler) GetClassDetail(c *gin.Context) {
 		return
 	}
 
-	res, err := h.service.GetClassDetail(userID, role, classID)
+	res, err := h.service.GetClassDetail(c.Request.Context(), userID, role, classID)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -314,7 +315,7 @@ func (h *ClassroomHandler) TeacherGetClassGradebook(c *gin.Context) {
 		return
 	}
 
-	gradebook, err := h.service.GetClassGradebook(teacherID, classID)
+	gradebook, err := h.service.GetClassGradebook(c.Request.Context(), teacherID, classID)
 	if err != nil {
 		response.FromError(c, err)
 		return

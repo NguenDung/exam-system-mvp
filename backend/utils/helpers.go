@@ -1,8 +1,9 @@
 package utils
 
 import (
-	"fmt"
-	"math/rand"
+	"crypto/rand"
+	"encoding/hex"
+	"math/big"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -10,22 +11,43 @@ import (
 
 // Claims is the JWT payload used by auth middleware and token generation.
 type Claims struct {
-	UserID uint   `json:"user_id"`
-	Email  string `json:"email"`
-	Role   string `json:"role"`
+	UserID       uint   `json:"user_id"`
+	Email        string `json:"email"`
+	Role         string `json:"role"`
+	SessionID    string `json:"sid,omitempty"`
+	TokenVersion uint   `json:"tv,omitempty"`
 	jwt.RegisteredClaims
+}
+
+// GenerateSessionID returns a cryptographically random 32-character hex session identifier.
+func GenerateSessionID() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
 }
 
 // GenerateJWT creates a signed JWT for the given user using the supplied secret and expiry.
 func GenerateJWT(userID uint, email, role, secret string, expiry time.Duration) (string, error) {
+	return GenerateJWTWithSession(userID, email, role, "", 1, secret, expiry)
+}
+
+// GenerateJWTWithSession creates a signed JWT bound to a specific active session ID and token version.
+func GenerateJWTWithSession(userID uint, email, role, sessionID string, tokenVersion uint, secret string, expiry time.Duration) (string, error) {
 	if expiry <= 0 {
 		expiry = 24 * time.Hour
 	}
+	if tokenVersion == 0 {
+		tokenVersion = 1
+	}
 
 	claims := Claims{
-		UserID: userID,
-		Email:  email,
-		Role:   role,
+		UserID:       userID,
+		Email:        email,
+		Role:         role,
+		SessionID:    sessionID,
+		TokenVersion: tokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(expiry)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
@@ -36,13 +58,20 @@ func GenerateJWT(userID uint, email, role, secret string, expiry time.Duration) 
 	return token.SignedString([]byte(secret))
 }
 
-// GenerateExamCode creates a random 6-character exam code like EX2026.
+// GenerateExamCode creates a cryptographically random 6-character exam code like EX2026.
 func GenerateExamCode() string {
 	const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-	r := rand.New(rand.NewSource(time.Now().UnixNano()))
-	code := "EX"
-	for i := 0; i < 4; i++ {
-		code += string(letters[r.Intn(len(letters))])
+	max := big.NewInt(int64(len(letters)))
+	buf := make([]byte, 6)
+	buf[0] = 'E'
+	buf[1] = 'X'
+	for i := 2; i < 6; i++ {
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			buf[i] = letters[i%len(letters)]
+		} else {
+			buf[i] = letters[n.Int64()]
+		}
 	}
-	return fmt.Sprintf("%s", code)
+	return string(buf)
 }

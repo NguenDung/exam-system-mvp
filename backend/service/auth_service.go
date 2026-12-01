@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
@@ -30,8 +31,8 @@ var (
 )
 
 type AuthService interface {
-	Register(req dto.RegisterRequest) (*dto.RegisterResponse, error)
-	Login(req dto.LoginRequest) (*dto.LoginResponse, error)
+	Register(ctx context.Context, req dto.RegisterRequest) (*dto.RegisterResponse, error)
+	Login(ctx context.Context, req dto.LoginRequest) (*dto.LoginResponse, error)
 }
 
 type authService struct {
@@ -46,7 +47,7 @@ func NewAuthService(userRepo repository.UserRepository, jwtCfg config.JWTConfig)
 	}
 }
 
-func (s *authService) Register(req dto.RegisterRequest) (*dto.RegisterResponse, error) {
+func (s *authService) Register(ctx context.Context, req dto.RegisterRequest) (*dto.RegisterResponse, error) {
 	fullName := strings.TrimSpace(req.FullName)
 	nameLen := utf8.RuneCountInString(fullName)
 	if nameLen < 2 || nameLen > 100 {
@@ -64,7 +65,7 @@ func (s *authService) Register(req dto.RegisterRequest) (*dto.RegisterResponse, 
 		return nil, ErrInvalidPassword
 	}
 
-	existing, err := s.userRepo.FindByEmail(email)
+	existing, err := s.userRepo.FindByEmail(ctx, email)
 	if err == nil && existing != nil {
 		return nil, ErrEmailAlreadyExists
 	}
@@ -82,9 +83,10 @@ func (s *authService) Register(req dto.RegisterRequest) (*dto.RegisterResponse, 
 		Email:        email,
 		PasswordHash: string(hash),
 		Role:         models.RoleStudent,
+		TokenVersion: 1,
 	}
 
-	if err := s.userRepo.Create(&user); err != nil {
+	if err := s.userRepo.Create(ctx, &user); err != nil {
 		return nil, ErrFailedToCreateUser.Wrap(err)
 	}
 
@@ -99,7 +101,7 @@ func (s *authService) Register(req dto.RegisterRequest) (*dto.RegisterResponse, 
 	}, nil
 }
 
-func (s *authService) Login(req dto.LoginRequest) (*dto.LoginResponse, error) {
+func (s *authService) Login(ctx context.Context, req dto.LoginRequest) (*dto.LoginResponse, error) {
 	email := validator.NormalizeEmail(req.Email)
 	if !validator.IsValidEmail(email) {
 		return nil, ErrInvalidEmail
@@ -108,7 +110,7 @@ func (s *authService) Login(req dto.LoginRequest) (*dto.LoginResponse, error) {
 		return nil, ErrInvalidCredentials
 	}
 
-	user, err := s.userRepo.FindByEmail(email)
+	user, err := s.userRepo.FindByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrInvalidCredentials
@@ -123,7 +125,19 @@ func (s *authService) Login(req dto.LoginRequest) (*dto.LoginResponse, error) {
 		return nil, ErrInvalidCredentials
 	}
 
-	token, err := utils.GenerateJWT(user.ID, user.Email, user.Role, s.jwtCfg.Secret, s.jwtCfg.Expiry)
+	sessionID, err := utils.GenerateSessionID()
+	if err != nil {
+		return nil, ErrFailedToGenToken.Wrap(err)
+	}
+	tokenVersion := user.TokenVersion
+	if tokenVersion == 0 {
+		tokenVersion = 1
+	}
+	if err := s.userRepo.UpdateSession(ctx, user.ID, sessionID, tokenVersion); err != nil {
+		return nil, ErrFailedToGenToken.Wrap(err)
+	}
+
+	token, err := utils.GenerateJWTWithSession(user.ID, user.Email, user.Role, sessionID, tokenVersion, s.jwtCfg.Secret, s.jwtCfg.Expiry)
 	if err != nil {
 		return nil, ErrFailedToGenToken.Wrap(err)
 	}

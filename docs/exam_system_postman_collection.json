@@ -231,7 +231,7 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"prompt\": \"Mô hình phân tầng nào tách biệt truy xuất dữ liệu với nghiệp vụ?\",\n  \"option_a\": \"Repository Pattern\",\n  \"option_b\": \"Singleton Pattern\",\n  \"option_c\": \"Factory Pattern\",\n  \"option_d\": \"Observer Pattern\",\n  \"correct_option\": \"A\",\n  \"points\": 2.0,\n  \"sort_order\": 1\n}"
+							"raw": "{\n  \"questions\": [\n    {\n      \"prompt\": \"Mô hình phân tầng nào tách biệt truy xuất dữ liệu với nghiệp vụ?\",\n      \"option_a\": \"Repository Pattern\",\n      \"option_b\": \"Singleton Pattern\",\n      \"option_c\": \"Factory Pattern\",\n      \"option_d\": \"Observer Pattern\",\n      \"correct_option\": \"A\",\n      \"points\": 2.0\n    }\n  ]\n}"
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/teacher/exams/{{examId}}/questions",

@@ -1,8 +1,9 @@
 package service
 
 import (
+	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"time"
 
 	"exam-system-mvp/apperror"
@@ -18,30 +19,35 @@ var (
 )
 
 type NotificationService interface {
-	GetNotifications(userID uint, query dto.PaginationQuery) (*dto.NotificationListResponse, error)
-	MarkAsRead(id, userID uint) error
-	MarkAllAsRead(userID uint) error
-	DeleteNotification(id, userID uint) error
-	ClearReadNotifications(userID uint) error
-	CreateNotification(input dto.CreateNotificationInput)
+	GetNotifications(ctx context.Context, userID uint, query dto.PaginationQuery) (*dto.NotificationListResponse, error)
+	MarkAsRead(ctx context.Context, id, userID uint) error
+	MarkAllAsRead(ctx context.Context, userID uint) error
+	DeleteNotification(ctx context.Context, id, userID uint) error
+	ClearReadNotifications(ctx context.Context, userID uint) error
+	CreateNotification(ctx context.Context, input dto.CreateNotificationInput)
 }
 
 type notificationService struct {
-	repo repository.NotificationRepository
+	repo   repository.NotificationRepository
+	logger *slog.Logger
 }
 
-func NewNotificationService(repo repository.NotificationRepository) NotificationService {
-	return &notificationService{repo: repo}
+func NewNotificationService(repo repository.NotificationRepository, log ...*slog.Logger) NotificationService {
+	l := slog.Default()
+	if len(log) > 0 && log[0] != nil {
+		l = log[0]
+	}
+	return &notificationService{repo: repo, logger: l}
 }
 
-func (s *notificationService) CreateNotification(input dto.CreateNotificationInput) {
+func (s *notificationService) CreateNotification(ctx context.Context, input dto.CreateNotificationInput) {
 	if input.UserID == 0 || input.Title == "" || input.Message == "" {
 		return
 	}
 
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("CreateNotification panic: %v", r)
+			s.logger.ErrorContext(ctx, "CreateNotification panic", slog.Any("panic", r), slog.Uint64("user_id", uint64(input.UserID)))
 		}
 	}()
 
@@ -54,19 +60,19 @@ func (s *notificationService) CreateNotification(input dto.CreateNotificationInp
 		CreatedAt: time.Now(),
 	}
 
-	if err := s.repo.Create(&notif); err != nil {
-		log.Printf("CreateNotification error: %v", err)
+	if err := s.repo.Create(ctx, &notif); err != nil {
+		s.logger.ErrorContext(ctx, "CreateNotification error", slog.Any("error", err), slog.Uint64("user_id", uint64(input.UserID)))
 	}
 }
 
-func (s *notificationService) GetNotifications(userID uint, query dto.PaginationQuery) (*dto.NotificationListResponse, error) {
+func (s *notificationService) GetNotifications(ctx context.Context, userID uint, query dto.PaginationQuery) (*dto.NotificationListResponse, error) {
 	query.Normalize(20)
-	notifs, total, err := s.repo.ListByUserID(userID, query.Page, query.PageSize)
+	notifs, total, err := s.repo.ListByUserID(ctx, userID, query.Page, query.PageSize)
 	if err != nil {
 		return nil, err
 	}
 
-	unreadCount, err := s.repo.CountUnreadByUserID(userID)
+	unreadCount, err := s.repo.CountUnreadByUserID(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -78,8 +84,8 @@ func (s *notificationService) GetNotifications(userID uint, query dto.Pagination
 	}, nil
 }
 
-func (s *notificationService) MarkAsRead(id, userID uint) error {
-	notif, err := s.repo.FindByIDAndUserID(id, userID)
+func (s *notificationService) MarkAsRead(ctx context.Context, id, userID uint) error {
+	notif, err := s.repo.FindByIDAndUserID(ctx, id, userID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrNotificationNotFound
@@ -88,17 +94,17 @@ func (s *notificationService) MarkAsRead(id, userID uint) error {
 	}
 
 	if !notif.IsRead {
-		return s.repo.MarkAsRead(id, userID)
+		return s.repo.MarkAsRead(ctx, id, userID)
 	}
 	return nil
 }
 
-func (s *notificationService) MarkAllAsRead(userID uint) error {
-	return s.repo.MarkAllAsRead(userID)
+func (s *notificationService) MarkAllAsRead(ctx context.Context, userID uint) error {
+	return s.repo.MarkAllAsRead(ctx, userID)
 }
 
-func (s *notificationService) DeleteNotification(id, userID uint) error {
-	rows, err := s.repo.Delete(id, userID)
+func (s *notificationService) DeleteNotification(ctx context.Context, id, userID uint) error {
+	rows, err := s.repo.Delete(ctx, id, userID)
 	if err != nil {
 		return err
 	}
@@ -108,6 +114,6 @@ func (s *notificationService) DeleteNotification(id, userID uint) error {
 	return nil
 }
 
-func (s *notificationService) ClearReadNotifications(userID uint) error {
-	return s.repo.ClearRead(userID)
+func (s *notificationService) ClearReadNotifications(ctx context.Context, userID uint) error {
+	return s.repo.ClearRead(ctx, userID)
 }

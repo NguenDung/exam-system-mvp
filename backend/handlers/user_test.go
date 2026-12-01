@@ -1,6 +1,7 @@
- package handlers
+package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -16,22 +17,22 @@ import (
 )
 
 type stubUserService struct {
-	getProfileFn func(userID uint) (*models.User, error)
+	getProfileFn func(ctx context.Context, userID uint) (*models.User, error)
 }
 
-func (s *stubUserService) GetProfile(userID uint) (*models.User, error) {
-	return s.getProfileFn(userID)
+func (s *stubUserService) GetProfile(ctx context.Context, userID uint) (*models.User, error) {
+	return s.getProfileFn(ctx, userID)
 }
 
-func (s *stubUserService) UpdateProfile(userID uint, req dto.UpdateProfileRequest) (*models.User, error) {
+func (s *stubUserService) UpdateProfile(ctx context.Context, userID uint, req dto.UpdateProfileRequest) (*models.User, error) {
 	return nil, nil
 }
 
-func (s *stubUserService) GetDirectory(query dto.DirectoryQuery) ([]dto.UserDirectoryItem, int64, error) {
+func (s *stubUserService) GetDirectory(ctx context.Context, query dto.DirectoryQuery) ([]dto.UserDirectoryItem, int64, error) {
 	return nil, 0, nil
 }
 
-func (s *stubUserService) UpdateUserRole(actorID, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error) {
+func (s *stubUserService) UpdateUserRole(ctx context.Context, actorID, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error) {
 	return nil, nil
 }
 
@@ -40,7 +41,7 @@ func TestUserHandler_GetProfile_DistinguishesNotFoundFromDBError(t *testing.T) {
 
 	newRouter := func(errToReturn error) *gin.Engine {
 		h := NewUserHandler(&stubUserService{
-			getProfileFn: func(userID uint) (*models.User, error) {
+			getProfileFn: func(ctx context.Context, userID uint) (*models.User, error) {
 				return nil, errToReturn
 			},
 		})

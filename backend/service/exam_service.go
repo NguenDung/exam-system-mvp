@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -47,29 +48,29 @@ func isValidOption(opt string) bool {
 }
 
 type ExamService interface {
-	CreateExam(teacherID uint, req dto.CreateExamRequest) (*models.Exam, error)
-	GetExam(teacherID, examID uint) (*models.Exam, error)
-	ListExams(teacherID uint, query dto.PaginationQuery) ([]models.Exam, int64, error)
-	UpdateExam(teacherID, examID uint, req dto.UpdateExamRequest) (*models.Exam, error)
-	DeleteExam(teacherID, examID uint) error
-	PublishExam(teacherID, examID uint) (*models.Exam, error)
+	CreateExam(ctx context.Context, teacherID uint, req dto.CreateExamRequest) (*models.Exam, error)
+	GetExam(ctx context.Context, teacherID, examID uint) (*models.Exam, error)
+	ListExams(ctx context.Context, teacherID uint, query dto.PaginationQuery) ([]models.Exam, int64, error)
+	UpdateExam(ctx context.Context, teacherID, examID uint, req dto.UpdateExamRequest) (*models.Exam, error)
+	DeleteExam(ctx context.Context, teacherID, examID uint) error
+	PublishExam(ctx context.Context, teacherID, examID uint) (*models.Exam, error)
 
-	AddQuestions(teacherID, examID uint, questions []dto.QuestionDTO) ([]models.Question, error)
-	UpdateQuestion(teacherID, questionID uint, q dto.QuestionDTO) (*models.Question, error)
-	DeleteQuestion(teacherID, questionID uint) error
+	AddQuestions(ctx context.Context, teacherID, examID uint, questions []dto.QuestionDTO) ([]models.Question, error)
+	UpdateQuestion(ctx context.Context, teacherID, questionID uint, q dto.QuestionDTO) (*models.Question, error)
+	DeleteQuestion(ctx context.Context, teacherID, questionID uint) error
 
-	GetResults(teacherID, examID uint) (*dto.ExamResultsResponse, error)
-	ExportResultsCSV(teacherID, examID uint) ([]byte, string, error)
+	GetResults(ctx context.Context, teacherID, examID uint) (*dto.ExamResultsResponse, error)
+	ExportResultsCSV(ctx context.Context, teacherID, examID uint) ([]byte, string, error)
 
-	UpdateAttemptScore(teacherID, attemptID uint, req dto.UpdateScoreRequest) (*models.ExamAttempt, error)
-	ResetAttempt(teacherID, attemptID uint) error
+	UpdateAttemptScore(ctx context.Context, teacherID, attemptID uint, req dto.UpdateScoreRequest) (*models.ExamAttempt, error)
+	ResetAttempt(ctx context.Context, teacherID, attemptID uint) error
 
-	ListStudents(teacherID uint, query dto.StudentListQuery) ([]dto.StudentListItem, int64, error)
-	CreateStudent(teacherID uint, req dto.CreateStudentRequest) (*models.User, error)
-	UpdateStudent(teacherID, studentID uint, req dto.UpdateStudentRequest) (*models.User, error)
-	DeleteStudent(teacherID, studentID uint) error
+	ListStudents(ctx context.Context, teacherID uint, query dto.StudentListQuery) ([]dto.StudentListItem, int64, error)
+	CreateStudent(ctx context.Context, teacherID uint, req dto.CreateStudentRequest) (*models.User, error)
+	UpdateStudent(ctx context.Context, teacherID, studentID uint, req dto.UpdateStudentRequest) (*models.User, error)
+	DeleteStudent(ctx context.Context, teacherID, studentID uint) error
 
-	GetAuditLogs(teacherID uint, query dto.PaginationQuery) ([]models.AuditLog, int64, error)
+	GetAuditLogs(ctx context.Context, teacherID uint, query dto.PaginationQuery) ([]models.AuditLog, int64, error)
 }
 
 type examService struct {
@@ -90,7 +91,7 @@ func NewExamService(
 	}
 }
 
-func (s *examService) CreateExam(teacherID uint, req dto.CreateExamRequest) (*models.Exam, error) {
+func (s *examService) CreateExam(ctx context.Context, teacherID uint, req dto.CreateExamRequest) (*models.Exam, error) {
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
 		return nil, ErrInvalidTitle
@@ -109,7 +110,7 @@ func (s *examService) CreateExam(teacherID uint, req dto.CreateExamRequest) (*mo
 
 	var classroomID *uint
 	if req.ClassroomID != nil && *req.ClassroomID > 0 {
-		cls, err := s.examRepo.FindClassroomByID(*req.ClassroomID)
+		cls, err := s.examRepo.FindClassroomByID(ctx, *req.ClassroomID)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, ErrInvalidClassroom
@@ -125,7 +126,7 @@ func (s *examService) CreateExam(teacherID uint, req dto.CreateExamRequest) (*mo
 	var examCode string
 	for {
 		examCode = utils.GenerateExamCode()
-		existing, err := s.examRepo.FindExamByCode(examCode)
+		existing, err := s.examRepo.FindExamByCode(ctx, examCode)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				break
@@ -149,14 +150,14 @@ func (s *examService) CreateExam(teacherID uint, req dto.CreateExamRequest) (*mo
 		ClassroomID: classroomID,
 	}
 
-	if err := s.examRepo.CreateExam(&exam); err != nil {
+	if err := s.examRepo.CreateExam(ctx, &exam); err != nil {
 		return nil, err
 	}
 	return &exam, nil
 }
 
-func (s *examService) GetExam(teacherID, examID uint) (*models.Exam, error) {
-	exam, err := s.examRepo.FindExamByIDWithQuestions(examID)
+func (s *examService) GetExam(ctx context.Context, teacherID, examID uint) (*models.Exam, error) {
+	exam, err := s.examRepo.FindExamByIDWithQuestions(ctx, examID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrExamNotFound
@@ -169,13 +170,13 @@ func (s *examService) GetExam(teacherID, examID uint) (*models.Exam, error) {
 	return exam, nil
 }
 
-func (s *examService) ListExams(teacherID uint, query dto.PaginationQuery) ([]models.Exam, int64, error) {
+func (s *examService) ListExams(ctx context.Context, teacherID uint, query dto.PaginationQuery) ([]models.Exam, int64, error) {
 	query.Normalize(20)
-	return s.examRepo.ListExamsByTeacherPaginated(teacherID, query.Page, query.PageSize)
+	return s.examRepo.ListExamsByTeacherPaginated(ctx, teacherID, query.Page, query.PageSize)
 }
 
-func (s *examService) UpdateExam(teacherID, examID uint, req dto.UpdateExamRequest) (*models.Exam, error) {
-	exam, err := s.examRepo.FindExamByID(examID)
+func (s *examService) UpdateExam(ctx context.Context, teacherID, examID uint, req dto.UpdateExamRequest) (*models.Exam, error) {
+	exam, err := s.examRepo.FindExamByID(ctx, examID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrExamNotFound
@@ -223,32 +224,17 @@ func (s *examService) UpdateExam(teacherID, examID uint, req dto.UpdateExamReque
 		return nil, ErrInvalidTimeRange
 	}
 
+	var checkPublish, checkUnpublish bool
 	if req.Status != nil {
 		status := strings.ToLower(strings.TrimSpace(*req.Status))
 		if status != "draft" && status != "published" {
 			return nil, ErrInvalidExamStatus
 		}
-		if status == "published" && exam.Status != "published" {
-			count, _, err := s.examRepo.GetQuestionStats(examID)
-			if err != nil {
-				return nil, fmt.Errorf("failed to check exam questions: %w", err)
-			}
-			if count == 0 {
-				return nil, ErrNoQuestionsInExam
-			}
-			now := time.Now()
-			if exam.PublishedAt == nil {
-				updates["published_at"] = &now
-			}
+		if status == "published" {
+			checkPublish = true
 		}
-		if status == "draft" && exam.Status == "published" {
-			attemptCount, err := s.examRepo.CountAttemptsByExamID(examID)
-			if err != nil {
-				return nil, fmt.Errorf("failed to count exam attempts: %w", err)
-			}
-			if attemptCount > 0 {
-				return nil, ErrInvalidExamState
-			}
+		if status == "draft" {
+			checkUnpublish = true
 		}
 		updates["status"] = status
 	}
@@ -256,7 +242,7 @@ func (s *examService) UpdateExam(teacherID, examID uint, req dto.UpdateExamReque
 		if *req.ClassroomID == 0 {
 			updates["classroom_id"] = nil
 		} else {
-			cls, err := s.examRepo.FindClassroomByID(*req.ClassroomID)
+			cls, err := s.examRepo.FindClassroomByID(ctx, *req.ClassroomID)
 			if err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					return nil, ErrInvalidClassroom
@@ -273,78 +259,24 @@ func (s *examService) UpdateExam(teacherID, examID uint, req dto.UpdateExamReque
 	if len(updates) == 0 {
 		return exam, nil
 	}
-	if err := s.examRepo.UpdateExam(exam, updates); err != nil {
-		return nil, err
-	}
-	return s.examRepo.FindExamByID(examID)
+	return s.examRepo.UpdateExamAtomic(ctx, teacherID, examID, updates, checkPublish, checkUnpublish)
 }
 
-func (s *examService) DeleteExam(teacherID, examID uint) error {
-	exam, err := s.examRepo.FindExamByID(examID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrExamNotFound
-		}
-		return fmt.Errorf("failed to find exam: %w", err)
-	}
-	if exam.TeacherID != teacherID {
-		return ErrExamNotFound
-	}
-	return s.examRepo.DeleteExam(examID)
+func (s *examService) DeleteExam(ctx context.Context, teacherID, examID uint) error {
+	return s.examRepo.DeleteExamAtomic(ctx, teacherID, examID)
 }
 
-func (s *examService) PublishExam(teacherID, examID uint) (*models.Exam, error) {
-	exam, err := s.examRepo.FindExamByID(examID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrExamNotFound
-		}
-		return nil, fmt.Errorf("failed to find exam: %w", err)
-	}
-	if exam.TeacherID != teacherID {
-		return nil, ErrExamNotFound
-	}
-
-	count, _, err := s.examRepo.GetQuestionStats(examID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to check exam questions: %w", err)
-	}
-	if count == 0 {
-		return nil, ErrNoQuestionsInExam
-	}
-
-	now := time.Now()
-	updates := map[string]interface{}{
-		"status":       "published",
-		"published_at": &now,
-	}
-	if err := s.examRepo.UpdateExam(exam, updates); err != nil {
-		return nil, err
-	}
-	return s.examRepo.FindExamByID(examID)
+func (s *examService) PublishExam(ctx context.Context, teacherID, examID uint) (*models.Exam, error) {
+	return s.examRepo.PublishExamAtomic(ctx, teacherID, examID)
 }
 
-func (s *examService) AddQuestions(teacherID, examID uint, questionsDTO []dto.QuestionDTO) ([]models.Question, error) {
-	exam, err := s.examRepo.FindExamByID(examID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrExamNotFound
-		}
-		return nil, fmt.Errorf("failed to find exam: %w", err)
-	}
-	if exam.TeacherID != teacherID {
-		return nil, ErrExamNotFound
-	}
-	if exam.Status != "draft" {
-		return nil, ErrExamNotDraft
-	}
+func (s *examService) AddQuestions(ctx context.Context, teacherID, examID uint, questionsDTO []dto.QuestionDTO) ([]models.Question, error) {
 	if len(questionsDTO) == 0 {
 		return nil, ErrEmptyQuestions
 	}
 
-	maxOrder, _ := s.examRepo.GetMaxQuestionSortOrder(examID)
 	questions := make([]models.Question, 0, len(questionsDTO))
-	for i, q := range questionsDTO {
+	for _, q := range questionsDTO {
 		prompt := strings.TrimSpace(q.Prompt)
 		optA := strings.TrimSpace(q.OptionA)
 		optB := strings.TrimSpace(q.OptionB)
@@ -363,7 +295,6 @@ func (s *examService) AddQuestions(teacherID, examID uint, questionsDTO []dto.Qu
 		}
 		questions = append(questions, models.Question{
 			ExamID:        examID,
-			SortOrder:     maxOrder + i + 1,
 			Prompt:        prompt,
 			OptionA:       optA,
 			OptionB:       optB,
@@ -374,32 +305,10 @@ func (s *examService) AddQuestions(teacherID, examID uint, questionsDTO []dto.Qu
 		})
 	}
 
-	return s.examRepo.AddQuestions(examID, questions)
+	return s.examRepo.AddQuestionsIfDraft(ctx, teacherID, examID, questions)
 }
 
-func (s *examService) UpdateQuestion(teacherID, questionID uint, qDTO dto.QuestionDTO) (*models.Question, error) {
-	q, err := s.examRepo.FindQuestionByID(questionID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrQuestionNotFound
-		}
-		return nil, fmt.Errorf("failed to find question: %w", err)
-	}
-
-	exam, err := s.examRepo.FindExamByID(q.ExamID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrPermissionDenied
-		}
-		return nil, fmt.Errorf("failed to find exam: %w", err)
-	}
-	if exam.TeacherID != teacherID {
-		return nil, ErrPermissionDenied
-	}
-	if exam.Status != "draft" {
-		return nil, ErrExamNotDraft
-	}
-
+func (s *examService) UpdateQuestion(ctx context.Context, teacherID, questionID uint, qDTO dto.QuestionDTO) (*models.Question, error) {
 	prompt := strings.TrimSpace(qDTO.Prompt)
 	optA := strings.TrimSpace(qDTO.OptionA)
 	optB := strings.TrimSpace(qDTO.OptionB)
@@ -413,50 +322,25 @@ func (s *examService) UpdateQuestion(teacherID, questionID uint, qDTO dto.Questi
 		return nil, ErrInvalidCorrectOpt
 	}
 
-	q.Prompt = prompt
-	q.OptionA = optA
-	q.OptionB = optB
-	q.OptionC = optC
-	q.OptionD = optD
-	q.CorrectOption = correctOpt
-	if qDTO.Points > 0 {
-		q.Points = qDTO.Points
-	}
-
-	if err := s.examRepo.UpdateQuestion(q); err != nil {
-		return nil, err
-	}
-	return q, nil
+	return s.examRepo.UpdateQuestionIfDraft(ctx, teacherID, questionID, func(q *models.Question) {
+		q.Prompt = prompt
+		q.OptionA = optA
+		q.OptionB = optB
+		q.OptionC = optC
+		q.OptionD = optD
+		q.CorrectOption = correctOpt
+		if qDTO.Points > 0 {
+			q.Points = qDTO.Points
+		}
+	})
 }
 
-func (s *examService) DeleteQuestion(teacherID, questionID uint) error {
-	q, err := s.examRepo.FindQuestionByID(questionID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrQuestionNotFound
-		}
-		return fmt.Errorf("failed to find question: %w", err)
-	}
-
-	exam, err := s.examRepo.FindExamByID(q.ExamID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrPermissionDenied
-		}
-		return fmt.Errorf("failed to find exam: %w", err)
-	}
-	if exam.TeacherID != teacherID {
-		return ErrPermissionDenied
-	}
-	if exam.Status != "draft" {
-		return ErrExamNotDraft
-	}
-
-	return s.examRepo.DeleteQuestion(questionID)
+func (s *examService) DeleteQuestion(ctx context.Context, teacherID, questionID uint) error {
+	return s.examRepo.DeleteQuestionIfDraft(ctx, teacherID, questionID)
 }
 
-func (s *examService) GetResults(teacherID, examID uint) (*dto.ExamResultsResponse, error) {
-	exam, err := s.examRepo.FindExamByID(examID)
+func (s *examService) GetResults(ctx context.Context, teacherID, examID uint) (*dto.ExamResultsResponse, error) {
+	exam, err := s.examRepo.FindExamByID(ctx, examID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrExamNotFound
@@ -467,7 +351,7 @@ func (s *examService) GetResults(teacherID, examID uint) (*dto.ExamResultsRespon
 		return nil, ErrExamNotFound
 	}
 
-	attempts, err := s.examRepo.ListAttemptsByExamID(examID)
+	attempts, err := s.examRepo.ListAttemptsByExamID(ctx, examID)
 	if err != nil {
 		return nil, err
 	}
@@ -529,8 +413,28 @@ func (s *examService) GetResults(teacherID, examID uint) (*dto.ExamResultsRespon
 	}, nil
 }
 
-func (s *examService) ExportResultsCSV(teacherID, examID uint) ([]byte, string, error) {
-	exam, err := s.examRepo.FindExamByID(examID)
+// sanitizeCSVCell neutralizes spreadsheet formula injection (OWASP CSV Injection)
+// by prefixing cells starting with formula trigger characters (=, +, -, @, tab, CR) with a single quote.
+func sanitizeCSVCell(val string) string {
+	if val == "" {
+		return val
+	}
+	first := val[0]
+	if first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r' {
+		return "'" + val
+	}
+	trimmed := strings.TrimLeft(val, " \t\r\n")
+	if len(trimmed) > 0 {
+		switch trimmed[0] {
+		case '=', '+', '-', '@':
+			return "'" + val
+		}
+	}
+	return val
+}
+
+func (s *examService) ExportResultsCSV(ctx context.Context, teacherID, examID uint) ([]byte, string, error) {
+	exam, err := s.examRepo.FindExamByID(ctx, examID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, "", ErrExamNotFound
@@ -541,7 +445,7 @@ func (s *examService) ExportResultsCSV(teacherID, examID uint) ([]byte, string, 
 		return nil, "", ErrExamNotFound
 	}
 
-	attempts, err := s.examRepo.ListAttemptsByExamID(examID)
+	attempts, err := s.examRepo.ListAttemptsByExamID(ctx, examID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -561,12 +465,12 @@ func (s *examService) ExportResultsCSV(teacherID, examID uint) ([]byte, string, 
 			submittedAtStr = a.SubmittedAt.Format("2006-01-02 15:04:05")
 		}
 		_ = writer.Write([]string{
-			a.User.FullName,
-			a.User.Email,
+			sanitizeCSVCell(a.User.FullName),
+			sanitizeCSVCell(a.User.Email),
 			fmt.Sprintf("%.2f", a.Score),
-			statusStr,
+			sanitizeCSVCell(statusStr),
 			fmt.Sprintf("%d", a.ViolationCount),
-			submittedAtStr,
+			sanitizeCSVCell(submittedAtStr),
 		})
 	}
 	writer.Flush()
@@ -575,12 +479,12 @@ func (s *examService) ExportResultsCSV(teacherID, examID uint) ([]byte, string, 
 	return buf.Bytes(), fileName, nil
 }
 
-func (s *examService) UpdateAttemptScore(teacherID, attemptID uint, req dto.UpdateScoreRequest) (*models.ExamAttempt, error) {
+func (s *examService) UpdateAttemptScore(ctx context.Context, teacherID, attemptID uint, req dto.UpdateScoreRequest) (*models.ExamAttempt, error) {
 	if req.Score == nil || *req.Score < 0 {
 		return nil, ErrInvalidScore
 	}
 
-	attempt, err := s.examRepo.FindAttemptByID(attemptID)
+	attempt, err := s.examRepo.FindAttemptByID(ctx, attemptID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrAttemptNotFound
@@ -588,7 +492,7 @@ func (s *examService) UpdateAttemptScore(teacherID, attemptID uint, req dto.Upda
 		return nil, fmt.Errorf("failed to find attempt: %w", err)
 	}
 
-	exam, err := s.examRepo.FindExamByID(attempt.ExamID)
+	exam, err := s.examRepo.FindExamByID(ctx, attempt.ExamID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrPermissionDenied
@@ -604,39 +508,38 @@ func (s *examService) UpdateAttemptScore(teacherID, attemptID uint, req dto.Upda
 
 	newScore := *req.Score
 	oldScore := attempt.Score
-	attempt.Score = newScore
 	note := strings.TrimSpace(req.TeacherNote)
 	if note == "" {
 		note = strings.TrimSpace(req.Note)
 	}
-	attempt.TeacherNote = note
 
-	if err := s.examRepo.UpdateAttempt(attempt); err != nil {
+	updated, err := s.examRepo.UpdateAttemptScoreAtomic(ctx, attemptID, newScore, note)
+	if err != nil {
 		return nil, err
 	}
 
-	s.examRepo.CreateAuditLog(&models.AuditLog{
+	_ = s.examRepo.CreateAuditLog(ctx, &models.AuditLog{
 		ActorID:   teacherID,
 		Action:    "UPDATE_SCORE",
-		TargetID:  attempt.ID,
+		TargetID:  updated.ID,
 		Details:   fmt.Sprintf("Changed score from %.2f to %.2f. Note: %s", oldScore, newScore, note),
 		CreatedAt: time.Now(),
 	})
 
 	if s.notifSvc != nil {
-		s.notifSvc.CreateNotification(dto.CreateNotificationInput{
-			UserID:    attempt.UserID,
+		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
+			UserID:    updated.UserID,
 			Title:     "Cập nhật điểm thi",
 			Message:   fmt.Sprintf("Giảng viên đã hiệu chỉnh điểm thi của bạn trên đề thi \"%s\" thành %.2f điểm.", exam.Title, newScore),
-			TargetURL: fmt.Sprintf("/student/history/%d", attempt.ID),
+			TargetURL: fmt.Sprintf("/student/history/%d", updated.ID),
 		})
 	}
 
-	return attempt, nil
+	return updated, nil
 }
 
-func (s *examService) ResetAttempt(teacherID, attemptID uint) error {
-	attempt, err := s.examRepo.FindAttemptByID(attemptID)
+func (s *examService) ResetAttempt(ctx context.Context, teacherID, attemptID uint) error {
+	attempt, err := s.examRepo.FindAttemptByID(ctx, attemptID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrAttemptNotFound
@@ -644,7 +547,7 @@ func (s *examService) ResetAttempt(teacherID, attemptID uint) error {
 		return fmt.Errorf("failed to find attempt: %w", err)
 	}
 
-	exam, err := s.examRepo.FindExamByID(attempt.ExamID)
+	exam, err := s.examRepo.FindExamByID(ctx, attempt.ExamID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrPermissionDenied
@@ -655,11 +558,11 @@ func (s *examService) ResetAttempt(teacherID, attemptID uint) error {
 		return ErrPermissionDenied
 	}
 
-	if err := s.examRepo.DeleteAttempt(attemptID); err != nil {
+	if err := s.examRepo.DeleteAttempt(ctx, attemptID); err != nil {
 		return err
 	}
 
-	s.examRepo.CreateAuditLog(&models.AuditLog{
+	_ = s.examRepo.CreateAuditLog(ctx, &models.AuditLog{
 		ActorID:   teacherID,
 		Action:    "RESET_ATTEMPT",
 		TargetID:  attemptID,
@@ -668,7 +571,7 @@ func (s *examService) ResetAttempt(teacherID, attemptID uint) error {
 	})
 
 	if s.notifSvc != nil {
-		s.notifSvc.CreateNotification(dto.CreateNotificationInput{
+		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
 			UserID:    attempt.UserID,
 			Title:     "Được phép thi lại",
 			Message:   fmt.Sprintf("Lượt thi của bạn trên đề thi \"%s\" đã được giảng viên thiết lập lại. Bạn có thể bắt đầu thi lại từ đầu.", exam.Title),
@@ -679,21 +582,28 @@ func (s *examService) ResetAttempt(teacherID, attemptID uint) error {
 	return nil
 }
 
-func (s *examService) ListStudents(teacherID uint, query dto.StudentListQuery) ([]dto.StudentListItem, int64, error) {
+func (s *examService) ListStudents(ctx context.Context, teacherID uint, query dto.StudentListQuery) ([]dto.StudentListItem, int64, error) {
 	query.Normalize(20)
-	users, total, err := s.userRepo.FindDirectory(repository.UserDirectoryFilter{
-		Query:    strings.ToLower(strings.TrimSpace(query.Query)),
-		Role:     models.RoleStudent,
-		Page:     query.Page,
-		PageSize: query.PageSize,
-	})
+	users, total, err := s.userRepo.FindStudentsForTeacher(
+		ctx,
+		teacherID,
+		strings.ToLower(strings.TrimSpace(query.Query)),
+		query.Page,
+		query.PageSize,
+	)
 	if err != nil {
 		return nil, 0, err
 	}
 
 	res := make([]dto.StudentListItem, 0, len(users))
 	for _, u := range users {
-		attempts, _ := s.examRepo.ListAttemptsByUserID(u.ID)
+		attempts, _ := s.examRepo.ListAttemptsByUserID(ctx, u.ID)
+		scopedCount := 0
+		for _, a := range attempts {
+			if a.Exam.TeacherID == teacherID {
+				scopedCount++
+			}
+		}
 		res = append(res, dto.StudentListItem{
 			ID:          u.ID,
 			FullName:    u.FullName,
@@ -701,14 +611,14 @@ func (s *examService) ListStudents(teacherID uint, query dto.StudentListQuery) (
 			StudentCode: u.StudentCode,
 			Department:  u.Department,
 			AvatarURL:   u.AvatarURL,
-			ExamsTaken:  len(attempts),
+			ExamsTaken:  scopedCount,
 			CreatedAt:   u.CreatedAt,
 		})
 	}
 	return res, total, nil
 }
 
-func (s *examService) CreateStudent(teacherID uint, req dto.CreateStudentRequest) (*models.User, error) {
+func (s *examService) CreateStudent(ctx context.Context, teacherID uint, req dto.CreateStudentRequest) (*models.User, error) {
 	fullName := strings.TrimSpace(req.FullName)
 	if fullName == "" {
 		return nil, ErrInvalidStudentName
@@ -721,7 +631,7 @@ func (s *examService) CreateStudent(teacherID uint, req dto.CreateStudentRequest
 		return nil, ErrInvalidPasswordLen
 	}
 
-	existing, err := s.userRepo.FindByEmail(email)
+	existing, err := s.userRepo.FindByEmail(ctx, email)
 	if err == nil && existing != nil {
 		return nil, ErrEmailAlreadyExists
 	}
@@ -734,21 +644,24 @@ func (s *examService) CreateStudent(teacherID uint, req dto.CreateStudentRequest
 		return nil, fmt.Errorf("failed to hash password: %w", err)
 	}
 
+	tid := teacherID
 	user := models.User{
-		FullName:     fullName,
-		Email:        email,
-		PasswordHash: string(hash),
-		Role:         models.RoleStudent,
+		FullName:           fullName,
+		Email:              email,
+		PasswordHash:       string(hash),
+		Role:               models.RoleStudent,
+		TokenVersion:       1,
+		CreatedByTeacherID: &tid,
 	}
 
-	if err := s.userRepo.Create(&user); err != nil {
+	if err := s.userRepo.Create(ctx, &user); err != nil {
 		return nil, err
 	}
 	return &user, nil
 }
 
-func (s *examService) UpdateStudent(teacherID, studentID uint, req dto.UpdateStudentRequest) (*models.User, error) {
-	student, err := s.userRepo.FindByID(studentID)
+func (s *examService) UpdateStudent(ctx context.Context, teacherID, studentID uint, req dto.UpdateStudentRequest) (*models.User, error) {
+	student, err := s.userRepo.FindByID(ctx, studentID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrStudentNotFound
@@ -757,6 +670,13 @@ func (s *examService) UpdateStudent(teacherID, studentID uint, req dto.UpdateStu
 	}
 	if student.Role != models.RoleStudent {
 		return nil, ErrStudentNotFound
+	}
+	inScope, err := s.userRepo.IsStudentInTeacherScope(ctx, teacherID, studentID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to verify student scope: %w", err)
+	}
+	if !inScope {
+		return nil, ErrPermissionDenied
 	}
 
 	updates := map[string]interface{}{}
@@ -773,7 +693,7 @@ func (s *examService) UpdateStudent(teacherID, studentID uint, req dto.UpdateStu
 			return nil, ErrInvalidEmail
 		}
 		if email != student.Email {
-			ex, err := s.userRepo.FindByEmail(email)
+			ex, err := s.userRepo.FindByEmail(ctx, email)
 			if err == nil && ex != nil {
 				return nil, ErrEmailAlreadyInUse
 			}
@@ -793,19 +713,22 @@ func (s *examService) UpdateStudent(teacherID, studentID uint, req dto.UpdateStu
 			return nil, fmt.Errorf("failed to hash password: %w", err)
 		}
 		updates["password_hash"] = string(hash)
+		// Revoke all active sessions when student password is reset (2A).
+		updates["token_version"] = gorm.Expr("token_version + 1")
+		updates["active_session_id"] = ""
 	}
 
 	if len(updates) > 0 {
-		if err := s.userRepo.UpdateFields(student, updates); err != nil {
+		if err := s.userRepo.UpdateFields(ctx, student, updates); err != nil {
 			return nil, err
 		}
 	}
 
-	return s.userRepo.FindByID(studentID)
+	return s.userRepo.FindByID(ctx, studentID)
 }
 
-func (s *examService) DeleteStudent(teacherID, studentID uint) error {
-	student, err := s.userRepo.FindByID(studentID)
+func (s *examService) DeleteStudent(ctx context.Context, teacherID, studentID uint) error {
+	student, err := s.userRepo.FindByID(ctx, studentID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrStudentNotFound
@@ -815,10 +738,21 @@ func (s *examService) DeleteStudent(teacherID, studentID uint) error {
 	if student.Role != models.RoleStudent {
 		return ErrStudentNotFound
 	}
-	return s.userRepo.UpdateFields(student, map[string]interface{}{"deleted_at": time.Now()})
+	inScope, err := s.userRepo.IsStudentInTeacherScope(ctx, teacherID, studentID)
+	if err != nil {
+		return fmt.Errorf("failed to verify student scope: %w", err)
+	}
+	if !inScope {
+		return ErrPermissionDenied
+	}
+	return s.userRepo.UpdateFields(ctx, student, map[string]interface{}{
+		"deleted_at":        time.Now(),
+		"active_session_id": "",
+		"token_version":     gorm.Expr("token_version + 1"),
+	})
 }
 
-func (s *examService) GetAuditLogs(teacherID uint, query dto.PaginationQuery) ([]models.AuditLog, int64, error) {
+func (s *examService) GetAuditLogs(ctx context.Context, teacherID uint, query dto.PaginationQuery) ([]models.AuditLog, int64, error) {
 	query.Normalize(20)
-	return s.examRepo.ListAuditLogs(query.Page, query.PageSize)
+	return s.examRepo.ListAuditLogsByTeacher(ctx, teacherID, query.Page, query.PageSize)
 }

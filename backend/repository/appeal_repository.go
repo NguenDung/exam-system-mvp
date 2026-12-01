@@ -1,13 +1,16 @@
 package repository
 
 import (
+	"context"
 	"strings"
 	"time"
 
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type ExamAppealsFilter struct {
@@ -28,16 +31,17 @@ type StudentHistoryFilter struct {
 }
 
 type AppealRepository interface {
-	CreateAppeal(appeal *models.Appeal) error
-	FindAppealByID(id uint) (*models.Appeal, error)
-	FindAppealBySubmissionAndStudent(submissionID, studentID uint) (*models.Appeal, error)
-	FindPendingAppealBySubmissionAndStudent(submissionID, studentID uint) (*models.Appeal, error)
-	UpdateAppeal(appeal *models.Appeal) error
-	ListAppealsByExam(filter ExamAppealsFilter) ([]models.Appeal, int64, error)
-	ListTeacherAppealsByExam(filter ExamAppealsFilter) ([]dto.TeacherAppealItem, int64, error)
-	GetTeacherAppealDetail(appealID, teacherID uint) (*dto.TeacherAppealDetailResponse, error)
-	GetStudentHistory(filter StudentHistoryFilter) ([]dto.StudentHistoryItem, int64, error)
-	GetSubmissionDetail(submissionID, studentID uint) (*models.ExamAttempt, *models.Exam, []dto.StudentHistoryAnswerDetail, []models.Appeal, float64, error)
+	CreateAppeal(ctx context.Context, appeal *models.Appeal) error
+	CreateAppealAtomic(ctx context.Context, appeal *models.Appeal) error
+	FindAppealByID(ctx context.Context, id uint) (*models.Appeal, error)
+	FindAppealBySubmissionAndStudent(ctx context.Context, submissionID, studentID uint) (*models.Appeal, error)
+	FindPendingAppealBySubmissionAndStudent(ctx context.Context, submissionID, studentID uint) (*models.Appeal, error)
+	UpdateAppeal(ctx context.Context, appeal *models.Appeal) error
+	ListAppealsByExam(ctx context.Context, filter ExamAppealsFilter) ([]models.Appeal, int64, error)
+	ListTeacherAppealsByExam(ctx context.Context, filter ExamAppealsFilter) ([]dto.TeacherAppealItem, int64, error)
+	GetTeacherAppealDetail(ctx context.Context, appealID, teacherID uint) (*dto.TeacherAppealDetailResponse, error)
+	GetStudentHistory(ctx context.Context, filter StudentHistoryFilter) ([]dto.StudentHistoryItem, int64, error)
+	GetSubmissionDetail(ctx context.Context, submissionID, studentID uint) (*models.ExamAttempt, *models.Exam, []dto.StudentHistoryAnswerDetail, []models.Appeal, float64, error)
 }
 
 type gormAppealRepository struct {
@@ -48,40 +52,65 @@ func NewAppealRepository(db *gorm.DB) AppealRepository {
 	return &gormAppealRepository{db: db}
 }
 
-func (r *gormAppealRepository) CreateAppeal(appeal *models.Appeal) error {
-	return r.db.Create(appeal).Error
+func (r *gormAppealRepository) CreateAppeal(ctx context.Context, appeal *models.Appeal) error {
+	return r.db.WithContext(ctx).Create(appeal).Error
 }
 
-func (r *gormAppealRepository) FindAppealByID(id uint) (*models.Appeal, error) {
+func (r *gormAppealRepository) CreateAppealAtomic(ctx context.Context, appeal *models.Appeal) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existingCount int64
+		if err := tx.Model(&models.Appeal{}).
+			Where("submission_id = ?", appeal.SubmissionID).
+			Count(&existingCount).Error; err != nil {
+			return err
+		}
+		if existingCount > 0 {
+			return apperror.ErrAppealAlreadyExists
+		}
+		res := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "submission_id"}},
+			DoNothing: true,
+		}).Create(appeal)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return apperror.ErrAppealAlreadyExists
+		}
+		return nil
+	})
+}
+
+func (r *gormAppealRepository) FindAppealByID(ctx context.Context, id uint) (*models.Appeal, error) {
 	var appeal models.Appeal
-	if err := r.db.Preload("Student").Preload("Exam").First(&appeal, id).Error; err != nil {
+	if err := r.db.WithContext(ctx).Preload("Student").Preload("Exam").First(&appeal, id).Error; err != nil {
 		return nil, err
 	}
 	return &appeal, nil
 }
 
-func (r *gormAppealRepository) FindAppealBySubmissionAndStudent(submissionID, studentID uint) (*models.Appeal, error) {
+func (r *gormAppealRepository) FindAppealBySubmissionAndStudent(ctx context.Context, submissionID, studentID uint) (*models.Appeal, error) {
 	var appeal models.Appeal
-	if err := r.db.Where("submission_id = ? AND student_id = ?", submissionID, studentID).First(&appeal).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("submission_id = ? AND student_id = ?", submissionID, studentID).First(&appeal).Error; err != nil {
 		return nil, err
 	}
 	return &appeal, nil
 }
 
-func (r *gormAppealRepository) FindPendingAppealBySubmissionAndStudent(submissionID, studentID uint) (*models.Appeal, error) {
+func (r *gormAppealRepository) FindPendingAppealBySubmissionAndStudent(ctx context.Context, submissionID, studentID uint) (*models.Appeal, error) {
 	var appeal models.Appeal
-	if err := r.db.Where("submission_id = ? AND student_id = ? AND status = ?", submissionID, studentID, models.AppealStatusPending).First(&appeal).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("submission_id = ? AND student_id = ? AND status = ?", submissionID, studentID, models.AppealStatusPending).First(&appeal).Error; err != nil {
 		return nil, err
 	}
 	return &appeal, nil
 }
 
-func (r *gormAppealRepository) UpdateAppeal(appeal *models.Appeal) error {
-	return r.db.Save(appeal).Error
+func (r *gormAppealRepository) UpdateAppeal(ctx context.Context, appeal *models.Appeal) error {
+	return r.db.WithContext(ctx).Save(appeal).Error
 }
 
-func (r *gormAppealRepository) ListAppealsByExam(filter ExamAppealsFilter) ([]models.Appeal, int64, error) {
-	db := r.db.Model(&models.Appeal{}).
+func (r *gormAppealRepository) ListAppealsByExam(ctx context.Context, filter ExamAppealsFilter) ([]models.Appeal, int64, error) {
+	db := r.db.WithContext(ctx).Model(&models.Appeal{}).
 		Joins("JOIN users u ON u.id = appeals.student_id").
 		Where("appeals.exam_id = ? AND appeals.teacher_id = ?", filter.ExamID, filter.TeacherID)
 
@@ -107,13 +136,13 @@ func (r *gormAppealRepository) ListAppealsByExam(filter ExamAppealsFilter) ([]mo
 	return appeals, total, err
 }
 
-func (r *gormAppealRepository) ListTeacherAppealsByExam(filter ExamAppealsFilter) ([]dto.TeacherAppealItem, int64, error) {
+func (r *gormAppealRepository) ListTeacherAppealsByExam(ctx context.Context, filter ExamAppealsFilter) ([]dto.TeacherAppealItem, int64, error) {
 	var exam models.Exam
-	if err := r.db.Where("id = ? AND teacher_id = ?", filter.ExamID, filter.TeacherID).First(&exam).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("id = ? AND teacher_id = ?", filter.ExamID, filter.TeacherID).First(&exam).Error; err != nil {
 		return nil, 0, err
 	}
 
-	db := r.db.Table("appeals ap").
+	db := r.db.WithContext(ctx).Table("appeals ap").
 		Joins("JOIN users u ON u.id = ap.student_id").
 		Where("ap.exam_id = ? AND ap.teacher_id = ?", filter.ExamID, filter.TeacherID)
 
@@ -148,9 +177,11 @@ func (r *gormAppealRepository) ListTeacherAppealsByExam(filter ExamAppealsFilter
 	return items, total, nil
 }
 
-func (r *gormAppealRepository) GetTeacherAppealDetail(appealID, teacherID uint) (*dto.TeacherAppealDetailResponse, error) {
+func (r *gormAppealRepository) GetTeacherAppealDetail(ctx context.Context, appealID, teacherID uint) (*dto.TeacherAppealDetailResponse, error) {
+	db := r.db.WithContext(ctx)
+
 	var appeal models.Appeal
-	if err := r.db.Where(`
+	if err := db.Where(`
 		id = ? AND teacher_id = ?
 		AND EXISTS (SELECT 1 FROM exams e WHERE e.id = appeals.exam_id AND e.teacher_id = ?)
 	`, appealID, teacherID, teacherID).First(&appeal).Error; err != nil {
@@ -158,27 +189,27 @@ func (r *gormAppealRepository) GetTeacherAppealDetail(appealID, teacherID uint) 
 	}
 
 	var student models.User
-	if err := r.db.Select("id, full_name, email").First(&student, appeal.StudentID).Error; err != nil {
+	if err := db.Select("id, full_name, email").First(&student, appeal.StudentID).Error; err != nil {
 		return nil, err
 	}
 
 	var exam models.Exam
-	if err := r.db.First(&exam, appeal.ExamID).Error; err != nil {
+	if err := db.First(&exam, appeal.ExamID).Error; err != nil {
 		return nil, err
 	}
 
 	var attempt models.ExamAttempt
-	if err := r.db.Where("id = ? AND exam_id = ? AND user_id = ?", appeal.SubmissionID, appeal.ExamID, appeal.StudentID).
+	if err := db.Where("id = ? AND exam_id = ? AND user_id = ?", appeal.SubmissionID, appeal.ExamID, appeal.StudentID).
 		First(&attempt).Error; err != nil {
 		return nil, err
 	}
 
 	var maxScore float64
-	_ = r.db.Model(&models.Question{}).Where("exam_id = ?", exam.ID).
+	_ = db.Model(&models.Question{}).Where("exam_id = ?", exam.ID).
 		Select("COALESCE(SUM(points), 0)").Scan(&maxScore)
 
 	answers := make([]dto.TeacherAppealAnswerDetail, 0)
-	_ = r.db.Table("questions q").
+	_ = db.Table("questions q").
 		Select(`
 			q.id AS question_id, q.sort_order, q.prompt,
 			q.option_a, q.option_b, q.option_c, q.option_d,
@@ -207,8 +238,8 @@ func (r *gormAppealRepository) GetTeacherAppealDetail(appealID, teacherID uint) 
 	}, nil
 }
 
-func (r *gormAppealRepository) GetStudentHistory(filter StudentHistoryFilter) ([]dto.StudentHistoryItem, int64, error) {
-	query := r.db.Table("exam_attempts ea").
+func (r *gormAppealRepository) GetStudentHistory(ctx context.Context, filter StudentHistoryFilter) ([]dto.StudentHistoryItem, int64, error) {
+	query := r.db.WithContext(ctx).Table("exam_attempts ea").
 		Joins("JOIN exams e ON e.id = ea.exam_id").
 		Where("ea.user_id = ? AND ea.status = ?", filter.StudentID, "completed")
 
@@ -291,14 +322,16 @@ func (r *gormAppealRepository) GetStudentHistory(filter StudentHistoryFilter) ([
 	return res, total, nil
 }
 
-func (r *gormAppealRepository) GetSubmissionDetail(submissionID, studentID uint) (*models.ExamAttempt, *models.Exam, []dto.StudentHistoryAnswerDetail, []models.Appeal, float64, error) {
+func (r *gormAppealRepository) GetSubmissionDetail(ctx context.Context, submissionID, studentID uint) (*models.ExamAttempt, *models.Exam, []dto.StudentHistoryAnswerDetail, []models.Appeal, float64, error) {
+	db := r.db.WithContext(ctx)
+
 	var attempt models.ExamAttempt
-	if err := r.db.Where("id = ? AND user_id = ? AND status = 'completed'", submissionID, studentID).First(&attempt).Error; err != nil {
+	if err := db.Where("id = ? AND user_id = ? AND status = 'completed'", submissionID, studentID).First(&attempt).Error; err != nil {
 		return nil, nil, nil, nil, 0, err
 	}
 
 	var exam models.Exam
-	if err := r.db.First(&exam, attempt.ExamID).Error; err != nil {
+	if err := db.First(&exam, attempt.ExamID).Error; err != nil {
 		return nil, nil, nil, nil, 0, err
 	}
 
@@ -318,7 +351,7 @@ func (r *gormAppealRepository) GetSubmissionDetail(submissionID, studentID uint)
 	}
 
 	var answers []historyAnswerRow
-	err := r.db.Table("questions q").
+	err := db.Table("questions q").
 		Select(`
 			q.id AS question_id, q.sort_order, q.prompt,
 			q.option_a, q.option_b, q.option_c, q.option_d,
@@ -334,16 +367,18 @@ func (r *gormAppealRepository) GetSubmissionDetail(submissionID, studentID uint)
 	}
 
 	var maxScore float64
-	_ = r.db.Model(&models.Question{}).Where("exam_id = ?", exam.ID).
+	_ = db.Model(&models.Question{}).Where("exam_id = ?", exam.ID).
 		Select("COALESCE(SUM(points), 0)").Scan(&maxScore)
 
 	var appeals []models.Appeal
-	_ = r.db.Where("submission_id = ? AND student_id = ?", attempt.ID, studentID).
+	_ = db.Where("submission_id = ? AND student_id = ?", attempt.ID, studentID).
 		Order("created_at DESC, id DESC").Find(&appeals)
 
 	ansList := make([]dto.StudentHistoryAnswerDetail, 0, len(answers))
 	for _, a := range answers {
 		cOpt := a.CorrectOption
+		isCorrect := a.IsCorrect
+		ptsAwarded := a.PointsAwarded
 		ansList = append(ansList, dto.StudentHistoryAnswerDetail{
 			QuestionID:    a.QuestionID,
 			SortOrder:     a.SortOrder,
@@ -354,9 +389,9 @@ func (r *gormAppealRepository) GetSubmissionDetail(submissionID, studentID uint)
 			OptionD:       a.OptionD,
 			ChosenOption:  a.ChosenOption,
 			CorrectOption: &cOpt,
-			IsCorrect:     a.IsCorrect,
+			IsCorrect:     &isCorrect,
 			Points:        a.Points,
-			PointsAwarded: a.PointsAwarded,
+			PointsAwarded: &ptsAwarded,
 		})
 	}
 

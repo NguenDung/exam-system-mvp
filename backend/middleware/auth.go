@@ -51,12 +51,28 @@ func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
 		email := claims.Email
 		if db != nil {
 			var user models.User
-			if err := db.Select("id, email, role").Where("id = ?", claims.UserID).First(&user).Error; err != nil {
+			if err := db.WithContext(c.Request.Context()).
+				Select("id, email, role, active_session_id, token_version").
+				Where("id = ?", claims.UserID).
+				First(&user).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					response.AbortFromError(c, apperror.ErrUserInactive)
 				} else {
 					response.AbortFromError(c, apperror.ErrSessionVerifyError.Wrap(err))
 				}
+				return
+			}
+			// Enforce 2A Single Active Session & token_version revocation.
+			if claims.SessionID == "" || user.ActiveSessionID == "" || claims.SessionID != user.ActiveSessionID {
+				response.AbortFromError(c, apperror.ErrSessionRevoked)
+				return
+			}
+			expectedVersion := user.TokenVersion
+			if expectedVersion == 0 {
+				expectedVersion = 1
+			}
+			if claims.TokenVersion == 0 || claims.TokenVersion != expectedVersion {
+				response.AbortFromError(c, apperror.ErrSessionRevoked)
 				return
 			}
 			role = user.Role

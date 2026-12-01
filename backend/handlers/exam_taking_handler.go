@@ -42,7 +42,7 @@ func (h *ExamTakingHandler) StudentGetAvailableExams(c *gin.Context) {
 	}
 	query.Normalize(20)
 
-	exams, total, err := h.takingService.GetAvailableExams(userID, query)
+	exams, total, err := h.takingService.GetAvailableExams(c.Request.Context(), userID, query)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -79,7 +79,7 @@ func (h *ExamTakingHandler) StudentLookupExam(c *gin.Context) {
 		userID = userIDVal.(uint)
 	}
 
-	res, err := h.takingService.LookupExam(userID, query)
+	res, err := h.takingService.LookupExam(c.Request.Context(), userID, query)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -117,7 +117,7 @@ func (h *ExamTakingHandler) StudentStartExam(c *gin.Context) {
 		return
 	}
 
-	res, err := h.takingService.StartExam(userID, examID, input)
+	res, err := h.takingService.StartExam(c.Request.Context(), userID, examID, input)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -158,7 +158,7 @@ func (h *ExamTakingHandler) StudentSaveAnswers(c *gin.Context) {
 		return
 	}
 
-	if err := h.takingService.SaveAnswers(userID, attemptID, req); err != nil {
+	if err := h.takingService.SaveAnswers(c.Request.Context(), userID, attemptID, req); err != nil {
 		if errors.Is(err, service.ErrSubmissionWindowClosed) {
 			ae := apperror.ErrSubmissionWindowClosed
 			response.JSON(c, http.StatusConflict, dto.AutoSubmittedErrorResponse{
@@ -208,7 +208,7 @@ func (h *ExamTakingHandler) StudentRecordViolation(c *gin.Context) {
 		return
 	}
 
-	res, err := h.takingService.RecordViolation(userID, attemptID, req)
+	res, err := h.takingService.RecordViolation(c.Request.Context(), userID, attemptID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -245,7 +245,7 @@ func (h *ExamTakingHandler) StudentSubmitExam(c *gin.Context) {
 		return
 	}
 
-	attempt, err := h.takingService.SubmitExam(userID, attemptID, req)
+	attempt, err := h.takingService.SubmitExam(c.Request.Context(), userID, attemptID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -276,7 +276,7 @@ func (h *ExamTakingHandler) StudentGetResult(c *gin.Context) {
 		return
 	}
 
-	res, err := h.takingService.GetResult(userID, attemptID)
+	res, err := h.takingService.GetResult(c.Request.Context(), userID, attemptID)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -306,7 +306,7 @@ func (h *ExamTakingHandler) StudentListAttempts(c *gin.Context) {
 	}
 	query.Normalize(20)
 
-	attempts, total, err := h.takingService.ListAttempts(userID, query)
+	attempts, total, err := h.takingService.ListAttempts(c.Request.Context(), userID, query)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -336,7 +336,7 @@ func (h *ExamTakingHandler) GetExamSchedule(c *gin.Context) {
 	roleVal, _ := c.Get("role")
 	role := roleVal.(string)
 
-	res, err := h.takingService.GetExamSchedule(userID, role)
+	res, err := h.takingService.GetExamSchedule(c.Request.Context(), userID, role)
 	if err != nil {
 		response.FromError(c, err)
 		return

@@ -1,12 +1,12 @@
 package models
 
 import (
-	"log"
+	"fmt"
 
 	"gorm.io/gorm"
 )
 
-func Migrate(db *gorm.DB) {
+func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(
 		&User{},
 		&Classroom{},
@@ -19,7 +19,7 @@ func Migrate(db *gorm.DB) {
 		&AuditLog{},
 		&Notification{},
 	); err != nil {
-		log.Fatalf("AutoMigrate failed: %v", err)
+		return fmt.Errorf("auto migrate schema: %w", err)
 	}
 
 	_ = db.Exec(`
@@ -39,7 +39,20 @@ func Migrate(db *gorm.DB) {
 	`).Error
 
 	_ = db.Exec(`
+		UPDATE users
+		SET token_version = 1
+		WHERE token_version IS NULL OR token_version < 1
+	`).Error
+
+	_ = db.Exec(`
 		CREATE UNIQUE INDEX IF NOT EXISTS idx_classroom_members_class_student
 		ON classroom_members (classroom_id, student_id)
 	`).Error
+
+	_ = db.Exec(`
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_appeals_submission_unique
+		ON appeals (submission_id)
+	`).Error
+
+	return nil
 }

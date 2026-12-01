@@ -50,7 +50,7 @@ func (h *UserHandler) GetProfile(c *gin.Context) {
 	}
 	userID := userIDVal.(uint)
 
-	user, err := h.userService.GetProfile(userID)
+	user, err := h.userService.GetProfile(c.Request.Context(), userID)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -87,7 +87,7 @@ func (h *UserHandler) UpdateProfile(c *gin.Context) {
 		return
 	}
 
-	user, err := h.userService.UpdateProfile(userID, req)
+	user, err := h.userService.UpdateProfile(c.Request.Context(), userID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -121,7 +121,7 @@ func (h *UserHandler) GetDirectory(c *gin.Context) {
 	}
 	query.Normalize(20)
 
-	users, total, err := h.userService.GetDirectory(query)
+	users, total, err := h.userService.GetDirectory(c.Request.Context(), query)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -162,7 +162,7 @@ func (h *UserHandler) TeacherUpdateUserRole(c *gin.Context) {
 		return
 	}
 
-	user, err := h.userService.UpdateUserRole(teacherID, targetID, req)
+	user, err := h.userService.UpdateUserRole(c.Request.Context(), teacherID, targetID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -27,39 +28,46 @@ var (
 )
 
 type AppealService interface {
-	GetHistory(studentID uint, query dto.StudentHistoryQuery) ([]dto.StudentHistoryItem, int64, error)
-	GetHistoryDetail(submissionID, studentID uint) (*dto.StudentHistoryDetailResponse, error)
-	CreateAppeal(studentID uint, req dto.CreateAppealRequest) (*models.Appeal, error)
+	GetHistory(ctx context.Context, studentID uint, query dto.StudentHistoryQuery) ([]dto.StudentHistoryItem, int64, error)
+	GetHistoryDetail(ctx context.Context, submissionID, studentID uint) (*dto.StudentHistoryDetailResponse, error)
+	CreateAppeal(ctx context.Context, studentID uint, req dto.CreateAppealRequest) (*models.Appeal, error)
 
-	ListExamAppeals(examID, teacherID uint, query dto.ExamAppealsQuery) ([]dto.TeacherAppealItem, int64, error)
-	GetAppeal(appealID, teacherID uint) (*models.Appeal, error)
-	GetAppealDetail(appealID, teacherID uint) (*dto.TeacherAppealDetailResponse, error)
-	ReplyAppeal(appealID, teacherID uint, req dto.ReplyAppealRequest) (*models.Appeal, error)
-	RejectAppeal(appealID, teacherID uint, req dto.ActionAppealRequest) (*models.Appeal, error)
-	ResolveAppeal(appealID, teacherID uint, req dto.ActionAppealRequest) (*models.Appeal, error)
+	ListExamAppeals(ctx context.Context, examID, teacherID uint, query dto.ExamAppealsQuery) ([]dto.TeacherAppealItem, int64, error)
+	GetAppeal(ctx context.Context, appealID, teacherID uint) (*models.Appeal, error)
+	GetAppealDetail(ctx context.Context, appealID, teacherID uint) (*dto.TeacherAppealDetailResponse, error)
+	ReplyAppeal(ctx context.Context, appealID, teacherID uint, req dto.ReplyAppealRequest) (*models.Appeal, error)
+	RejectAppeal(ctx context.Context, appealID, teacherID uint, req dto.ActionAppealRequest) (*models.Appeal, error)
+	ResolveAppeal(ctx context.Context, appealID, teacherID uint, req dto.ActionAppealRequest) (*models.Appeal, error)
 }
 
 type appealService struct {
-	appealRepo repository.AppealRepository
-	examRepo   repository.ExamRepository
-	notifSvc   NotificationService
+	appealRepo   repository.AppealRepository
+	examRepo     repository.ExamRepository
+	notifSvc     NotificationService
+	appealWindow time.Duration
 }
 
 func NewAppealService(
 	appealRepo repository.AppealRepository,
 	examRepo repository.ExamRepository,
 	notifSvc NotificationService,
+	appealWindow ...time.Duration,
 ) AppealService {
+	win := 14 * 24 * time.Hour
+	if len(appealWindow) > 0 && appealWindow[0] > 0 {
+		win = appealWindow[0]
+	}
 	return &appealService{
-		appealRepo: appealRepo,
-		examRepo:   examRepo,
-		notifSvc:   notifSvc,
+		appealRepo:   appealRepo,
+		examRepo:     examRepo,
+		notifSvc:     notifSvc,
+		appealWindow: win,
 	}
 }
 
-func (s *appealService) GetHistory(studentID uint, query dto.StudentHistoryQuery) ([]dto.StudentHistoryItem, int64, error) {
+func (s *appealService) GetHistory(ctx context.Context, studentID uint, query dto.StudentHistoryQuery) ([]dto.StudentHistoryItem, int64, error) {
 	query.Normalize(10)
-	return s.appealRepo.GetStudentHistory(repository.StudentHistoryFilter{
+	return s.appealRepo.GetStudentHistory(ctx, repository.StudentHistoryFilter{
 		StudentID: studentID,
 		Search:    strings.TrimSpace(query.Query),
 		Status:    strings.TrimSpace(query.AppealStatus),
@@ -68,8 +76,8 @@ func (s *appealService) GetHistory(studentID uint, query dto.StudentHistoryQuery
 	})
 }
 
-func (s *appealService) GetHistoryDetail(submissionID, studentID uint) (*dto.StudentHistoryDetailResponse, error) {
-	attempt, exam, answers, appeals, maxScore, err := s.appealRepo.GetSubmissionDetail(submissionID, studentID)
+func (s *appealService) GetHistoryDetail(ctx context.Context, submissionID, studentID uint) (*dto.StudentHistoryDetailResponse, error) {
+	attempt, exam, answers, appeals, maxScore, err := s.appealRepo.GetSubmissionDetail(ctx, submissionID, studentID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrSubmissionNotFound
@@ -81,6 +89,8 @@ func (s *appealService) GetHistoryDetail(submissionID, studentID uint) (*dto.Stu
 	if !showCorrectAnswers {
 		for i := range answers {
 			answers[i].CorrectOption = nil
+			answers[i].IsCorrect = nil
+			answers[i].PointsAwarded = nil
 		}
 	}
 
@@ -104,7 +114,7 @@ func (s *appealService) GetHistoryDetail(submissionID, studentID uint) (*dto.Stu
 	}, nil
 }
 
-func (s *appealService) CreateAppeal(studentID uint, req dto.CreateAppealRequest) (*models.Appeal, error) {
+func (s *appealService) CreateAppeal(ctx context.Context, studentID uint, req dto.CreateAppealRequest) (*models.Appeal, error) {
 	content := strings.TrimSpace(req.Content)
 	if utf8.RuneCountInString(content) < 10 || utf8.RuneCountInString(content) > 1000 {
 		return nil, ErrAppealContentLength
@@ -118,7 +128,7 @@ func (s *appealService) CreateAppeal(studentID uint, req dto.CreateAppealRequest
 		return nil, ErrAppealTitleTooLong
 	}
 
-	attempt, err := s.examRepo.FindAttemptByID(req.SubmissionID)
+	attempt, err := s.examRepo.FindAttemptByID(ctx, req.SubmissionID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrSubmissionNotFound
@@ -132,15 +142,7 @@ func (s *appealService) CreateAppeal(studentID uint, req dto.CreateAppealRequest
 		return nil, ErrSubmissionNotCompleted
 	}
 
-	existing, err := s.appealRepo.FindPendingAppealBySubmissionAndStudent(req.SubmissionID, studentID)
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, fmt.Errorf("failed to check existing appeal: %w", err)
-	}
-	if existing != nil {
-		return nil, ErrAppealPendingExists
-	}
-
-	exam, err := s.examRepo.FindExamByID(attempt.ExamID)
+	exam, err := s.examRepo.FindExamByID(ctx, attempt.ExamID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrExamNotFound
@@ -148,9 +150,15 @@ func (s *appealService) CreateAppeal(studentID uint, req dto.CreateAppealRequest
 		return nil, fmt.Errorf("failed to find exam: %w", err)
 	}
 
-	// Accept appeals only within 14 days after the exam ends.
-	if !exam.EndTime.IsZero() && time.Now().After(exam.EndTime.Add(14*24*time.Hour)) {
-		return nil, ErrAppealWindowExpired
+	// Rule 5A: appeals are only allowed after exam.EndTime and within the appeal window.
+	now := time.Now()
+	if !exam.EndTime.IsZero() {
+		if !now.After(exam.EndTime) {
+			return nil, apperror.ErrAppealBeforeExamEnd
+		}
+		if now.After(exam.EndTime.Add(s.appealWindow)) {
+			return nil, ErrAppealWindowExpired
+		}
 	}
 
 	appeal := models.Appeal{
@@ -161,16 +169,17 @@ func (s *appealService) CreateAppeal(studentID uint, req dto.CreateAppealRequest
 		Title:        title,
 		Content:      content,
 		Status:       models.AppealStatusPending,
-		CreatedAt:    time.Now(),
-		UpdatedAt:    time.Now(),
+		CreatedAt:    now,
+		UpdatedAt:    now,
 	}
 
-	if err := s.appealRepo.CreateAppeal(&appeal); err != nil {
+	// Rule 5A: enforce max 1 appeal per submission atomically.
+	if err := s.appealRepo.CreateAppealAtomic(ctx, &appeal); err != nil {
 		return nil, err
 	}
 
 	if s.notifSvc != nil {
-		s.notifSvc.CreateNotification(dto.CreateNotificationInput{
+		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
 			UserID:    exam.TeacherID,
 			Title:     "Khiếu nại / Phúc khảo mới từ sinh viên",
 			Message:   "Sinh viên đã gửi đơn phúc khảo cho bài thi " + exam.Title + ": " + appeal.Title,
@@ -181,8 +190,8 @@ func (s *appealService) CreateAppeal(studentID uint, req dto.CreateAppealRequest
 	return &appeal, nil
 }
 
-func (s *appealService) ListExamAppeals(examID, teacherID uint, query dto.ExamAppealsQuery) ([]dto.TeacherAppealItem, int64, error) {
-	exam, err := s.examRepo.FindExamByID(examID)
+func (s *appealService) ListExamAppeals(ctx context.Context, examID, teacherID uint, query dto.ExamAppealsQuery) ([]dto.TeacherAppealItem, int64, error) {
+	exam, err := s.examRepo.FindExamByID(ctx, examID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, 0, ErrExamNotFound
@@ -194,7 +203,7 @@ func (s *appealService) ListExamAppeals(examID, teacherID uint, query dto.ExamAp
 	}
 
 	query.Normalize(10)
-	return s.appealRepo.ListTeacherAppealsByExam(repository.ExamAppealsFilter{
+	return s.appealRepo.ListTeacherAppealsByExam(ctx, repository.ExamAppealsFilter{
 		ExamID:    examID,
 		TeacherID: teacherID,
 		Status:    strings.TrimSpace(query.Status),
@@ -204,8 +213,8 @@ func (s *appealService) ListExamAppeals(examID, teacherID uint, query dto.ExamAp
 	})
 }
 
-func (s *appealService) GetAppealDetail(appealID, teacherID uint) (*dto.TeacherAppealDetailResponse, error) {
-	detail, err := s.appealRepo.GetTeacherAppealDetail(appealID, teacherID)
+func (s *appealService) GetAppealDetail(ctx context.Context, appealID, teacherID uint) (*dto.TeacherAppealDetailResponse, error) {
+	detail, err := s.appealRepo.GetTeacherAppealDetail(ctx, appealID, teacherID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrAppealNotFound
@@ -215,8 +224,8 @@ func (s *appealService) GetAppealDetail(appealID, teacherID uint) (*dto.TeacherA
 	return detail, nil
 }
 
-func (s *appealService) GetAppeal(appealID, teacherID uint) (*models.Appeal, error) {
-	appeal, err := s.appealRepo.FindAppealByID(appealID)
+func (s *appealService) GetAppeal(ctx context.Context, appealID, teacherID uint) (*models.Appeal, error) {
+	appeal, err := s.appealRepo.FindAppealByID(ctx, appealID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrAppealNotFound
@@ -229,8 +238,8 @@ func (s *appealService) GetAppeal(appealID, teacherID uint) (*models.Appeal, err
 	return appeal, nil
 }
 
-func (s *appealService) ReplyAppeal(appealID, teacherID uint, req dto.ReplyAppealRequest) (*models.Appeal, error) {
-	appeal, err := s.GetAppeal(appealID, teacherID)
+func (s *appealService) ReplyAppeal(ctx context.Context, appealID, teacherID uint, req dto.ReplyAppealRequest) (*models.Appeal, error) {
+	appeal, err := s.GetAppeal(ctx, appealID, teacherID)
 	if err != nil {
 		return nil, err
 	}
@@ -245,12 +254,12 @@ func (s *appealService) ReplyAppeal(appealID, teacherID uint, req dto.ReplyAppea
 	appeal.Status = models.AppealStatusReplied
 	appeal.UpdatedAt = now
 
-	if err := s.appealRepo.UpdateAppeal(appeal); err != nil {
+	if err := s.appealRepo.UpdateAppeal(ctx, appeal); err != nil {
 		return nil, err
 	}
 
 	if s.notifSvc != nil {
-		s.notifSvc.CreateNotification(dto.CreateNotificationInput{
+		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
 			UserID:    appeal.StudentID,
 			Title:     "Cập nhật đơn phúc khảo",
 			Message:   "Giảng viên đã phản hồi đơn phúc khảo của bạn: " + appeal.Title,
@@ -261,8 +270,8 @@ func (s *appealService) ReplyAppeal(appealID, teacherID uint, req dto.ReplyAppea
 	return appeal, nil
 }
 
-func (s *appealService) RejectAppeal(appealID, teacherID uint, req dto.ActionAppealRequest) (*models.Appeal, error) {
-	appeal, err := s.GetAppeal(appealID, teacherID)
+func (s *appealService) RejectAppeal(ctx context.Context, appealID, teacherID uint, req dto.ActionAppealRequest) (*models.Appeal, error) {
+	appeal, err := s.GetAppeal(ctx, appealID, teacherID)
 	if err != nil {
 		return nil, err
 	}
@@ -279,12 +288,12 @@ func (s *appealService) RejectAppeal(appealID, teacherID uint, req dto.ActionApp
 	appeal.Status = models.AppealStatusRejected
 	appeal.UpdatedAt = now
 
-	if err := s.appealRepo.UpdateAppeal(appeal); err != nil {
+	if err := s.appealRepo.UpdateAppeal(ctx, appeal); err != nil {
 		return nil, err
 	}
 
 	if s.notifSvc != nil {
-		s.notifSvc.CreateNotification(dto.CreateNotificationInput{
+		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
 			UserID:    appeal.StudentID,
 			Title:     "Cập nhật đơn phúc khảo",
 			Message:   "Đơn phúc khảo của bạn đã bị từ chối: " + appeal.Title,
@@ -295,8 +304,8 @@ func (s *appealService) RejectAppeal(appealID, teacherID uint, req dto.ActionApp
 	return appeal, nil
 }
 
-func (s *appealService) ResolveAppeal(appealID, teacherID uint, req dto.ActionAppealRequest) (*models.Appeal, error) {
-	appeal, err := s.GetAppeal(appealID, teacherID)
+func (s *appealService) ResolveAppeal(ctx context.Context, appealID, teacherID uint, req dto.ActionAppealRequest) (*models.Appeal, error) {
+	appeal, err := s.GetAppeal(ctx, appealID, teacherID)
 	if err != nil {
 		return nil, err
 	}
@@ -313,12 +322,12 @@ func (s *appealService) ResolveAppeal(appealID, teacherID uint, req dto.ActionAp
 	appeal.Status = models.AppealStatusResolved
 	appeal.UpdatedAt = now
 
-	if err := s.appealRepo.UpdateAppeal(appeal); err != nil {
+	if err := s.appealRepo.UpdateAppeal(ctx, appeal); err != nil {
 		return nil, err
 	}
 
 	if s.notifSvc != nil {
-		s.notifSvc.CreateNotification(dto.CreateNotificationInput{
+		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
 			UserID:    appeal.StudentID,
 			Title:     "Cập nhật đơn phúc khảo",
 			Message:   "Đơn phúc khảo của bạn đã được chấp thuận: " + appeal.Title,

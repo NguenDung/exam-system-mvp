@@ -43,7 +43,7 @@ func (h *NotificationHandler) GetNotifications(c *gin.Context) {
 	}
 	query.Normalize(20)
 
-	res, err := h.service.GetNotifications(userID, query)
+	res, err := h.service.GetNotifications(c.Request.Context(), userID, query)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -74,7 +74,7 @@ func (h *NotificationHandler) MarkNotificationAsRead(c *gin.Context) {
 		return
 	}
 
-	if err := h.service.MarkAsRead(notifID, userID); err != nil {
+	if err := h.service.MarkAsRead(c.Request.Context(), notifID, userID); err != nil {
 		response.FromError(c, err)
 		return
 	}
@@ -97,7 +97,7 @@ func (h *NotificationHandler) MarkAllNotificationsAsRead(c *gin.Context) {
 	}
 	userID := userIDVal.(uint)
 
-	if err := h.service.MarkAllAsRead(userID); err != nil {
+	if err := h.service.MarkAllAsRead(c.Request.Context(), userID); err != nil {
 		response.FromError(c, err)
 		return
 	}
@@ -127,7 +127,7 @@ func (h *NotificationHandler) DeleteNotification(c *gin.Context) {
 		return
 	}
 
-	if err := h.service.DeleteNotification(notifID, userID); err != nil {
+	if err := h.service.DeleteNotification(c.Request.Context(), notifID, userID); err != nil {
 		response.FromError(c, err)
 		return
 	}
@@ -150,7 +150,7 @@ func (h *NotificationHandler) ClearReadNotifications(c *gin.Context) {
 	}
 	userID := userIDVal.(uint)
 
-	if err := h.service.ClearReadNotifications(userID); err != nil {
+	if err := h.service.ClearReadNotifications(c.Request.Context(), userID); err != nil {
 		response.FromError(c, err)
 		return
 	}

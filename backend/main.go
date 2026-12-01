@@ -3,14 +3,14 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"exam-system-mvp/config"
+	"exam-system-mvp/logger"
 	"exam-system-mvp/models"
 	"exam-system-mvp/server"
 )
@@ -26,12 +26,43 @@ import (
 
 func main() {
 	cfg := config.Load()
+	if cfg.Log.FilePath == "" {
+		cfg.Log.FilePath = "logs/app.log"
+	}
 
-	db := config.ConnectDatabase(cfg.Database)
-	models.Migrate(db)
+	appLogger, closeLog, err := logger.New(logger.Options{
+		Level:      cfg.Log.Level,
+		Format:     cfg.Log.Format,
+		FilePath:   cfg.Log.FilePath,
+		MaxSizeMB:  cfg.Log.MaxSizeMB,
+		MaxBackups: cfg.Log.MaxBackups,
+	})
+	if err != nil {
+		slog.Error("Failed to initialize logger", slog.Any("error", err))
+		os.Exit(1)
+	}
+	defer func() {
+		_ = closeLog()
+	}()
+	slog.SetDefault(appLogger)
+
+	if err := cfg.Validate(); err != nil {
+		appLogger.Error("Invalid application configuration", slog.Any("error", err))
+		os.Exit(1)
+	}
+
+	db, err := config.ConnectDatabase(cfg.Database, appLogger, cfg.Log.Level)
+	if err != nil {
+		appLogger.Error("Failed to connect database", slog.Any("error", err))
+		os.Exit(1)
+	}
+	if err := models.Migrate(db); err != nil {
+		appLogger.Error("Database migration failed", slog.Any("error", err))
+		os.Exit(1)
+	}
 	models.SeedData(db)
 
-	srv := server.New(cfg, db)
+	srv := server.NewWithLogger(cfg, db, appLogger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -49,14 +80,16 @@ func main() {
 	select {
 	case err := <-errCh:
 		if err != nil {
-			log.Fatalf("Server error: %v", err)
+			appLogger.Error("Server error", slog.Any("error", err))
+			os.Exit(1)
 		}
 	case <-ctx.Done():
-		log.Println("Shutting down server...")
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		appLogger.Info("Shutting down server...")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
 		defer cancel()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
-			log.Fatalf("Server forced to shutdown: %v", err)
+			appLogger.Error("Server forced to shutdown", slog.Any("error", err))
+			os.Exit(1)
 		}
 	}
 }

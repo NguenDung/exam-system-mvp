@@ -40,7 +40,7 @@ func (h *AppealHandler) StudentGetHistory(c *gin.Context) {
 	}
 	query.Normalize(10)
 
-	items, total, err := h.appealService.GetHistory(studentID, query)
+	items, total, err := h.appealService.GetHistory(c.Request.Context(), studentID, query)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -71,7 +71,7 @@ func (h *AppealHandler) StudentGetHistoryDetail(c *gin.Context) {
 		return
 	}
 
-	res, err := h.appealService.GetHistoryDetail(submissionID, studentID)
+	res, err := h.appealService.GetHistoryDetail(c.Request.Context(), submissionID, studentID)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -110,7 +110,7 @@ func (h *AppealHandler) StudentCreateAppeal(c *gin.Context) {
 		return
 	}
 
-	appeal, err := h.appealService.CreateAppeal(studentID, req)
+	appeal, err := h.appealService.CreateAppeal(c.Request.Context(), studentID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -151,7 +151,7 @@ func (h *AppealHandler) TeacherListExamAppeals(c *gin.Context) {
 	}
 	query.Normalize(10)
 
-	appeals, total, err := h.appealService.ListExamAppeals(examID, teacherID, query)
+	appeals, total, err := h.appealService.ListExamAppeals(c.Request.Context(), examID, teacherID, query)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -182,7 +182,7 @@ func (h *AppealHandler) TeacherGetAppeal(c *gin.Context) {
 		return
 	}
 
-	detail, err := h.appealService.GetAppealDetail(appealID, teacherID)
+	detail, err := h.appealService.GetAppealDetail(c.Request.Context(), appealID, teacherID)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -219,7 +219,7 @@ func (h *AppealHandler) TeacherReplyAppeal(c *gin.Context) {
 		return
 	}
 
-	appeal, err := h.appealService.ReplyAppeal(appealID, teacherID, req)
+	appeal, err := h.appealService.ReplyAppeal(c.Request.Context(), appealID, teacherID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -257,7 +257,7 @@ func (h *AppealHandler) TeacherRejectAppeal(c *gin.Context) {
 		return
 	}
 
-	appeal, err := h.appealService.RejectAppeal(appealID, teacherID, req)
+	appeal, err := h.appealService.RejectAppeal(c.Request.Context(), appealID, teacherID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -295,7 +295,7 @@ func (h *AppealHandler) TeacherResolveAppeal(c *gin.Context) {
 		return
 	}
 
-	appeal, err := h.appealService.ResolveAppeal(appealID, teacherID, req)
+	appeal, err := h.appealService.ResolveAppeal(c.Request.Context(), appealID, teacherID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return

@@ -33,7 +33,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
-	res, err := h.authService.Register(req)
+	res, err := h.authService.Register(c.Request.Context(), req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -61,7 +61,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	res, err := h.authService.Login(req)
+	res, err := h.authService.Login(c.Request.Context(), req)
 	if err != nil {
 		response.FromError(c, err)
 		return

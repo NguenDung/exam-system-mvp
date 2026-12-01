@@ -54,6 +54,9 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 
 	r := gin.New()
 	r.HandleMethodNotAllowed = true
+	if err := r.SetTrustedProxies(cfg.Security.TrustedProxies); err != nil {
+		logger.Warn("Failed to configure trusted proxies", slog.Any("error", err))
+	}
 	r.Use(middleware.RequestIDMiddleware())
 	r.Use(i18n.Middleware())
 	r.Use(middleware.LoggerMiddleware(logger))
@@ -68,8 +71,8 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 	r.Use(cors.New(cors.Config{
 		AllowOrigins:     cfg.CORS.AllowOrigins,
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "Accept", "Accept-Language", middleware.RequestIDHeader},
-		ExposeHeaders:    []string{"Content-Length", "Content-Language", middleware.RequestIDHeader},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "Accept", "Accept-Language", middleware.RequestIDHeader, middleware.TraceIDHeader},
+		ExposeHeaders:    []string{"Content-Length", "Content-Language", middleware.RequestIDHeader, middleware.TraceIDHeader},
 		AllowCredentials: true,
 		MaxAge:           cfg.CORS.MaxAge,
 	}))

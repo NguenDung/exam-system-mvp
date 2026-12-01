@@ -183,17 +183,17 @@ type ViolationResponse struct {
 }
 
 type ExamResultAnswerDetail struct {
-	QuestionID    uint    `json:"question_id"`
-	Prompt        string  `json:"prompt"`
-	OptionA       string  `json:"option_a"`
-	OptionB       string  `json:"option_b"`
-	OptionC       string  `json:"option_c"`
-	OptionD       string  `json:"option_d"`
-	CorrectOption *string `json:"correct_option,omitempty"`
-	ChosenOption  *string `json:"chosen_option"`
-	IsCorrect     bool    `json:"is_correct"`
-	PointsAwarded float64 `json:"points_awarded"`
-	Points        float64 `json:"points"`
+	QuestionID    uint     `json:"question_id"`
+	Prompt        string   `json:"prompt"`
+	OptionA       string   `json:"option_a"`
+	OptionB       string   `json:"option_b"`
+	OptionC       string   `json:"option_c"`
+	OptionD       string   `json:"option_d"`
+	CorrectOption *string  `json:"correct_option,omitempty"`
+	ChosenOption  *string  `json:"chosen_option"`
+	IsCorrect     *bool    `json:"is_correct,omitempty"`
+	PointsAwarded *float64 `json:"points_awarded,omitempty"`
+	Points        float64  `json:"points"`
 }
 
 type StudentExamResultResponse struct {

@@ -69,18 +69,18 @@ type StudentHistoryExamSummary struct {
 }
 
 type StudentHistoryAnswerDetail struct {
-	QuestionID    uint    `json:"question_id"`
-	SortOrder     int     `json:"sort_order"`
-	Prompt        string  `json:"prompt"`
-	OptionA       string  `json:"option_a"`
-	OptionB       string  `json:"option_b"`
-	OptionC       string  `json:"option_c"`
-	OptionD       string  `json:"option_d"`
-	ChosenOption  *string `json:"chosen_option"`
-	CorrectOption *string `json:"correct_option,omitempty"`
-	IsCorrect     bool    `json:"is_correct"`
-	Points        float64 `json:"points"`
-	PointsAwarded float64 `json:"points_awarded"`
+	QuestionID    uint     `json:"question_id"`
+	SortOrder     int      `json:"sort_order"`
+	Prompt        string   `json:"prompt"`
+	OptionA       string   `json:"option_a"`
+	OptionB       string   `json:"option_b"`
+	OptionC       string   `json:"option_c"`
+	OptionD       string   `json:"option_d"`
+	ChosenOption  *string  `json:"chosen_option"`
+	CorrectOption *string  `json:"correct_option,omitempty"`
+	IsCorrect     *bool    `json:"is_correct,omitempty"`
+	Points        float64  `json:"points"`
+	PointsAwarded *float64 `json:"points_awarded,omitempty"`
 }
 
 type StudentHistoryDetailResponse struct {

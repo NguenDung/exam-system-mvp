@@ -1,7 +1,9 @@
 package config
 
 import (
-	"log"
+	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -11,31 +13,58 @@ import (
 )
 
 const (
-	defaultServerPort                = "8081"
-	defaultDBDriver                  = "postgres"
-	defaultDBPath                    = "exam_mvp.db"
-	defaultDBHost                    = "localhost"
-	defaultDBPort                    = "5432"
-	defaultDBUser                    = "postgres"
-	defaultDBPassword                = "postgres"
-	defaultDBName                    = "exam_mvp"
-	defaultDBSSLMode                 = "disable"
-	defaultDBTimeZone                = "Asia/Ho_Chi_Minh"
-	defaultJWTSecret                 = "exam_mvp_super_secret_key_2026"
-	defaultJWTExpiryHours            = 24
-	defaultCORSMaxAgeHours           = 12
-	defaultSecurityMaxBodyBytes      = int64(2 * 1024 * 1024)
-	defaultRateLimitLoginMax         = 15
-	defaultRateLimitLoginWindowSec   = 60
-	defaultRateLimitLookupMax        = 15
-	defaultRateLimitLookupWindowSec  = 60
-	defaultAutoSubmitIntervalSeconds = 1
-	defaultLogLevel                  = "info"
-	defaultLogFormat                 = "json"
+	defaultAppEnv                     = "development"
+	defaultServerPort                 = "8081"
+	defaultServerReadHeaderTimeoutSec = 10
+	defaultServerReadTimeoutSec       = 30
+	defaultServerWriteTimeoutSec      = 30
+	defaultServerIdleTimeoutSec       = 60
+	defaultServerShutdownTimeoutSec   = 5
+	defaultDBDriver                   = "postgres"
+	defaultDBPath                     = "exam_mvp.db"
+	defaultDBHost                     = "localhost"
+	defaultDBPort                     = "5432"
+	defaultDBUser                     = "postgres"
+	defaultDBPassword                 = "postgres"
+	defaultDBName                     = "exam_mvp"
+	defaultDBSSLMode                  = "disable"
+	defaultDBTimeZone                 = "Asia/Ho_Chi_Minh"
+	defaultDBBusyTimeoutMs            = 5000
+	defaultDBMaxOpenConns             = 25
+	defaultDBMaxIdleConns             = 5
+	defaultDBConnMaxLifetimeMinutes   = 30
+	defaultDBConnMaxIdleTimeMinutes   = 5
+	defaultDBSlowQueryThresholdMs     = 200
+	defaultJWTSecret                  = "exam_mvp_super_secret_key_2026"
+	defaultJWTExpiryHours             = 24
+	defaultCORSMaxAgeHours            = 12
+	defaultSecurityMaxBodyBytes       = int64(2 * 1024 * 1024)
+	defaultRateLimitLoginMax          = 15
+	defaultRateLimitLoginWindowSec    = 60
+	defaultRateLimitLookupMax         = 15
+	defaultRateLimitLookupWindowSec   = 60
+	defaultAutoSubmitIntervalSeconds  = 1
+	defaultExamSaveGracePeriodSeconds = 5
+	defaultExamMaxViolations          = 3
+	defaultAppealWindowDays           = 14
+	defaultLogLevel                   = "info"
+	defaultLogFormat                  = "json"
+	defaultLogFilePath                = ""
+	defaultLogMaxSizeMB               = 10
+	defaultLogMaxBackups              = 5
+	minProductionJWTSecretLength      = 32
 )
+
+var insecureProductionSecrets = map[string]struct{}{
+	defaultJWTSecret:          {},
+	"change_me_in_production": {},
+	"changeme":                {},
+	"secret":                  {},
+}
 
 // Config holds all application configuration loaded once at startup.
 type Config struct {
+	Env       string
 	Server    ServerConfig
 	Database  DatabaseConfig
 	JWT       JWTConfig
@@ -43,23 +72,35 @@ type Config struct {
 	Security  SecurityConfig
 	RateLimit RateLimitConfig
 	Worker    WorkerConfig
+	Exam      ExamConfig
 	Log       LogConfig
 }
 
 type ServerConfig struct {
-	Port string
+	Port              string
+	ReadHeaderTimeout time.Duration
+	ReadTimeout       time.Duration
+	WriteTimeout      time.Duration
+	IdleTimeout       time.Duration
+	ShutdownTimeout   time.Duration
 }
 
 type DatabaseConfig struct {
-	Driver   string
-	Path     string
-	Host     string
-	Port     string
-	User     string
-	Password string
-	Name     string
-	SSLMode  string
-	TimeZone string
+	Driver             string
+	Path               string
+	Host               string
+	Port               string
+	User               string
+	Password           string
+	Name               string
+	SSLMode            string
+	TimeZone           string
+	BusyTimeoutMs      int
+	MaxOpenConns       int
+	MaxIdleConns       int
+	ConnMaxLifetime    time.Duration
+	ConnMaxIdleTime    time.Duration
+	SlowQueryThreshold time.Duration
 }
 
 type JWTConfig struct {
@@ -73,7 +114,8 @@ type CORSConfig struct {
 }
 
 type SecurityConfig struct {
-	MaxBodyBytes int64
+	MaxBodyBytes   int64
+	TrustedProxies []string
 }
 
 type RateLimitConfig struct {
@@ -88,35 +130,124 @@ type WorkerConfig struct {
 	AutoSubmitInterval time.Duration
 }
 
+// ExamConfig holds exam-taking and appeal domain policy settings.
+type ExamConfig struct {
+	SaveGracePeriod time.Duration
+	MaxViolations   int
+	AppealWindow    time.Duration
+}
+
 type LogConfig struct {
-	Level  string
-	Format string
+	Level      string
+	Format     string
+	FilePath   string
+	MaxSizeMB  int
+	MaxBackups int
+}
+
+// IsProduction reports whether the application is running in production mode.
+func (c *Config) IsProduction() bool {
+	if c == nil {
+		return false
+	}
+	env := strings.ToLower(strings.TrimSpace(c.Env))
+	return env == "production" || env == "prod"
+}
+
+// Validate verifies required settings and rejects insecure defaults in production.
+func (c *Config) Validate() error {
+	if c == nil {
+		return errors.New("config is nil")
+	}
+	if strings.TrimSpace(c.Server.Port) == "" {
+		return errors.New("SERVER_PORT must not be empty")
+	}
+	if c.Database.Driver != "postgres" && c.Database.Driver != "sqlite" {
+		return fmt.Errorf("DB_DRIVER must be 'postgres' or 'sqlite', got %q", c.Database.Driver)
+	}
+	if strings.TrimSpace(c.JWT.Secret) == "" {
+		return errors.New("JWT_SECRET must not be empty")
+	}
+	if c.IsProduction() {
+		if _, banned := insecureProductionSecrets[strings.TrimSpace(c.JWT.Secret)]; banned {
+			return errors.New("JWT_SECRET must not use a default or placeholder value in production")
+		}
+		if len(c.JWT.Secret) < minProductionJWTSecretLength {
+			return fmt.Errorf("JWT_SECRET must be at least %d characters in production", minProductionJWTSecretLength)
+		}
+	}
+	if c.JWT.Expiry <= 0 {
+		return errors.New("JWT_EXPIRY_HOURS must be positive")
+	}
+	if c.Database.MaxOpenConns < 1 {
+		return errors.New("DB_MAX_OPEN_CONNS must be >= 1")
+	}
+	if c.Database.MaxIdleConns < 0 || c.Database.MaxIdleConns > c.Database.MaxOpenConns {
+		return errors.New("DB_MAX_IDLE_CONNS must be between 0 and DB_MAX_OPEN_CONNS")
+	}
+	if c.Database.BusyTimeoutMs < 0 {
+		return errors.New("DB_BUSY_TIMEOUT_MS must be >= 0")
+	}
+	if c.Exam.SaveGracePeriod < 0 {
+		return errors.New("EXAM_SAVE_GRACE_PERIOD_SECONDS must be >= 0")
+	}
+	if c.Exam.MaxViolations < 1 {
+		return errors.New("EXAM_MAX_VIOLATIONS must be >= 1")
+	}
+	if c.Exam.AppealWindow <= 0 {
+		return errors.New("APPEAL_WINDOW_DAYS must be positive")
+	}
+	if c.Log.MaxSizeMB < 1 {
+		return errors.New("LOG_MAX_SIZE_MB must be >= 1")
+	}
+	if c.Log.MaxBackups < 0 {
+		return errors.New("LOG_MAX_BACKUPS must be >= 0")
+	}
+	return nil
 }
 
 // Load loads variables from .env (if present) and builds the centralized Config struct.
 func Load() *Config {
 	if err := godotenv.Load(); err != nil {
-		log.Println("No .env file found, reading environment variables directly")
+		slog.Info("No .env file found, reading environment variables directly")
 	}
 	return LoadFromEnv()
 }
 
 // LoadFromEnv builds Config directly from current process environment variables.
 func LoadFromEnv() *Config {
+	maxOpen := getEnvPositiveInt("DB_MAX_OPEN_CONNS", defaultDBMaxOpenConns)
+	maxIdle := getEnvNonNegativeInt("DB_MAX_IDLE_CONNS", defaultDBMaxIdleConns)
+	if maxIdle > maxOpen {
+		maxIdle = maxOpen
+	}
+
 	return &Config{
+		Env: getEnvEnum("APP_ENV", defaultAppEnv, []string{"development", "staging", "production", "prod", "test"}),
 		Server: ServerConfig{
-			Port: getEnvString("SERVER_PORT", defaultServerPort),
+			Port:              getEnvString("SERVER_PORT", defaultServerPort),
+			ReadHeaderTimeout: time.Duration(getEnvPositiveInt("SERVER_READ_HEADER_TIMEOUT_SECONDS", defaultServerReadHeaderTimeoutSec)) * time.Second,
+			ReadTimeout:       time.Duration(getEnvPositiveInt("SERVER_READ_TIMEOUT_SECONDS", defaultServerReadTimeoutSec)) * time.Second,
+			WriteTimeout:      time.Duration(getEnvPositiveInt("SERVER_WRITE_TIMEOUT_SECONDS", defaultServerWriteTimeoutSec)) * time.Second,
+			IdleTimeout:       time.Duration(getEnvPositiveInt("SERVER_IDLE_TIMEOUT_SECONDS", defaultServerIdleTimeoutSec)) * time.Second,
+			ShutdownTimeout:   time.Duration(getEnvPositiveInt("SERVER_SHUTDOWN_TIMEOUT_SECONDS", defaultServerShutdownTimeoutSec)) * time.Second,
 		},
 		Database: DatabaseConfig{
-			Driver:   getEnvString("DB_DRIVER", defaultDBDriver),
-			Path:     getEnvString("DB_PATH", defaultDBPath),
-			Host:     getEnvString("DB_HOST", defaultDBHost),
-			Port:     getEnvString("DB_PORT", defaultDBPort),
-			User:     getEnvString("DB_USER", defaultDBUser),
-			Password: getEnvString("DB_PASSWORD", defaultDBPassword),
-			Name:     getEnvString("DB_NAME", defaultDBName),
-			SSLMode:  getEnvString("DB_SSLMODE", defaultDBSSLMode),
-			TimeZone: getEnvString("DB_TIMEZONE", defaultDBTimeZone),
+			Driver:             getEnvString("DB_DRIVER", defaultDBDriver),
+			Path:               getEnvString("DB_PATH", defaultDBPath),
+			Host:               getEnvString("DB_HOST", defaultDBHost),
+			Port:               getEnvString("DB_PORT", defaultDBPort),
+			User:               getEnvString("DB_USER", defaultDBUser),
+			Password:           getEnvString("DB_PASSWORD", defaultDBPassword),
+			Name:               getEnvString("DB_NAME", defaultDBName),
+			SSLMode:            getEnvString("DB_SSLMODE", defaultDBSSLMode),
+			TimeZone:           getEnvString("DB_TIMEZONE", defaultDBTimeZone),
+			BusyTimeoutMs:      getEnvNonNegativeInt("DB_BUSY_TIMEOUT_MS", defaultDBBusyTimeoutMs),
+			MaxOpenConns:       maxOpen,
+			MaxIdleConns:       maxIdle,
+			ConnMaxLifetime:    time.Duration(getEnvPositiveInt("DB_CONN_MAX_LIFETIME_MINUTES", defaultDBConnMaxLifetimeMinutes)) * time.Minute,
+			ConnMaxIdleTime:    time.Duration(getEnvPositiveInt("DB_CONN_MAX_IDLE_TIME_MINUTES", defaultDBConnMaxIdleTimeMinutes)) * time.Minute,
+			SlowQueryThreshold: time.Duration(getEnvPositiveInt("DB_SLOW_QUERY_THRESHOLD_MS", defaultDBSlowQueryThresholdMs)) * time.Millisecond,
 		},
 		JWT: JWTConfig{
 			Secret: getEnvString("JWT_SECRET", defaultJWTSecret),
@@ -130,7 +261,8 @@ func LoadFromEnv() *Config {
 			MaxAge: time.Duration(getEnvPositiveInt("CORS_MAX_AGE_HOURS", defaultCORSMaxAgeHours)) * time.Hour,
 		},
 		Security: SecurityConfig{
-			MaxBodyBytes: getEnvPositiveInt64("SECURITY_MAX_BODY_BYTES", defaultSecurityMaxBodyBytes),
+			MaxBodyBytes:   getEnvPositiveInt64("SECURITY_MAX_BODY_BYTES", defaultSecurityMaxBodyBytes),
+			TrustedProxies: getEnvSlice("TRUSTED_PROXIES", nil),
 		},
 		RateLimit: RateLimitConfig{
 			Disabled:     getEnvBool("RATE_LIMIT_DISABLED", false),
@@ -142,9 +274,17 @@ func LoadFromEnv() *Config {
 		Worker: WorkerConfig{
 			AutoSubmitInterval: time.Duration(getEnvPositiveInt("AUTO_SUBMIT_INTERVAL_SECONDS", defaultAutoSubmitIntervalSeconds)) * time.Second,
 		},
+		Exam: ExamConfig{
+			SaveGracePeriod: time.Duration(getEnvNonNegativeInt("EXAM_SAVE_GRACE_PERIOD_SECONDS", defaultExamSaveGracePeriodSeconds)) * time.Second,
+			MaxViolations:   getEnvPositiveInt("EXAM_MAX_VIOLATIONS", defaultExamMaxViolations),
+			AppealWindow:    time.Duration(getEnvPositiveInt("APPEAL_WINDOW_DAYS", defaultAppealWindowDays)) * 24 * time.Hour,
+		},
 		Log: LogConfig{
-			Level:  getEnvEnum("LOG_LEVEL", defaultLogLevel, []string{"debug", "info", "warn", "error"}),
-			Format: getEnvEnum("LOG_FORMAT", defaultLogFormat, []string{"json", "text"}),
+			Level:      getEnvEnum("LOG_LEVEL", defaultLogLevel, []string{"debug", "info", "warn", "error"}),
+			Format:     getEnvEnum("LOG_FORMAT", defaultLogFormat, []string{"json", "text"}),
+			FilePath:   getEnvString("LOG_FILE_PATH", defaultLogFilePath),
+			MaxSizeMB:  getEnvPositiveInt("LOG_MAX_SIZE_MB", defaultLogMaxSizeMB),
+			MaxBackups: getEnvNonNegativeInt("LOG_MAX_BACKUPS", defaultLogMaxBackups),
 		},
 	}
 }
@@ -166,7 +306,20 @@ func getEnvPositiveInt(key string, fallback int) int {
 	}
 	v, err := strconv.Atoi(strings.TrimSpace(raw))
 	if err != nil || v <= 0 {
-		log.Printf("Invalid integer value for %s=%q, using default %d", key, raw, fallback)
+		slog.Warn("Invalid integer value for env var, using default", slog.String("key", key), slog.String("value", raw), slog.Int("default", fallback))
+		return fallback
+	}
+	return v
+}
+
+func getEnvNonNegativeInt(key string, fallback int) int {
+	raw, exists := os.LookupEnv(key)
+	if !exists || strings.TrimSpace(raw) == "" {
+		return fallback
+	}
+	v, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || v < 0 {
+		slog.Warn("Invalid non-negative integer value for env var, using default", slog.String("key", key), slog.String("value", raw), slog.Int("default", fallback))
 		return fallback
 	}
 	return v
@@ -179,7 +332,7 @@ func getEnvPositiveInt64(key string, fallback int64) int64 {
 	}
 	v, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
 	if err != nil || v <= 0 {
-		log.Printf("Invalid int64 value for %s=%q, using default %d", key, raw, fallback)
+		slog.Warn("Invalid int64 value for env var, using default", slog.String("key", key), slog.String("value", raw), slog.Int64("default", fallback))
 		return fallback
 	}
 	return v
@@ -192,7 +345,7 @@ func getEnvBool(key string, fallback bool) bool {
 	}
 	v, err := strconv.ParseBool(strings.TrimSpace(raw))
 	if err != nil {
-		log.Printf("Invalid bool value for %s=%q, using default %t", key, raw, fallback)
+		slog.Warn("Invalid bool value for env var, using default", slog.String("key", key), slog.String("value", raw), slog.Bool("default", fallback))
 		return fallback
 	}
 	return v
@@ -227,6 +380,6 @@ func getEnvEnum(key, fallback string, allowed []string) string {
 			return v
 		}
 	}
-	log.Printf("Invalid value for %s=%q, using default %q", key, raw, fallback)
+	slog.Warn("Invalid enum value for env var, using default", slog.String("key", key), slog.String("value", raw), slog.String("default", fallback))
 	return fallback
 }

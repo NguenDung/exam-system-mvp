@@ -39,7 +39,7 @@ func (h *ExamHandler) TeacherCreateExam(c *gin.Context) {
 		return
 	}
 
-	exam, err := h.examService.CreateExam(teacherID, req)
+	exam, err := h.examService.CreateExam(c.Request.Context(), teacherID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -72,7 +72,7 @@ func (h *ExamHandler) TeacherListExams(c *gin.Context) {
 	}
 	query.Normalize(20)
 
-	exams, total, err := h.examService.ListExams(teacherID, query)
+	exams, total, err := h.examService.ListExams(c.Request.Context(), teacherID, query)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -102,7 +102,7 @@ func (h *ExamHandler) TeacherGetExam(c *gin.Context) {
 		return
 	}
 
-	exam, err := h.examService.GetExam(teacherID, examID)
+	exam, err := h.examService.GetExam(c.Request.Context(), teacherID, examID)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -140,7 +140,7 @@ func (h *ExamHandler) TeacherUpdateExam(c *gin.Context) {
 		return
 	}
 
-	exam, err := h.examService.UpdateExam(teacherID, examID, req)
+	exam, err := h.examService.UpdateExam(c.Request.Context(), teacherID, examID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -160,6 +160,7 @@ func (h *ExamHandler) TeacherUpdateExam(c *gin.Context) {
 // @Param id path int true "ID đề thi"
 // @Success 200 {object} dto.MessageResponse
 // @Failure 404 {object} dto.ErrorResponse
+// @Failure 409 {object} dto.ErrorResponse
 // @Router /api/teacher/exams/{id} [delete]
 func (h *ExamHandler) TeacherDeleteExam(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
@@ -170,7 +171,7 @@ func (h *ExamHandler) TeacherDeleteExam(c *gin.Context) {
 		return
 	}
 
-	if err := h.examService.DeleteExam(teacherID, examID); err != nil {
+	if err := h.examService.DeleteExam(c.Request.Context(), teacherID, examID); err != nil {
 		response.FromError(c, err)
 		return
 	}
@@ -197,7 +198,7 @@ func (h *ExamHandler) TeacherPublishExam(c *gin.Context) {
 		return
 	}
 
-	exam, err := h.examService.PublishExam(teacherID, examID)
+	exam, err := h.examService.PublishExam(c.Request.Context(), teacherID, examID)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -237,7 +238,7 @@ func (h *ExamHandler) TeacherAddQuestions(c *gin.Context) {
 		return
 	}
 
-	createdQuestions, err := h.examService.AddQuestions(teacherID, examID, req.Questions)
+	createdQuestions, err := h.examService.AddQuestions(c.Request.Context(), teacherID, examID, req.Questions)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -267,7 +268,7 @@ func (h *ExamHandler) TeacherGetResults(c *gin.Context) {
 		return
 	}
 
-	res, err := h.examService.GetResults(teacherID, examID)
+	res, err := h.examService.GetResults(c.Request.Context(), teacherID, examID)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -294,7 +295,7 @@ func (h *ExamHandler) TeacherExportResultsCSV(c *gin.Context) {
 		return
 	}
 
-	bytesData, fileName, err := h.examService.ExportResultsCSV(teacherID, examID)
+	bytesData, fileName, err := h.examService.ExportResultsCSV(c.Request.Context(), teacherID, examID)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -333,7 +334,7 @@ func (h *ExamHandler) TeacherUpdateAttemptScore(c *gin.Context) {
 		return
 	}
 
-	attempt, err := h.examService.UpdateAttemptScore(teacherID, attemptID, req)
+	attempt, err := h.examService.UpdateAttemptScore(c.Request.Context(), teacherID, attemptID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -364,7 +365,7 @@ func (h *ExamHandler) TeacherResetAttempt(c *gin.Context) {
 		return
 	}
 
-	if err := h.examService.ResetAttempt(teacherID, attemptID); err != nil {
+	if err := h.examService.ResetAttempt(c.Request.Context(), teacherID, attemptID); err != nil {
 		response.FromError(c, err)
 		return
 	}
@@ -418,7 +419,7 @@ func (h *ExamHandler) TeacherUpdateQuestion(c *gin.Context) {
 		return
 	}
 
-	q, err := h.examService.UpdateQuestion(teacherID, questionID, req)
+	q, err := h.examService.UpdateQuestion(c.Request.Context(), teacherID, questionID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -451,7 +452,7 @@ func (h *ExamHandler) TeacherDeleteQuestion(c *gin.Context) {
 		return
 	}
 
-	if err := h.examService.DeleteQuestion(teacherID, questionID); err != nil {
+	if err := h.examService.DeleteQuestion(c.Request.Context(), teacherID, questionID); err != nil {
 		response.FromError(c, err)
 		return
 	}
@@ -481,7 +482,7 @@ func (h *ExamHandler) TeacherListStudents(c *gin.Context) {
 	}
 	query.Normalize(20)
 
-	students, total, err := h.examService.ListStudents(teacherID, query)
+	students, total, err := h.examService.ListStudents(c.Request.Context(), teacherID, query)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -514,7 +515,7 @@ func (h *ExamHandler) TeacherCreateStudent(c *gin.Context) {
 		return
 	}
 
-	student, err := h.examService.CreateStudent(teacherID, req)
+	student, err := h.examService.CreateStudent(c.Request.Context(), teacherID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -536,6 +537,7 @@ func (h *ExamHandler) TeacherCreateStudent(c *gin.Context) {
 // @Param request body dto.UpdateStudentRequest true "Thông tin cập nhật"
 // @Success 200 {object} dto.StudentEnvelope
 // @Failure 400 {object} dto.ErrorResponse
+// @Failure 403 {object} dto.ErrorResponse
 // @Failure 404 {object} dto.ErrorResponse
 // @Failure 409 {object} dto.ErrorResponse
 // @Router /api/teacher/students/{id} [put]
@@ -554,7 +556,7 @@ func (h *ExamHandler) TeacherUpdateStudent(c *gin.Context) {
 		return
 	}
 
-	student, err := h.examService.UpdateStudent(teacherID, studentID, req)
+	student, err := h.examService.UpdateStudent(c.Request.Context(), teacherID, studentID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -573,6 +575,7 @@ func (h *ExamHandler) TeacherUpdateStudent(c *gin.Context) {
 // @Security BearerAuth
 // @Param id path int true "ID sinh viên"
 // @Success 200 {object} dto.MessageResponse
+// @Failure 403 {object} dto.ErrorResponse
 // @Failure 404 {object} dto.ErrorResponse
 // @Router /api/teacher/students/{id} [delete]
 func (h *ExamHandler) TeacherDeleteStudent(c *gin.Context) {
@@ -584,7 +587,7 @@ func (h *ExamHandler) TeacherDeleteStudent(c *gin.Context) {
 		return
 	}
 
-	if err := h.examService.DeleteStudent(teacherID, studentID); err != nil {
+	if err := h.examService.DeleteStudent(c.Request.Context(), teacherID, studentID); err != nil {
 		response.FromError(c, err)
 		return
 	}
@@ -613,7 +616,7 @@ func (h *ExamHandler) TeacherGetAuditLogs(c *gin.Context) {
 	}
 	query.Normalize(20)
 
-	logs, total, err := h.examService.GetAuditLogs(teacherID, query)
+	logs, total, err := h.examService.GetAuditLogs(c.Request.Context(), teacherID, query)
 	if err != nil {
 		response.FromError(c, err)
 		return

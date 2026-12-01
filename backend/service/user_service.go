@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -27,10 +28,10 @@ var (
 )
 
 type UserService interface {
-	GetProfile(userID uint) (*models.User, error)
-	UpdateProfile(userID uint, req dto.UpdateProfileRequest) (*models.User, error)
-	GetDirectory(query dto.DirectoryQuery) ([]dto.UserDirectoryItem, int64, error)
-	UpdateUserRole(actorID, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error)
+	GetProfile(ctx context.Context, userID uint) (*models.User, error)
+	UpdateProfile(ctx context.Context, userID uint, req dto.UpdateProfileRequest) (*models.User, error)
+	GetDirectory(ctx context.Context, query dto.DirectoryQuery) ([]dto.UserDirectoryItem, int64, error)
+	UpdateUserRole(ctx context.Context, actorID, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error)
 }
 
 type userService struct {
@@ -39,15 +40,18 @@ type userService struct {
 }
 
 func NewUserService(userRepo repository.UserRepository, notifSvc ...NotificationService) UserService {
-	var svc NotificationService
+	var ns NotificationService
 	if len(notifSvc) > 0 {
-		svc = notifSvc[0]
+		ns = notifSvc[0]
 	}
-	return &userService{userRepo: userRepo, notifSvc: svc}
+	return &userService{
+		userRepo: userRepo,
+		notifSvc: ns,
+	}
 }
 
-func (s *userService) GetProfile(userID uint) (*models.User, error) {
-	user, err := s.userRepo.FindByID(userID)
+func (s *userService) GetProfile(ctx context.Context, userID uint) (*models.User, error) {
+	user, err := s.userRepo.FindByID(ctx, userID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrUserNotFound
@@ -57,8 +61,8 @@ func (s *userService) GetProfile(userID uint) (*models.User, error) {
 	return user, nil
 }
 
-func (s *userService) UpdateProfile(userID uint, req dto.UpdateProfileRequest) (*models.User, error) {
-	user, err := s.userRepo.FindByID(userID)
+func (s *userService) UpdateProfile(ctx context.Context, userID uint, req dto.UpdateProfileRequest) (*models.User, error) {
+	user, err := s.userRepo.FindByID(ctx, userID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrUserNotFound
@@ -97,30 +101,31 @@ func (s *userService) UpdateProfile(userID uint, req dto.UpdateProfileRequest) (
 			return nil, fmt.Errorf("failed to hash password: %w", err)
 		}
 		updates["password_hash"] = string(hash)
+		// Revoke all existing sessions on password change (2A).
+		updates["token_version"] = gorm.Expr("token_version + 1")
+		updates["active_session_id"] = ""
 	}
 
 	if len(updates) > 0 {
-		if err := s.userRepo.UpdateFields(user, updates); err != nil {
+		if err := s.userRepo.UpdateFields(ctx, user, updates); err != nil {
 			return nil, fmt.Errorf("failed to update profile: %w", err)
 		}
 	}
 
-	return s.GetProfile(userID)
+	return s.GetProfile(ctx, userID)
 }
 
-func (s *userService) GetDirectory(query dto.DirectoryQuery) ([]dto.UserDirectoryItem, int64, error) {
+func (s *userService) GetDirectory(ctx context.Context, query dto.DirectoryQuery) ([]dto.UserDirectoryItem, int64, error) {
 	query.Normalize(20)
-	filter := repository.UserDirectoryFilter{
+	users, total, err := s.userRepo.FindDirectory(ctx, repository.UserDirectoryFilter{
 		Query:      strings.ToLower(strings.TrimSpace(query.Query)),
-		Role:       strings.ToLower(strings.TrimSpace(query.Role)),
+		Role:       strings.TrimSpace(query.Role),
 		Department: strings.ToLower(strings.TrimSpace(query.Department)),
 		Page:       query.Page,
 		PageSize:   query.PageSize,
-	}
-
-	users, total, err := s.userRepo.FindDirectory(filter)
+	})
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf("failed to load directory: %w", err)
 	}
 
 	items := make([]dto.UserDirectoryItem, 0, len(users))
@@ -139,17 +144,17 @@ func (s *userService) GetDirectory(query dto.DirectoryQuery) ([]dto.UserDirector
 	return items, total, nil
 }
 
-func (s *userService) UpdateUserRole(actorID, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error) {
+func (s *userService) UpdateUserRole(ctx context.Context, actorID, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error) {
 	if actorID == targetID {
 		return nil, ErrCannotChangeOwnRole
 	}
 
-	newRole := strings.ToLower(strings.TrimSpace(req.Role))
+	newRole := strings.TrimSpace(req.Role)
 	if newRole != models.RoleTeacher && newRole != models.RoleStudent {
 		return nil, ErrInvalidRole
 	}
 
-	targetUser, err := s.userRepo.FindByID(targetID)
+	targetUser, err := s.userRepo.FindByID(ctx, targetID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrUserNotFound
@@ -165,7 +170,7 @@ func (s *userService) UpdateUserRole(actorID, targetID uint, req dto.UpdateUserR
 		if strings.EqualFold(targetUser.Email, "teacher@test.com") {
 			return nil, ErrCannotDemotePrimaryTeacher
 		}
-		hasOwned, err := s.userRepo.HasOwnedResources(targetID)
+		hasOwned, err := s.userRepo.HasOwnedResources(ctx, targetID)
 		if err != nil {
 			return nil, apperror.ErrDatabase.Wrap(err)
 		}
@@ -175,11 +180,11 @@ func (s *userService) UpdateUserRole(actorID, targetID uint, req dto.UpdateUserR
 	}
 
 	oldRole := targetUser.Role
-	if err := s.userRepo.UpdateRole(targetID, newRole); err != nil {
+	if err := s.userRepo.UpdateRole(ctx, targetID, newRole); err != nil {
 		return nil, apperror.ErrDatabase.Wrap(err)
 	}
 
-	_ = s.userRepo.CreateAuditLog(&models.AuditLog{
+	_ = s.userRepo.CreateAuditLog(ctx, &models.AuditLog{
 		ActorID:   actorID,
 		Action:    "UPDATE_USER_ROLE",
 		TargetID:  targetID,
@@ -189,14 +194,16 @@ func (s *userService) UpdateUserRole(actorID, targetID uint, req dto.UpdateUserR
 
 	if s.notifSvc != nil {
 		roleLabel := "Sinh viên"
+		targetURL := "/student"
 		if newRole == models.RoleTeacher {
 			roleLabel = "Giảng viên"
+			targetURL = "/teacher/exams"
 		}
-		s.notifSvc.CreateNotification(dto.CreateNotificationInput{
+		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
 			UserID:    targetID,
-			Title:     "Cập nhật vai trò tài khoản",
-			Message:   fmt.Sprintf("Tài khoản của bạn đã được phân quyền thành %s. Vui lòng tải lại trang hoặc đăng nhập lại nếu giao diện chưa tự chuyển.", roleLabel),
-			TargetURL: "/profile",
+			Title:     "Vai trò tài khoản đã được thay đổi",
+			Message:   fmt.Sprintf("Vai trò tài khoản của bạn đã được cập nhật thành %s.", roleLabel),
+			TargetURL: targetURL,
 		})
 	}
 

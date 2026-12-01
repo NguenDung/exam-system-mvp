@@ -26,6 +26,12 @@ func TestNewServer_HealthAndWorkerLifecycle(t *testing.T) {
 	if srv.httpServer == nil || srv.httpServer.Addr != ":8089" {
 		t.Fatalf("expected httpServer Addr :8089, got %+v", srv.httpServer)
 	}
+	if srv.httpServer.ReadHeaderTimeout != cfg.Server.ReadHeaderTimeout ||
+		srv.httpServer.ReadTimeout != cfg.Server.ReadTimeout ||
+		srv.httpServer.WriteTimeout != cfg.Server.WriteTimeout ||
+		srv.httpServer.IdleTimeout != cfg.Server.IdleTimeout {
+		t.Fatalf("expected httpServer timeouts from cfg.Server, got %+v", srv.httpServer)
+	}
 
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	w := httptest.NewRecorder()
@@ -40,8 +46,8 @@ func TestNewServer_HealthAndWorkerLifecycle(t *testing.T) {
 	if w404.Code != http.StatusNotFound {
 		t.Fatalf("unknown route: want 404, got %d", w404.Code)
 	}
-	if w404.Header().Get("X-Request-ID") == "" {
-		t.Error("expected X-Request-ID header on 404 response")
+	if w404.Header().Get("X-Request-ID") == "" || w404.Header().Get("X-Trace-ID") == "" {
+		t.Error("expected X-Request-ID and X-Trace-ID headers on 404 response")
 	}
 
 	// Wrong HTTP method -> standardized 405 JSON
