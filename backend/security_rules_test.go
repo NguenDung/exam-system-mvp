@@ -78,13 +78,13 @@ func TestRule1A_ExamLockedWhenAttemptsExist_AndDeleteAuditLog(t *testing.T) {
 		t.Fatalf("delete exam while in_progress: want 409 EXAM_HAS_ATTEMPTS_LOCKED, got %d (%s)", wDelLocked.Code, wDelLocked.Body.String())
 	}
 
-	// Title and description edits remain allowed.
-	wTitleOK := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/exams/%d", examID), teacherToken, gin.H{
+	// Title and description edits are also forbidden once students have started taking the exam.
+	wTitleLocked := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/exams/%d", examID), teacherToken, gin.H{
 		"title":       "Updated Title Only",
 		"description": "Updated Description Only",
 	})
-	if wTitleOK.Code != http.StatusOK {
-		t.Fatalf("update title/description while in_progress: want 200, got %d (%s)", wTitleOK.Code, wTitleOK.Body.String())
+	if wTitleLocked.Code != http.StatusConflict || parseJSON(t, wTitleLocked)["code"] != "EXAM_HAS_ATTEMPTS_LOCKED" {
+		t.Fatalf("update title/description while in_progress: want 409 EXAM_HAS_ATTEMPTS_LOCKED, got %d (%s)", wTitleLocked.Code, wTitleLocked.Body.String())
 	}
 
 	// After student submits (completed), exam remains locked for delete & schedule changes.
@@ -734,5 +734,329 @@ func TestFinalPatch_P1_5_ConditionalUpdateSession_And_P1_9_SoftDeleteIntegrity(t
 	})
 	if wReCreate.Code != http.StatusConflict {
 		t.Fatalf("teacher create student with soft-deleted email: want 409, got %d (%s)", wReCreate.Code, wReCreate.Body.String())
+	}
+}
+
+func TestCloneExam_CopiesQuestionsAsDraft_AndAuditLog(t *testing.T) {
+	srv := setupTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+
+	now := time.Now()
+	wCreate := do(t, srv, "POST", "/api/teacher/exams", teacherToken, gin.H{
+		"title":       "Original Midterm Exam",
+		"description": "Original description",
+		"duration":    45,
+		"start_time":  now.Add(-time.Hour),
+		"end_time":    now.Add(2 * time.Hour),
+	})
+	if wCreate.Code != http.StatusCreated {
+		t.Fatalf("create source exam: want 201, got %d (%s)", wCreate.Code, wCreate.Body.String())
+	}
+	srcExam := parseJSON(t, wCreate)["exam"].(map[string]interface{})
+	srcID := uint(srcExam["id"].(float64))
+	srcCode := srcExam["exam_code"].(string)
+
+	wQ := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions", srcID), teacherToken, gin.H{
+		"questions": []gin.H{
+			{"prompt": "Clone Q1?", "option_a": "A1", "option_b": "B1", "option_c": "C1", "option_d": "D1", "correct_option": "A", "points": 2},
+			{"prompt": "Clone Q2?", "option_a": "A2", "option_b": "B2", "option_c": "C2", "option_d": "D2", "correct_option": "C", "points": 3},
+		},
+	})
+	if wQ.Code != http.StatusCreated {
+		t.Fatalf("add questions: want 201, got %d", wQ.Code)
+	}
+	if wPub := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/exams/%d/publish", srcID), teacherToken, nil); wPub.Code != http.StatusOK {
+		t.Fatalf("publish source exam: want 200, got %d", wPub.Code)
+	}
+
+	// Clone with custom title/duration/schedule into a brand new draft exam.
+	wClone := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/clone", srcID), teacherToken, gin.H{
+		"title":      "Midterm Exam - Semester 2",
+		"duration":   60,
+		"start_time": now.Add(24 * time.Hour),
+		"end_time":   now.Add(48 * time.Hour),
+	})
+	if wClone.Code != http.StatusCreated {
+		t.Fatalf("clone exam: want 201, got %d (%s)", wClone.Code, wClone.Body.String())
+	}
+	cloned := parseJSON(t, wClone)["exam"].(map[string]interface{})
+	clonedID := uint(cloned["id"].(float64))
+	if clonedID == srcID {
+		t.Fatal("cloned exam must have a distinct ID")
+	}
+	if cloned["exam_code"].(string) == srcCode {
+		t.Fatal("cloned exam must have a new exam_code")
+	}
+	if cloned["status"].(string) != "draft" {
+		t.Fatalf("cloned exam must start as draft, got %v", cloned["status"])
+	}
+	if cloned["title"].(string) != "Midterm Exam - Semester 2" || int(cloned["duration"].(float64)) != 60 {
+		t.Fatalf("cloned exam fields mismatch: %+v", cloned)
+	}
+	qs := cloned["questions"].([]interface{})
+	if len(qs) != 2 {
+		t.Fatalf("expected 2 copied questions, got %d", len(qs))
+	}
+
+	// Cloned exam is draft, so teacher can freely add another question.
+	wAddExtra := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions", clonedID), teacherToken, gin.H{
+		"questions": []gin.H{
+			{"prompt": "Clone Q3?", "option_a": "A3", "option_b": "B3", "option_c": "C3", "option_d": "D3", "correct_option": "D", "points": 5},
+		},
+	})
+	if wAddExtra.Code != http.StatusCreated {
+		t.Fatalf("add question to cloned draft: want 201, got %d (%s)", wAddExtra.Code, wAddExtra.Body.String())
+	}
+
+	var cloneLogCount int64
+	testDB.Model(&models.AuditLog{}).Where("action = ? AND target_id = ?", "CLONE_EXAM", clonedID).Count(&cloneLogCount)
+	if cloneLogCount != 1 {
+		t.Fatalf("expected 1 CLONE_EXAM audit log, got %d", cloneLogCount)
+	}
+
+	// Default clone with empty body generates "[Bản sao] ..." title.
+	wDefaultClone := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/clone", srcID), teacherToken, nil)
+	if wDefaultClone.Code != http.StatusCreated {
+		t.Fatalf("default clone: want 201, got %d (%s)", wDefaultClone.Code, wDefaultClone.Body.String())
+	}
+	defExam := parseJSON(t, wDefaultClone)["exam"].(map[string]interface{})
+	if !strings.HasPrefix(defExam["title"].(string), "[Bản sao] ") {
+		t.Fatalf("expected default cloned title prefix '[Bản sao] ', got %q", defExam["title"])
+	}
+}
+
+func TestLiveExamLock_ForbidsScheduleEditAndDeleteWhileLiveEvenWithZeroAttempts(t *testing.T) {
+	srv := setupTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+
+	now := time.Now()
+	wCreate := do(t, srv, "POST", "/api/teacher/exams", teacherToken, gin.H{
+		"title":      "Live Window Exam",
+		"duration":   30,
+		"start_time": now.Add(-10 * time.Minute),
+		"end_time":   now.Add(2 * time.Hour),
+	})
+	examID := uint(parseJSON(t, wCreate)["exam"].(map[string]interface{})["id"].(float64))
+	do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions", examID), teacherToken, gin.H{
+		"questions": []gin.H{
+			{"prompt": "Live Q?", "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "correct_option": "A", "points": 1},
+		},
+	})
+	if wPub := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/exams/%d/publish", examID), teacherToken, nil); wPub.Code != http.StatusOK {
+		t.Fatalf("publish live exam: want 200, got %d", wPub.Code)
+	}
+
+	// Even with 0 attempts, modifying start_time, end_time, duration, or status while live must return 409 EXAM_IN_PROGRESS_LOCKED.
+	lockedPayloads := []struct {
+		name string
+		body gin.H
+	}{
+		{"start_time", gin.H{"start_time": now.Add(-30 * time.Minute)}},
+		{"end_time", gin.H{"end_time": now.Add(4 * time.Hour)}},
+		{"duration", gin.H{"duration": 45}},
+		{"status", gin.H{"status": "draft"}},
+	}
+	for _, tc := range lockedPayloads {
+		w := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/exams/%d", examID), teacherToken, tc.body)
+		if w.Code != http.StatusConflict || parseJSON(t, w)["code"] != "EXAM_IN_PROGRESS_LOCKED" {
+			t.Errorf("update %s while live (0 attempts): want 409 EXAM_IN_PROGRESS_LOCKED, got %d (%s)", tc.name, w.Code, w.Body.String())
+		}
+	}
+
+	// Deleting a live published exam must also be blocked with 409 EXAM_IN_PROGRESS_LOCKED.
+	wDel := do(t, srv, "DELETE", fmt.Sprintf("/api/teacher/exams/%d", examID), teacherToken, nil)
+	if wDel.Code != http.StatusConflict || parseJSON(t, wDel)["code"] != "EXAM_IN_PROGRESS_LOCKED" {
+		t.Fatalf("delete live exam (0 attempts): want 409 EXAM_IN_PROGRESS_LOCKED, got %d (%s)", wDel.Code, wDel.Body.String())
+	}
+
+	// Editing title and description is also forbidden while live (teachers should clone instead).
+	wTitle := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/exams/%d", examID), teacherToken, gin.H{
+		"title":       "Live Window Exam (Clarified)",
+		"description": "Updated note",
+	})
+	if wTitle.Code != http.StatusConflict || parseJSON(t, wTitle)["code"] != "EXAM_IN_PROGRESS_LOCKED" {
+		t.Fatalf("update title/description while live: want 409 EXAM_IN_PROGRESS_LOCKED, got %d (%s)", wTitle.Code, wTitle.Body.String())
+	}
+}
+
+func TestGetResult_AutoGradesExpiredTimeUpAttempt_AndAvailableIncludesAttemptID(t *testing.T) {
+	srv := setupTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+	studentToken := loginUser(t, srv, "student@test.com", "123456")
+
+	now := time.Now()
+	wCreate := do(t, srv, "POST", "/api/teacher/exams", teacherToken, gin.H{
+		"title":      "TimeUp Result Exam",
+		"duration":   10,
+		"start_time": now.Add(-time.Hour),
+		"end_time":   now.Add(2 * time.Hour),
+	})
+	examID := uint(parseJSON(t, wCreate)["exam"].(map[string]interface{})["id"].(float64))
+	wQ := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions", examID), teacherToken, gin.H{
+		"questions": []gin.H{
+			{"prompt": "Q1?", "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "correct_option": "B", "points": 10},
+		},
+	})
+	qID := uint(parseJSON(t, wQ)["questions"].([]interface{})[0].(map[string]interface{})["id"].(float64))
+	do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/exams/%d/publish", examID), teacherToken, nil)
+
+	wStart := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examID), studentToken, gin.H{"confirmed": true})
+	attID := uint(parseJSON(t, wStart)["attempt"].(map[string]interface{})["id"].(float64))
+	do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/save", attID), studentToken, gin.H{
+		"answers": []gin.H{{"question_id": qID, "chosen_option": "B"}},
+	})
+
+	// Simulate an attempt whose deadline passed (time_up) but has NOT yet been graded by the background worker.
+	testDB.Model(&models.ExamAttempt{}).Where("id = ?", attID).Update("started_at", time.Now().Add(-10*time.Minute-2*time.Second))
+
+	// Clicking "Xem kết quả" calls GET /api/student/attempts/:id/result -> must auto-grade and return 200 (not 409).
+	wRes := do(t, srv, "GET", fmt.Sprintf("/api/student/attempts/%d/result", attID), studentToken, nil)
+	if wRes.Code != http.StatusOK {
+		t.Fatalf("GET result on expired time_up attempt: want 200, got %d (%s)", wRes.Code, wRes.Body.String())
+	}
+	resBody := parseJSON(t, wRes)
+	attObj := resBody["attempt"].(map[string]interface{})
+	if attObj["status"].(string) != "completed" || attObj["score"].(float64) != 10 {
+		t.Fatalf("expected auto-graded score=10 completed, got %+v", attObj)
+	}
+
+	// Verify GET /api/student/exams/available includes attempt_id, score, and attempt.
+	wAvail := do(t, srv, "GET", "/api/student/exams/available", studentToken, nil)
+	if wAvail.Code != http.StatusOK {
+		t.Fatalf("GET available exams: want 200, got %d", wAvail.Code)
+	}
+	foundExam := false
+	for _, raw := range parseJSON(t, wAvail)["exams"].([]interface{}) {
+		ex := raw.(map[string]interface{})
+		if uint(ex["id"].(float64)) == examID {
+			foundExam = true
+			if uint(ex["attempt_id"].(float64)) != attID {
+				t.Fatalf("available exam missing/wrong attempt_id: %+v", ex)
+			}
+			if ex["score"].(float64) != 10 {
+				t.Fatalf("available exam missing/wrong score: %+v", ex)
+			}
+		}
+	}
+	if !foundExam {
+		t.Fatalf("exam %d not found in available exams", examID)
+	}
+
+	// Verify GET /api/teacher/exams includes attempt_count = 1.
+	wList := do(t, srv, "GET", "/api/teacher/exams", teacherToken, nil)
+	if wList.Code != http.StatusOK {
+		t.Fatalf("GET teacher exams: want 200, got %d", wList.Code)
+	}
+	for _, raw := range parseJSON(t, wList)["exams"].([]interface{}) {
+		ex := raw.(map[string]interface{})
+		if uint(ex["id"].(float64)) == examID {
+			if int64(ex["attempt_count"].(float64)) != 1 {
+				t.Fatalf("expected attempt_count=1 on teacher exam list, got %+v", ex["attempt_count"])
+			}
+		}
+	}
+}
+
+func TestEndedExamLock_ForbidsAllEditsAfterEndTime(t *testing.T) {
+	srv := setupTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+	studentToken := loginUser(t, srv, "student@test.com", "123456")
+
+	now := time.Now()
+	wCreate := do(t, srv, "POST", "/api/teacher/exams", teacherToken, gin.H{
+		"title":       "Ended Exam Lock Test",
+		"description": "Original description",
+		"duration":    30,
+		"start_time":  now.Add(-3 * time.Hour),
+		"end_time":    now.Add(-1 * time.Hour),
+	})
+	if wCreate.Code != http.StatusCreated {
+		t.Fatalf("create ended exam: want 201, got %d (%s)", wCreate.Code, wCreate.Body.String())
+	}
+	examID := uint(parseJSON(t, wCreate)["exam"].(map[string]interface{})["id"].(float64))
+
+	do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions", examID), teacherToken, gin.H{
+		"questions": []gin.H{
+			{"prompt": "Ended Q?", "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "correct_option": "C", "points": 1},
+		},
+	})
+	if wPub := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/exams/%d/publish", examID), teacherToken, nil); wPub.Code != http.StatusOK {
+		t.Fatalf("publish ended exam: want 200, got %d (%s)", wPub.Code, wPub.Body.String())
+	}
+
+	// Once published & ended (even with 0 attempts), ALL edits must be rejected with 409 EXAM_ENDED_LOCKED.
+	payloads := []struct {
+		name string
+		body gin.H
+	}{
+		{"title", gin.H{"title": "Tampered Title"}},
+		{"description", gin.H{"description": "Tampered Description"}},
+		{"duration", gin.H{"duration": 60}},
+		{"start_time", gin.H{"start_time": now.Add(10 * time.Minute)}},
+		{"end_time", gin.H{"end_time": now.Add(2 * time.Hour)}},
+		{"status_draft", gin.H{"status": "draft"}},
+		{"classroom_id", gin.H{"classroom_id": 0}},
+		{"empty_body", gin.H{}},
+	}
+	for _, tc := range payloads {
+		w := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/exams/%d", examID), teacherToken, tc.body)
+		if w.Code != http.StatusConflict || parseJSON(t, w)["code"] != "EXAM_ENDED_LOCKED" {
+			t.Errorf("update %s on ended published exam (0 attempts): want 409 EXAM_ENDED_LOCKED, got %d (%s)", tc.name, w.Code, w.Body.String())
+		}
+	}
+
+	// Cloning an ended exam must still work and produce a fresh draft exam.
+	wClone := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/clone", examID), teacherToken, gin.H{
+		"title":      "Cloned From Ended Exam",
+		"start_time": now.Add(1 * time.Hour),
+		"end_time":   now.Add(4 * time.Hour),
+	})
+	if wClone.Code != http.StatusCreated {
+		t.Fatalf("clone ended exam: want 201, got %d (%s)", wClone.Code, wClone.Body.String())
+	}
+
+	// Also verify an exam taken by a student and then ended cannot be edited or deleted,
+	// preserving student result & answer visibility.
+	wCreate2 := do(t, srv, "POST", "/api/teacher/exams", teacherToken, gin.H{
+		"title":      "Taken Then Ended Exam",
+		"duration":   15,
+		"start_time": now.Add(-30 * time.Minute),
+		"end_time":   now.Add(30 * time.Minute),
+	})
+	examID2 := uint(parseJSON(t, wCreate2)["exam"].(map[string]interface{})["id"].(float64))
+	wQ2 := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions", examID2), teacherToken, gin.H{
+		"questions": []gin.H{
+			{"prompt": "Q2?", "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "correct_option": "A", "points": 5},
+		},
+	})
+	qID2 := uint(parseJSON(t, wQ2)["questions"].([]interface{})[0].(map[string]interface{})["id"].(float64))
+	do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/exams/%d/publish", examID2), teacherToken, nil)
+
+	wStart := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examID2), studentToken, gin.H{"confirmed": true})
+	attID := uint(parseJSON(t, wStart)["attempt"].(map[string]interface{})["id"].(float64))
+	do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/submit", attID), studentToken, gin.H{
+		"answers": []gin.H{{"question_id": qID2, "chosen_option": "A"}},
+	})
+
+	// Fast-forward exam end_time to the past.
+	testDB.Model(&models.Exam{}).Where("id = ?", examID2).Update("end_time", time.Now().Add(-5*time.Minute))
+
+	wEditEnded := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/exams/%d", examID2), teacherToken, gin.H{"title": "Cannot Edit After End"})
+	if wEditEnded.Code != http.StatusConflict || parseJSON(t, wEditEnded)["code"] != "EXAM_ENDED_LOCKED" {
+		t.Fatalf("edit title on ended exam with attempts: want 409 EXAM_ENDED_LOCKED, got %d (%s)", wEditEnded.Code, wEditEnded.Body.String())
+	}
+
+	wDelEnded := do(t, srv, "DELETE", fmt.Sprintf("/api/teacher/exams/%d", examID2), teacherToken, nil)
+	if wDelEnded.Code != http.StatusConflict || parseJSON(t, wDelEnded)["code"] != "EXAM_HAS_ATTEMPTS_LOCKED" {
+		t.Fatalf("delete ended exam with attempts: want 409 EXAM_HAS_ATTEMPTS_LOCKED, got %d (%s)", wDelEnded.Code, wDelEnded.Body.String())
+	}
+
+	// Student can still view full result & correct answers uninterrupted.
+	wRes := do(t, srv, "GET", fmt.Sprintf("/api/student/attempts/%d/result", attID), studentToken, nil)
+	if wRes.Code != http.StatusOK {
+		t.Fatalf("student GET result after exam ended: want 200, got %d (%s)", wRes.Code, wRes.Body.String())
+	}
+	if show, _ := parseJSON(t, wRes)["show_correct_answers"].(bool); !show {
+		t.Fatalf("expected show_correct_answers=true after exam ended")
 	}
 }

@@ -171,6 +171,10 @@ func (s *examTakingService) GetAvailableExams(ctx context.Context, studentID uin
 			AttemptStatus: attemptStatus,
 		}
 		if hasAttempt {
+			attemptID := attempt.ID
+			score := attempt.Score
+			item.AttemptID = &attemptID
+			item.Score = &score
 			item.Attempt = attempt
 		}
 		items = append(items, item)
@@ -253,6 +257,10 @@ func (s *examTakingService) LookupExam(ctx context.Context, studentID uint, quer
 		AttemptStatus: attemptStatus,
 	}
 	if hasAttempt {
+		attemptID := attempt.ID
+		score := attempt.Score
+		res.AttemptID = &attemptID
+		res.Score = &score
 		res.Attempt = attempt
 	}
 	return res, nil
@@ -451,9 +459,6 @@ func (s *examTakingService) GetResult(ctx context.Context, studentID, attemptID 
 	if attempt.UserID != studentID {
 		return nil, ErrAttemptNotFound
 	}
-	if attempt.Status != "completed" {
-		return nil, ErrExamNotSubmitted
-	}
 
 	exam, err := s.examRepo.FindExamByID(ctx, attempt.ExamID)
 	if err != nil {
@@ -464,6 +469,23 @@ func (s *examTakingService) GetResult(ctx context.Context, studentID, attemptID 
 	}
 
 	now := time.Now()
+	if attempt.Status != "completed" {
+		// If the student's attempt deadline has elapsed (time_up), auto-grade on demand
+		// so clicking "Xem kết quả" immediately succeeds instead of returning 409.
+		if !now.Before(attemptDeadline(attempt.StartedAt, *exam)) {
+			graded, _, gErr := s.examRepo.GradeAttemptAtomic(ctx, attemptID)
+			if gErr != nil {
+				return nil, fmt.Errorf("failed to auto-grade expired attempt: %w", gErr)
+			}
+			if graded != nil {
+				attempt = graded
+			}
+		}
+	}
+	if attempt.Status != "completed" {
+		return nil, ErrExamNotSubmitted
+	}
+
 	showCorrectAnswers := now.After(exam.EndTime)
 
 	questions, err := s.examRepo.GetQuestionsByExamID(ctx, attempt.ExamID)
@@ -524,9 +546,19 @@ func (s *examTakingService) ListAttempts(ctx context.Context, studentID uint, qu
 	if err != nil {
 		return nil, 0, err
 	}
+	now := time.Now()
 	pointsCache := make(map[uint]float64)
 	res := make([]dto.StudentAttemptListItem, 0, len(attempts))
 	for _, a := range attempts {
+		if a.Status != "completed" && a.Exam.ID > 0 && !now.Before(attemptDeadline(a.StartedAt, a.Exam)) {
+			if graded, _, gErr := s.examRepo.GradeAttemptAtomic(ctx, a.ID); gErr == nil && graded != nil {
+				a.Status = graded.Status
+				a.Score = graded.Score
+				a.CorrectCount = graded.CorrectCount
+				a.WrongCount = graded.WrongCount
+				a.SubmittedAt = graded.SubmittedAt
+			}
+		}
 		totalPoints, ok := pointsCache[a.ExamID]
 		if !ok {
 			_, pts, _ := s.examRepo.GetQuestionStats(ctx, a.ExamID)

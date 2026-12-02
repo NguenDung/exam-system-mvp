@@ -2,6 +2,23 @@ import axios from 'axios';
 
 export const AUTH_NOTICE_KEY = 'auth_notice';
 
+// Tracks (serverTime - clientTime) in ms from backend X-Server-Time / Date headers
+// so live exam status checks never drift when client and server clocks differ.
+let serverClockOffsetMs = 0;
+
+function syncServerClock(headers) {
+  const raw = headers?.['x-server-time'] || headers?.['date'];
+  if (!raw) return;
+  const serverMs = Date.parse(raw);
+  if (!Number.isNaN(serverMs)) {
+    serverClockOffsetMs = serverMs - Date.now();
+  }
+}
+
+export function getServerNowMs() {
+  return Date.now() + serverClockOffsetMs;
+}
+
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '/api' : 'http://localhost:8081/api'),
   headers: {
@@ -29,8 +46,12 @@ api.interceptors.request.use(
 // Handle 401 session expiration / single-session revocation (2A),
 // and attach trace_id/request_id on 5xx responses to help users report server issues.
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    syncServerClock(response?.headers);
+    return response;
+  },
   (error) => {
+    syncServerClock(error?.response?.headers);
     const payload = error.response?.data;
     const traceId =
       payload?.trace_id ||

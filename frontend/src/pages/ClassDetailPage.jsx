@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { classroomAPI } from '../api/endpoints';
+import { getServerNowMs } from '../api/axios';
 
 export default function ClassDetailPage() {
   const { id } = useParams();
@@ -36,12 +37,19 @@ export default function ClassDetailPage() {
 
   // Copy code feedback
   const [copiedCode, setCopiedCode] = useState(false);
+  const [nowMs, setNowMs] = useState(() => getServerNowMs());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(getServerNowMs()), 5000);
+    return () => clearInterval(timer);
+  }, []);
 
   const fetchClassDetail = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
       const { data } = await classroomAPI.get(id);
+      setNowMs(getServerNowMs());
       setClassData(data.class);
       setTeacher(data.teacher);
       setMembers(data.members || []);
@@ -457,7 +465,12 @@ export default function ClassDetailPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {exams.map((exam) => (
+              {exams.map((exam) => {
+                const startMs = exam.start_time ? new Date(exam.start_time).getTime() : NaN;
+                const endMs = exam.end_time ? new Date(exam.end_time).getTime() : NaN;
+                const isExpired = exam.status === 'published' && !Number.isNaN(endMs) && nowMs > endMs;
+                const isUpcoming = exam.status === 'published' && !Number.isNaN(startMs) && nowMs < startMs;
+                return (
                 <div
                   key={exam.id}
                   className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition-all"
@@ -468,19 +481,29 @@ export default function ClassDetailPage() {
                         {exam.title}
                       </h3>
                       <span
-                        className={`text-[11px] font-semibold px-2 py-0.5 rounded ${
-                          exam.status === 'published'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-slate-100 text-slate-600 border border-slate-200'
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded whitespace-nowrap ${
+                          exam.status !== 'published'
+                            ? 'bg-slate-100 text-slate-600 border border-slate-200'
+                            : isExpired
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800'
+                              : isUpcoming
+                                ? 'bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800'
+                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
                         }`}
                       >
-                        {exam.status === 'published' ? 'Đã công bố' : 'Bản nháp'}
+                        {exam.status !== 'published'
+                          ? 'Bản nháp'
+                          : isExpired
+                            ? 'Đã kết thúc'
+                            : isUpcoming
+                              ? 'Chưa mở'
+                              : 'Đang mở'}
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 line-clamp-2 mb-3">
                       {exam.description || 'Không có mô tả cho đề thi này.'}
                     </p>
-                    <div className="flex items-center gap-3 text-xs text-slate-600">
+                    <div className="flex items-center gap-3 text-xs text-slate-600 flex-wrap">
                       <div>
                         Thời gian: <span className="font-semibold text-slate-800 dark:text-slate-200">{exam.duration} phút</span>
                       </div>
@@ -499,6 +522,16 @@ export default function ClassDetailPage() {
                       >
                         Xem chi tiết đề thi
                       </button>
+                    ) : isExpired ? (
+                      <button
+                        type="button"
+                        onClick={() => navigate('/student')}
+                        className="btn-secondary text-xs font-semibold px-3 py-1.5"
+                      >
+                        Xem kết quả / Cổng thi
+                      </button>
+                    ) : isUpcoming ? (
+                      <span className="text-xs text-slate-500 font-medium py-1">Chưa đến giờ mở đề</span>
                     ) : (
                       <button
                         type="button"
@@ -510,7 +543,8 @@ export default function ClassDetailPage() {
                     )}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

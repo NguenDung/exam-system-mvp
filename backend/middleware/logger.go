@@ -16,10 +16,11 @@ import (
 )
 
 const (
-	RequestIDKey    = "request_id"
-	RequestIDHeader = "X-Request-ID"
-	TraceIDKey      = "trace_id"
-	TraceIDHeader   = "X-Trace-ID"
+	RequestIDKey     = "request_id"
+	RequestIDHeader  = "X-Request-ID"
+	TraceIDKey       = "trace_id"
+	TraceIDHeader    = "X-Trace-ID"
+	ServerTimeHeader = "X-Server-Time"
 )
 
 // NewLogger creates a trace-aware structured slog.Logger configured by level (debug|info|warn|error)
@@ -45,6 +46,7 @@ func RequestIDMiddleware() gin.HandlerFunc {
 		c.Set(RequestIDKey, traceID)
 		c.Header(TraceIDHeader, traceID)
 		c.Header(RequestIDHeader, traceID)
+		c.Header(ServerTimeHeader, time.Now().UTC().Format(time.RFC3339Nano))
 		c.Request = c.Request.WithContext(logger.WithTraceID(c.Request.Context(), traceID))
 		c.Next()
 	}

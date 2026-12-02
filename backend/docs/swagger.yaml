@@ -90,6 +90,8 @@ definitions:
     properties:
       attempt:
         $ref: '#/definitions/models.ExamAttempt'
+      attempt_id:
+        type: integer
       attempt_status:
         type: string
       description:
@@ -106,6 +108,8 @@ definitions:
         type: integer
       question_count:
         type: integer
+      score:
+        type: number
       start_time:
         type: string
       title:
@@ -282,6 +286,28 @@ definitions:
         type: array
       pagination:
         $ref: '#/definitions/dto.PaginationMeta'
+    type: object
+  dto.CloneExamRequest:
+    properties:
+      classroom_id:
+        minimum: 0
+        type: integer
+      description:
+        maxLength: 2000
+        type: string
+      duration:
+        maximum: 720
+        type: integer
+      duration_minutes:
+        maximum: 720
+        type: integer
+      end_time:
+        type: string
+      start_time:
+        type: string
+      title:
+        maxLength: 200
+        type: string
     type: object
   dto.CreateAppealRequest:
     properties:
@@ -602,6 +628,8 @@ definitions:
     properties:
       attempt:
         $ref: '#/definitions/models.ExamAttempt'
+      attempt_id:
+        type: integer
       attempt_status:
         type: string
       exam:
@@ -610,6 +638,8 @@ definitions:
         type: string
       question_count:
         type: integer
+      score:
+        type: number
       total_points:
         type: number
     type: object
@@ -1425,6 +1455,8 @@ definitions:
     type: object
   models.Exam:
     properties:
+      attempt_count:
+        type: integer
       classroom_id:
         type: integer
       created_at:
@@ -2894,6 +2926,41 @@ paths:
       summary: Danh sách đơn phúc khảo của một đề thi
       tags:
       - Teacher Appeals
+  /api/teacher/exams/{id}/clone:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID đề thi gốc
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Thông tin tùy chỉnh cho bản sao (tùy chọn)
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/dto.CloneExamRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dto.ExamEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Tạo bản sao đề thi mới (nháp) kèm toàn bộ câu hỏi từ đề có sẵn
+      tags:
+      - Teacher Exams
   /api/teacher/exams/{id}/publish:
     patch:
       parameters:

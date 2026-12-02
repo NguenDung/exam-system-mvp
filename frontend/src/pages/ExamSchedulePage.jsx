@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { scheduleAPI } from '../api/endpoints';
+import { getServerNowMs } from '../api/axios';
 import { useAuth } from '../contexts/AuthContext';
 
 function formatCountdown(totalSeconds) {
@@ -35,13 +36,14 @@ export default function ExamSchedulePage() {
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => getServerNowMs());
 
   const fetchSchedule = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
       const res = await scheduleAPI.getSchedule();
+      setNow(getServerNowMs());
       setData(res.data);
     } catch {
       setError('Không thể tải lịch thi. Vui lòng thử lại sau.');
@@ -54,10 +56,10 @@ export default function ExamSchedulePage() {
     fetchSchedule();
   }, [fetchSchedule]);
 
-  // Tick every second to update countdowns smoothly
+  // Tick every second to update countdowns smoothly (synced with backend server clock)
   useEffect(() => {
     const timer = setInterval(() => {
-      setNow(Date.now());
+      setNow(getServerNowMs());
     }, 1000);
     return () => clearInterval(timer);
   }, []);
@@ -235,8 +237,18 @@ export default function ExamSchedulePage() {
                       Tiếp tục làm bài
                     </Link>
                   ) : item.attempt_status === 'time_up' ? (
-                    <div className="text-center text-xs text-slate-500 font-medium py-1">
-                      Hết thời gian làm bài
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs text-rose-600 font-medium">
+                        Hết thời gian làm bài
+                      </span>
+                      {item.attempt_id && (
+                        <Link
+                          to={`/student/attempts/${item.attempt_id}/result`}
+                          className="text-xs font-semibold text-indigo-600 hover:underline"
+                        >
+                          Xem kết quả
+                        </Link>
+                      )}
                     </div>
                   ) : (
                     <Link
@@ -257,10 +269,10 @@ export default function ExamSchedulePage() {
 
               {item.time_status === 'past' && (
                 <>
-                  {(item.attempt_status === 'submitted' || item.attempt_status === 'time_up') && item.attempt_id ? (
+                  {(item.attempt_status === 'submitted' || item.attempt_status === 'time_up' || item.attempt_status === 'in_progress') && item.attempt_id ? (
                     <div className="flex items-center justify-between">
                       <span className="text-xs text-slate-700 font-semibold">
-                        Điểm: {item.score !== undefined && item.score !== null ? Number(item.score).toFixed(2) : 'N/A'}
+                        Điểm: {item.score !== undefined && item.score !== null ? Number(item.score).toFixed(2) : 'Đã hết giờ'}
                       </span>
                       <Link
                         to={`/student/attempts/${item.attempt_id}/result`}

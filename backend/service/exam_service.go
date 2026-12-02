@@ -49,6 +49,7 @@ func isValidOption(opt string) bool {
 
 type ExamService interface {
 	CreateExam(ctx context.Context, teacherID uint, req dto.CreateExamRequest) (*models.Exam, error)
+	CloneExam(ctx context.Context, teacherID, sourceExamID uint, req dto.CloneExamRequest) (*models.Exam, error)
 	GetExam(ctx context.Context, teacherID, examID uint) (*models.Exam, error)
 	ListExams(ctx context.Context, teacherID uint, query dto.PaginationQuery) ([]models.Exam, int64, error)
 	UpdateExam(ctx context.Context, teacherID, examID uint, req dto.UpdateExamRequest) (*models.Exam, error)
@@ -156,6 +157,116 @@ func (s *examService) CreateExam(ctx context.Context, teacherID uint, req dto.Cr
 	return &exam, nil
 }
 
+func (s *examService) CloneExam(ctx context.Context, teacherID, sourceExamID uint, req dto.CloneExamRequest) (*models.Exam, error) {
+	src, err := s.examRepo.FindExamByID(ctx, sourceExamID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrExamNotFound
+		}
+		return nil, fmt.Errorf("failed to find source exam: %w", err)
+	}
+	if src.TeacherID != teacherID {
+		return nil, ErrExamNotFound
+	}
+
+	title := "[Bản sao] " + strings.TrimSpace(src.Title)
+	if runes := []rune(title); len(runes) > 200 {
+		title = string(runes[:200])
+	}
+	if req.Title != nil {
+		trimmed := strings.TrimSpace(*req.Title)
+		if trimmed == "" {
+			return nil, ErrInvalidTitle
+		}
+		title = trimmed
+	}
+
+	description := src.Description
+	if req.Description != nil {
+		description = strings.TrimSpace(*req.Description)
+	}
+
+	duration := src.Duration
+	if req.Duration != nil {
+		if *req.Duration <= 0 {
+			return nil, ErrInvalidDuration
+		}
+		duration = *req.Duration
+	} else if req.DurationMinutes != nil {
+		if *req.DurationMinutes <= 0 {
+			return nil, ErrInvalidDuration
+		}
+		duration = *req.DurationMinutes
+	}
+	if duration <= 0 {
+		return nil, ErrInvalidDuration
+	}
+
+	startTime := src.StartTime
+	endTime := src.EndTime
+	if req.StartTime != nil {
+		startTime = *req.StartTime
+	}
+	if req.EndTime != nil {
+		endTime = *req.EndTime
+	}
+	if !endTime.After(startTime) {
+		return nil, ErrInvalidTimeRange
+	}
+
+	var classroomID *uint
+	if req.ClassroomID != nil {
+		if *req.ClassroomID > 0 {
+			cls, err := s.examRepo.FindClassroomByID(ctx, *req.ClassroomID)
+			if err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return nil, ErrInvalidClassroom
+				}
+				return nil, fmt.Errorf("failed to find classroom: %w", err)
+			}
+			if cls.TeacherID != teacherID {
+				return nil, ErrInvalidClassroom
+			}
+			v := *req.ClassroomID
+			classroomID = &v
+		}
+	} else if src.ClassroomID != nil {
+		if cls, err := s.examRepo.FindClassroomByID(ctx, *src.ClassroomID); err == nil && cls != nil && cls.TeacherID == teacherID {
+			v := *src.ClassroomID
+			classroomID = &v
+		}
+	}
+
+	var examCode string
+	for {
+		examCode = utils.GenerateExamCode()
+		existing, err := s.examRepo.FindExamByCode(ctx, examCode)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				break
+			}
+			return nil, fmt.Errorf("failed to check exam code uniqueness: %w", err)
+		}
+		if existing == nil {
+			break
+		}
+	}
+
+	clone := &models.Exam{
+		TeacherID:   teacherID,
+		ExamCode:    examCode,
+		Title:       title,
+		Description: description,
+		Duration:    duration,
+		StartTime:   startTime,
+		EndTime:     endTime,
+		Status:      "draft",
+		ClassroomID: classroomID,
+	}
+
+	return s.examRepo.CloneExamAtomic(ctx, teacherID, sourceExamID, clone)
+}
+
 func (s *examService) GetExam(ctx context.Context, teacherID, examID uint) (*models.Exam, error) {
 	exam, err := s.examRepo.FindExamByIDWithQuestions(ctx, examID)
 	if err != nil {
@@ -167,12 +278,30 @@ func (s *examService) GetExam(ctx context.Context, teacherID, examID uint) (*mod
 	if exam.TeacherID != teacherID {
 		return nil, ErrExamNotFound
 	}
+	if count, err := s.examRepo.CountAttemptsByExamID(ctx, exam.ID); err == nil {
+		exam.AttemptCount = count
+	}
 	return exam, nil
 }
 
 func (s *examService) ListExams(ctx context.Context, teacherID uint, query dto.PaginationQuery) ([]models.Exam, int64, error) {
 	query.Normalize(20)
-	return s.examRepo.ListExamsByTeacherPaginated(ctx, teacherID, query.Page, query.EffectivePageSize())
+	exams, total, err := s.examRepo.ListExamsByTeacherPaginated(ctx, teacherID, query.Page, query.EffectivePageSize())
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(exams) > 0 {
+		ids := make([]uint, len(exams))
+		for i := range exams {
+			ids[i] = exams[i].ID
+		}
+		if counts, cErr := s.examRepo.CountAttemptsByExamIDs(ctx, ids); cErr == nil {
+			for i := range exams {
+				exams[i].AttemptCount = counts[exams[i].ID]
+			}
+		}
+	}
+	return exams, total, nil
 }
 
 func (s *examService) UpdateExam(ctx context.Context, teacherID, examID uint, req dto.UpdateExamRequest) (*models.Exam, error) {
@@ -185,6 +314,9 @@ func (s *examService) UpdateExam(ctx context.Context, teacherID, examID uint, re
 	}
 	if exam.TeacherID != teacherID {
 		return nil, ErrExamNotFound
+	}
+	if exam.Status == "published" && time.Now().After(exam.EndTime) {
+		return nil, apperror.ErrExamEndedLocked
 	}
 
 	updates := map[string]interface{}{}
@@ -256,7 +388,7 @@ func (s *examService) UpdateExam(ctx context.Context, teacherID, examID uint, re
 		}
 	}
 
-	if len(updates) == 0 {
+	if len(updates) == 0 && exam.Status == "draft" {
 		return exam, nil
 	}
 	return s.examRepo.UpdateExamAtomic(ctx, teacherID, examID, updates, checkPublish, checkUnpublish)

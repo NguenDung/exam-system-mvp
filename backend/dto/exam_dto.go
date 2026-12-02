@@ -27,6 +27,16 @@ type UpdateExamRequest struct {
 	ClassroomID     *uint      `json:"classroom_id" binding:"omitempty,gte=0"`
 }
 
+type CloneExamRequest struct {
+	Title           *string    `json:"title" binding:"omitempty,max=200"`
+	Description     *string    `json:"description" binding:"omitempty,max=2000"`
+	Duration        *int       `json:"duration" binding:"omitempty,gt=0,lte=720"`
+	DurationMinutes *int       `json:"duration_minutes" binding:"omitempty,gt=0,lte=720"`
+	StartTime       *time.Time `json:"start_time"`
+	EndTime         *time.Time `json:"end_time"`
+	ClassroomID     *uint      `json:"classroom_id" binding:"omitempty,gte=0"`
+}
+
 type QuestionDTO struct {
 	Prompt        string  `json:"prompt" binding:"required,max=2000"`
 	OptionA       string  `json:"option_a" binding:"required,max=500"`
@@ -162,6 +172,8 @@ type AvailableExamItem struct {
 	TotalPoints   float64             `json:"total_points"`
 	ExamStatus    string              `json:"exam_status"`
 	AttemptStatus string              `json:"attempt_status"`
+	AttemptID     *uint               `json:"attempt_id,omitempty"`
+	Score         *float64            `json:"score,omitempty"`
 	Attempt       *models.ExamAttempt `json:"attempt,omitempty"`
 }
 
@@ -171,6 +183,8 @@ type LookupExamResponse struct {
 	TotalPoints   float64             `json:"total_points"`
 	ExamStatus    string              `json:"exam_status"`
 	AttemptStatus string              `json:"attempt_status"`
+	AttemptID     *uint               `json:"attempt_id,omitempty"`
+	Score         *float64            `json:"score,omitempty"`
 	Attempt       *models.ExamAttempt `json:"attempt,omitempty"`
 }
 

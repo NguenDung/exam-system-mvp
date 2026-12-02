@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { studentAPI, scheduleAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
+import { getServerNowMs } from '../../api/axios';
 import Spinner from '../../components/Spinner';
 import PaginationBar from '../../components/PaginationBar';
 
@@ -9,10 +10,39 @@ const STATUS_LABELS = {
   open: { label: 'Đang mở', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800' },
   in_progress: { label: 'Đang làm dở', badgeClass: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800' },
   submitted: { label: 'Đã nộp bài', badgeClass: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800' },
-  not_started_yet: { label: 'Chưa mở', badgeClass: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700' },
+  not_started_yet: { label: 'Chưa bắt đầu', badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800' },
   expired: { label: 'Đã kết thúc', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800' },
   time_up: { label: 'Hết giờ', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800' },
 };
+
+function resolveLiveExamStatus(examObj, fallbackStatus, nowMs) {
+  // Never downgrade a server-confirmed expired exam back to open.
+  if (fallbackStatus === 'expired') return 'expired';
+  const startMs = examObj?.start_time ? new Date(examObj.start_time).getTime() : NaN;
+  const endMs = examObj?.end_time ? new Date(examObj.end_time).getTime() : NaN;
+  if (!Number.isNaN(startMs) && nowMs < startMs) return 'not_started_yet';
+  if (!Number.isNaN(endMs) && nowMs > endMs) return 'expired';
+  if (!Number.isNaN(startMs) && !Number.isNaN(endMs)) return 'open';
+  return fallbackStatus || 'open';
+}
+
+function resolveEffectiveAttemptStatus(rawAttemptStatus, attemptObj, examObj, liveExamStatus, nowMs) {
+  if (rawAttemptStatus === 'submitted' || attemptObj?.status === 'completed') {
+    return 'submitted';
+  }
+  if (rawAttemptStatus === 'time_up') {
+    return 'time_up';
+  }
+  if (rawAttemptStatus === 'in_progress') {
+    if (liveExamStatus === 'expired') return 'time_up';
+    if (attemptObj?.started_at && examObj?.duration) {
+      const deadlineMs = new Date(attemptObj.started_at).getTime() + Number(examObj.duration) * 60 * 1000;
+      if (!Number.isNaN(deadlineMs) && nowMs >= deadlineMs) return 'time_up';
+    }
+    return 'in_progress';
+  }
+  return 'not_attempted';
+}
 
 export default function StudentHomePage() {
   const navigate = useNavigate();
@@ -40,12 +70,21 @@ export default function StudentHomePage() {
   const [startingExam, setStartingExam] = useState(null);
   const [startingLoading, setStartingLoading] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [nowMs, setNowMs] = useState(() => getServerNowMs());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNowMs(getServerNowMs());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const fetchAvailable = useCallback(async (targetPage = examPage) => {
     setAvailableLoading(true);
     setAvailableError('');
     try {
       const { data } = await studentAPI.getAvailableExams({ page: targetPage, page_size: 20 });
+      setNowMs(getServerNowMs());
       setAvailableExams(data.exams || []);
       setExamPagination(data.pagination || { page: targetPage, page_size: 20, total: (data.exams || []).length, total_pages: 1 });
     } catch (err) {
@@ -106,6 +145,7 @@ export default function StudentHomePage() {
     setLookupResult(null);
     try {
       const { data } = await studentAPI.lookupExam(code.trim().toUpperCase());
+      setNowMs(getServerNowMs());
       setLookupResult(data);
     } catch (err) {
       setLookupError(err.response?.data?.error || 'Không tìm thấy đề thi với mã đã nhập');
@@ -129,6 +169,8 @@ export default function StudentHomePage() {
         navigate(`/student/attempts/${payload.attempt.id}/result`, { replace: true });
         return;
       }
+      setNowMs(getServerNowMs());
+      fetchAvailable(examPage);
       setActionError(payload?.error || 'Không thể bắt đầu bài thi');
       setTimeout(() => setActionError(''), 6000);
     } finally {
@@ -137,13 +179,35 @@ export default function StudentHomePage() {
     }
   };
 
+  const attemptsByExamId = useMemo(() => {
+    const map = new Map();
+    attempts.forEach((a) => {
+      if (a?.exam_id) {
+        map.set(a.exam_id, a);
+      }
+    });
+    return map;
+  }, [attempts]);
+
   // Filtered exams
   const filteredExams = useMemo(() => {
     return availableExams.filter((ex) => {
+      const liveExamStatus = resolveLiveExamStatus(ex, ex.exam_status, nowMs);
+      const matchedAttempt = attemptsByExamId.get(ex.id);
+      const effectiveAttemptStatus = resolveEffectiveAttemptStatus(
+        ex.attempt_status,
+        ex.attempt || matchedAttempt,
+        ex,
+        liveExamStatus,
+        nowMs
+      );
+
       // Tab filter
-      if (activeTab === 'open' && ex.attempt_status !== 'not_attempted') return false;
-      if (activeTab === 'in_progress' && ex.attempt_status !== 'in_progress') return false;
-      if (activeTab === 'submitted' && ex.attempt_status !== 'submitted' && ex.attempt_status !== 'time_up') return false;
+      if (activeTab === 'open' && !(effectiveAttemptStatus === 'not_attempted' && liveExamStatus === 'open')) return false;
+      if (activeTab === 'upcoming' && !(effectiveAttemptStatus === 'not_attempted' && liveExamStatus === 'not_started_yet')) return false;
+      if (activeTab === 'in_progress' && effectiveAttemptStatus !== 'in_progress') return false;
+      if (activeTab === 'submitted' && effectiveAttemptStatus !== 'submitted' && effectiveAttemptStatus !== 'time_up') return false;
+      if (activeTab === 'expired' && !(effectiveAttemptStatus === 'not_attempted' && liveExamStatus === 'expired')) return false;
 
       // Text search
       if (searchQuery.trim()) {
@@ -154,7 +218,7 @@ export default function StudentHomePage() {
       }
       return true;
     });
-  }, [availableExams, activeTab, searchQuery]);
+  }, [availableExams, activeTab, searchQuery, nowMs, attemptsByExamId]);
 
   // Calculations for stats widget (normalized to 10-point scale)
   const stats = useMemo(() => {
@@ -236,30 +300,44 @@ export default function StudentHomePage() {
               </div>
             )}
 
-            {lookupResult && (
+            {lookupResult && (() => {
+              const liveLookupExamStatus = resolveLiveExamStatus(lookupResult.exam, lookupResult.exam_status, nowMs);
+              const matchedLookupAttempt = attemptsByExamId.get(lookupResult.exam?.id);
+              const effectiveLookupAttemptStatus = resolveEffectiveAttemptStatus(
+                lookupResult.attempt_status,
+                lookupResult.attempt || matchedLookupAttempt,
+                lookupResult.exam,
+                liveLookupExamStatus,
+                nowMs
+              );
+              const lookupAttemptId = lookupResult.attempt?.id ?? lookupResult.attempt_id ?? matchedLookupAttempt?.id;
+              const lookupStatusCfg =
+                effectiveLookupAttemptStatus === 'not_attempted'
+                  ? STATUS_LABELS[liveLookupExamStatus] || STATUS_LABELS.expired
+                  : STATUS_LABELS[effectiveLookupAttemptStatus] || STATUS_LABELS.not_attempted;
+
+              return (
               <div className="mt-4 p-4 bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-lg">
                 <div className="flex items-start justify-between gap-4 flex-wrap">
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono text-xs font-bold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 px-2 py-0.5 rounded">
                         {lookupResult.exam?.exam_code}
                       </span>
                       <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">{lookupResult.exam?.title}</h3>
+                      <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${lookupStatusCfg.badgeClass}`}>
+                        {lookupStatusCfg.label}
+                      </span>
                     </div>
                     <div className="flex items-center gap-4 text-xs text-slate-600 dark:text-slate-400 flex-wrap pt-1">
                       <span>Thời lượng: <strong>{lookupResult.exam?.duration} phút</strong></span>
-                      <span>Hạn nộp: {new Date(lookupResult.exam?.end_time).toLocaleString('vi-VN')}</span>
-                      <span>
-                        Trạng thái:{' '}
-                        <span className="font-semibold text-slate-800 dark:text-slate-200">
-                          {STATUS_LABELS[lookupResult.attempt_status]?.label || 'Chưa làm'}
-                        </span>
-                      </span>
+                      <span>Mở đề: {new Date(lookupResult.exam?.start_time).toLocaleString('vi-VN')}</span>
+                      <span>Đóng đề: {new Date(lookupResult.exam?.end_time).toLocaleString('vi-VN')}</span>
                     </div>
                   </div>
 
                   <div className="pt-1">
-                    {lookupResult.attempt_status === 'not_attempted' && lookupResult.exam_status === 'open' && (
+                    {effectiveLookupAttemptStatus === 'not_attempted' && liveLookupExamStatus === 'open' && (
                       <button
                         onClick={() =>
                           setStartingExam({
@@ -273,7 +351,12 @@ export default function StudentHomePage() {
                         Vào thi ngay
                       </button>
                     )}
-                    {lookupResult.attempt_status === 'in_progress' && (
+                    {effectiveLookupAttemptStatus === 'not_attempted' && liveLookupExamStatus !== 'open' && (
+                      <span className="inline-block text-xs py-1.5 px-3 rounded-lg bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-medium">
+                        {liveLookupExamStatus === 'not_started_yet' ? 'Chưa đến giờ mở đề' : 'Đã quá hạn tham gia'}
+                      </span>
+                    )}
+                    {effectiveLookupAttemptStatus === 'in_progress' && (
                       <button
                         onClick={() => navigate(`/student/exam/${lookupResult.exam.id}/take`)}
                         className="btn-primary btn-sm text-xs bg-amber-600 hover:bg-amber-700"
@@ -281,9 +364,9 @@ export default function StudentHomePage() {
                         Tiếp tục làm bài
                       </button>
                     )}
-                    {(lookupResult.attempt_status === 'submitted' || lookupResult.attempt_status === 'time_up') && lookupResult.attempt && (
+                    {(effectiveLookupAttemptStatus === 'submitted' || effectiveLookupAttemptStatus === 'time_up') && (
                       <button
-                        onClick={() => navigate(`/student/attempts/${lookupResult.attempt.id}/result`)}
+                        onClick={() => navigate(lookupAttemptId ? `/student/attempts/${lookupAttemptId}/result` : '/student/history')}
                         className="btn-secondary btn-sm text-xs"
                       >
                         Xem kết quả
@@ -292,7 +375,8 @@ export default function StudentHomePage() {
                   </div>
                 </div>
               </div>
-            )}
+              );
+            })()}
           </div>
 
           {/* Exam Hub & Filter Tabs */}
@@ -317,9 +401,11 @@ export default function StudentHomePage() {
               <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0">
                 {[
                   { id: 'all', label: 'Tất cả' },
-                  { id: 'open', label: 'Chưa làm' },
+                  { id: 'open', label: 'Đang mở' },
+                  { id: 'upcoming', label: 'Sắp mở' },
                   { id: 'in_progress', label: 'Đang làm dở' },
                   { id: 'submitted', label: 'Đã nộp bài' },
+                  { id: 'expired', label: 'Đã hết hạn' },
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -361,14 +447,25 @@ export default function StudentHomePage() {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {filteredExams.map((ex) => {
-                  const statusCfg = STATUS_LABELS[ex.attempt_status] || STATUS_LABELS.not_attempted;
-                  const isNotAttempted = ex.attempt_status === 'not_attempted';
-                  const isInProgress = ex.attempt_status === 'in_progress';
-                  const isFinished = ex.attempt_status === 'submitted' || ex.attempt_status === 'time_up';
-                  const isExamOpen = !ex.exam_status || ex.exam_status === 'open';
+                  const liveExamStatus = resolveLiveExamStatus(ex, ex.exam_status, nowMs);
+                  const matchedAttempt = attemptsByExamId.get(ex.id);
+                  const effectiveAttemptStatus = resolveEffectiveAttemptStatus(
+                    ex.attempt_status,
+                    ex.attempt || matchedAttempt,
+                    ex,
+                    liveExamStatus,
+                    nowMs
+                  );
+                  const isNotAttempted = effectiveAttemptStatus === 'not_attempted';
+                  const isInProgress = effectiveAttemptStatus === 'in_progress';
+                  const isFinished = effectiveAttemptStatus === 'submitted' || effectiveAttemptStatus === 'time_up';
+                  const isExamOpen = liveExamStatus === 'open';
+                  const statusCfg = isNotAttempted
+                    ? STATUS_LABELS[liveExamStatus] || STATUS_LABELS.expired
+                    : STATUS_LABELS[effectiveAttemptStatus] || STATUS_LABELS.not_attempted;
                   const questionCount = ex.question_count ?? ex.questions_count ?? 0;
-                  const attemptId = ex.attempt?.id ?? ex.attempt_id;
-                  const attemptScore = ex.attempt?.score ?? ex.score;
+                  const attemptId = ex.attempt?.id ?? ex.attempt_id ?? matchedAttempt?.id;
+                  const attemptScore = ex.attempt?.score ?? ex.score ?? matchedAttempt?.score;
 
                   return (
                     <div
@@ -377,9 +474,16 @@ export default function StudentHomePage() {
                     >
                       <div className="space-y-3">
                         <div className="flex items-center justify-between gap-2">
-                          <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${statusCfg.badgeClass}`}>
-                            {statusCfg.label}
-                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${statusCfg.badgeClass}`}>
+                              {statusCfg.label}
+                            </span>
+                            {isFinished && liveExamStatus === 'expired' && (
+                              <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${STATUS_LABELS.expired.badgeClass}`}>
+                                {STATUS_LABELS.expired.label}
+                              </span>
+                            )}
+                          </div>
                           <span className="font-mono text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
                             {ex.exam_code}
                           </span>
@@ -402,9 +506,20 @@ export default function StudentHomePage() {
                             <strong className="text-slate-800 dark:text-slate-200">{questionCount} câu ({ex.total_points ?? 0} điểm)</strong>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-slate-500 dark:text-slate-400">Hạn chót:</span>
+                            <span className="text-slate-500 dark:text-slate-400">Mở đề:</span>
                             <span className="text-slate-700 dark:text-slate-300 font-medium">
-                              {new Date(ex.end_time).toLocaleDateString('vi-VN', {
+                              {new Date(ex.start_time).toLocaleString('vi-VN', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                day: '2-digit',
+                                month: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500 dark:text-slate-400">Đóng đề:</span>
+                            <span className="text-slate-700 dark:text-slate-300 font-medium">
+                              {new Date(ex.end_time).toLocaleString('vi-VN', {
                                 hour: '2-digit',
                                 minute: '2-digit',
                                 day: '2-digit',
@@ -427,7 +542,7 @@ export default function StudentHomePage() {
 
                         {isNotAttempted && !isExamOpen && (
                           <div className="w-full text-center text-xs py-2 px-3 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-medium">
-                            {ex.exam_status === 'not_started_yet' ? 'Chưa đến giờ mở đề' : 'Đã quá hạn tham gia'}
+                            {liveExamStatus === 'not_started_yet' ? 'Chưa đến giờ mở đề' : 'Đã quá hạn tham gia'}
                           </div>
                         )}
 
@@ -442,9 +557,9 @@ export default function StudentHomePage() {
 
                         {isFinished && (
                           <button
-                            disabled={!attemptId}
-                            onClick={() => attemptId && navigate(`/student/attempts/${attemptId}/result`)}
-                            className="w-full btn-secondary text-xs py-2 font-medium disabled:opacity-50"
+                            type="button"
+                            onClick={() => navigate(attemptId ? `/student/attempts/${attemptId}/result` : '/student/history')}
+                            className="w-full btn-secondary text-xs py-2 font-medium"
                           >
                             Xem kết quả ({attemptScore !== undefined && attemptScore !== null ? Number(attemptScore).toFixed(2) : '—'} điểm)
                           </button>
@@ -658,7 +773,10 @@ export default function StudentHomePage() {
       </div>
 
       {/* Modal: Xác nhận bắt đầu bài thi */}
-      {startingExam && (
+      {startingExam && (() => {
+        const modalLiveStatus = resolveLiveExamStatus(startingExam, startingExam.exam_status, nowMs);
+        const canStartNow = modalLiveStatus === 'open';
+        return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 p-6 shadow-xl border border-slate-200 dark:border-slate-800 space-y-4">
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Xác nhận vào phòng thi</h2>
@@ -666,9 +784,17 @@ export default function StudentHomePage() {
               <p>Môn thi: <strong className="text-slate-900 dark:text-slate-100">{startingExam.title}</strong></p>
               <p>Thời lượng làm bài: <strong className="text-slate-900 dark:text-slate-100">{startingExam.duration} phút</strong></p>
               <p>Số lượng câu hỏi: <strong className="text-slate-900 dark:text-slate-100">{startingExam.question_count ?? startingExam.questions_count ?? 'Theo đề'} {(startingExam.question_count ?? startingExam.questions_count) !== undefined ? 'câu' : ''}</strong></p>
-              <p className="text-amber-800 dark:text-amber-400 font-medium pt-1 border-t border-slate-200 dark:border-slate-700">
-                Lưu ý: Đồng hồ tính giờ sẽ bắt đầu đếm ngược ngay khi bạn xác nhận vào thi. Hãy đảm bảo kết nối mạng ổn định.
-              </p>
+              {canStartNow ? (
+                <p className="text-amber-800 dark:text-amber-400 font-medium pt-1 border-t border-slate-200 dark:border-slate-700">
+                  Lưu ý: Đồng hồ tính giờ sẽ bắt đầu đếm ngược ngay khi bạn xác nhận vào thi. Hãy đảm bảo kết nối mạng ổn định.
+                </p>
+              ) : (
+                <p className="text-rose-700 dark:text-rose-400 font-semibold pt-1 border-t border-slate-200 dark:border-slate-700">
+                  {modalLiveStatus === 'not_started_yet'
+                    ? 'Ca thi này chưa đến giờ mở đề.'
+                    : 'Ca thi này đã kết thúc, không thể bắt đầu làm bài.'}
+                </p>
+              )}
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
               <button
@@ -677,20 +803,23 @@ export default function StudentHomePage() {
                 disabled={startingLoading}
                 className="btn-secondary text-xs"
               >
-                Hủy bỏ
+                {canStartNow ? 'Hủy bỏ' : 'Đóng'}
               </button>
-              <button
-                type="button"
-                onClick={() => handleStartExam(startingExam.id)}
-                disabled={startingLoading}
-                className="btn-primary text-xs"
-              >
-                {startingLoading ? <Spinner size="sm" /> : 'Bắt đầu làm bài'}
-              </button>
+              {canStartNow && (
+                <button
+                  type="button"
+                  onClick={() => handleStartExam(startingExam.id)}
+                  disabled={startingLoading}
+                  className="btn-primary text-xs"
+                >
+                  {startingLoading ? <Spinner size="sm" /> : 'Bắt đầu làm bài'}
+                </button>
+              )}
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

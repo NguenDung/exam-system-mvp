@@ -29,6 +29,7 @@ export const classroomAPI = {
 export const teacherAPI = {
   listExams: (params) => api.get('/teacher/exams', { params }),
   createExam: (data) => api.post('/teacher/exams', data),
+  cloneExam: (id, data = {}) => api.post(`/teacher/exams/${id}/clone`, data),
   getExam: (id) => api.get(`/teacher/exams/${id}`),
   updateExam: (id, data) => api.put(`/teacher/exams/${id}`, data),
   deleteExam: (id) => api.delete(`/teacher/exams/${id}`),

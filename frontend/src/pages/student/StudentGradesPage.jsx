@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { studentAPI, fetchAllPages } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 
@@ -20,6 +20,7 @@ function calculateScale(score10) {
 }
 
 export default function StudentGradesPage() {
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [attempts, setAttempts] = useState([]);
   const [availableExams, setAvailableExams] = useState([]);
@@ -544,7 +545,15 @@ export default function StudentGradesPage() {
                           }
 
                           return (
-                            <g key={c.examId} className="cursor-pointer group">
+                            <g
+                              key={c.examId}
+                              onClick={() => {
+                                if (c.isCompleted && c.attemptId) {
+                                  navigate(`/student/attempts/${c.attemptId}/result`);
+                                }
+                              }}
+                              className={c.isCompleted && c.attemptId ? 'cursor-pointer group' : 'group'}
+                            >
                               <rect
                                 x={x - 22}
                                 y={y}
@@ -808,12 +817,19 @@ export default function StudentGradesPage() {
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right whitespace-nowrap">
-                          {c.attemptId ? (
+                          {c.isCompleted && c.attemptId ? (
                             <Link
                               to={`/student/attempts/${c.attemptId}/result`}
                               className="text-blue-600 dark:text-blue-400 hover:underline font-semibold"
                             >
                               Xem điểm
+                            </Link>
+                          ) : c.isInProgress ? (
+                            <Link
+                              to={`/student/exam/${c.examId}/take`}
+                              className="text-amber-600 dark:text-amber-400 hover:underline font-semibold"
+                            >
+                              Làm tiếp
                             </Link>
                           ) : (
                             <span className="text-slate-400">—</span>

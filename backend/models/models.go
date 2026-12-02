@@ -49,8 +49,9 @@ type Exam struct {
 	StartTime   time.Time      `json:"start_time"`
 	EndTime     time.Time      `json:"end_time"`
 	PublishedAt *time.Time     `json:"published_at"`
-	Status      string         `gorm:"not null;default:'draft';size:20" json:"status"`
-	CreatedAt   time.Time      `json:"created_at"`
+	Status       string         `gorm:"not null;default:'draft';size:20" json:"status"`
+	AttemptCount int64          `gorm:"-" json:"attempt_count"`
+	CreatedAt    time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
 	DeletedAt   gorm.DeletedAt `gorm:"index" json:"-"`
 

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { teacherAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
+import { getServerNowMs } from '../../api/axios';
 import Spinner from '../../components/Spinner';
 import PaginationBar from '../../components/PaginationBar';
 
@@ -26,14 +27,35 @@ function StatusBadge({ status }) {
   );
 }
 
-function CreateExamModal({ onClose, onCreated }) {
+function defaultFutureRange(srcExam) {
+  const now = new Date();
+  const srcStart = srcExam?.start_time ? new Date(srcExam.start_time) : null;
+  const srcEnd = srcExam?.end_time ? new Date(srcExam.end_time) : null;
+  if (srcStart && srcEnd && srcEnd > now) {
+    return {
+      start_time: toLocalDatetimeInputValue(srcStart.toISOString()),
+      end_time: toLocalDatetimeInputValue(srcEnd.toISOString()),
+    };
+  }
+  const start = new Date(now.getTime() + 10 * 60 * 1000);
+  const end = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+  return {
+    start_time: toLocalDatetimeInputValue(start.toISOString()),
+    end_time: toLocalDatetimeInputValue(end.toISOString()),
+  };
+}
+
+function CreateExamModal({ onClose, onCreated, initialSourceExam = null }) {
+  const initialTimes = initialSourceExam ? defaultFutureRange(initialSourceExam) : { start_time: '', end_time: '' };
+  const [sourceExamId, setSourceExamId] = useState(initialSourceExam ? String(initialSourceExam.id) : '');
+  const [existingExams, setExistingExams] = useState([]);
   const [form, setForm] = useState({
-    title: '',
-    description: '',
-    duration: 30,
-    start_time: '',
-    end_time: '',
-    classroom_id: '',
+    title: initialSourceExam ? `[Bản sao] ${initialSourceExam.title || ''}`.slice(0, 200) : '',
+    description: initialSourceExam?.description || '',
+    duration: initialSourceExam?.duration || 30,
+    start_time: initialTimes.start_time,
+    end_time: initialTimes.end_time,
+    classroom_id: initialSourceExam?.classroom_id ? String(initialSourceExam.classroom_id) : '',
   });
   const [classes, setClasses] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -41,7 +63,26 @@ function CreateExamModal({ onClose, onCreated }) {
 
   useEffect(() => {
     fetchAllPages(classroomAPI.list, 'classes').then(setClasses).catch(() => {});
+    fetchAllPages(teacherAPI.listExams, 'exams').then(setExistingExams).catch(() => {});
   }, []);
+
+  const handleSourceExamChange = (e) => {
+    const selectedId = e.target.value;
+    setSourceExamId(selectedId);
+    if (!selectedId) return;
+    const src = existingExams.find((item) => String(item.id) === selectedId);
+    if (!src) return;
+    const times = defaultFutureRange(src);
+    setForm((prev) => ({
+      ...prev,
+      title: prev.title.trim() ? prev.title : `[Bản sao] ${src.title || ''}`.slice(0, 200),
+      description: src.description || prev.description,
+      duration: src.duration || prev.duration,
+      classroom_id: src.classroom_id ? String(src.classroom_id) : '',
+      start_time: prev.start_time || times.start_time,
+      end_time: prev.end_time || times.end_time,
+    }));
+  };
 
   const handleChange = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
 
@@ -54,17 +95,31 @@ function CreateExamModal({ onClose, onCreated }) {
     setLoading(true);
     setError('');
     try {
-      const payload = {
-        ...form,
-        duration: parseInt(form.duration, 10),
-        start_time: new Date(form.start_time).toISOString(),
-        end_time: new Date(form.end_time).toISOString(),
-        classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : null,
-      };
-      const { data } = await teacherAPI.createExam(payload);
-      onCreated(data.exam);
+      const parsedDuration = parseInt(form.duration, 10);
+      if (sourceExamId) {
+        const clonePayload = {
+          title: form.title,
+          description: form.description,
+          duration: parsedDuration,
+          start_time: new Date(form.start_time).toISOString(),
+          end_time: new Date(form.end_time).toISOString(),
+          classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : 0,
+        };
+        const { data } = await teacherAPI.cloneExam(parseInt(sourceExamId, 10), clonePayload);
+        onCreated(data.exam);
+      } else {
+        const payload = {
+          ...form,
+          duration: parsedDuration,
+          start_time: new Date(form.start_time).toISOString(),
+          end_time: new Date(form.end_time).toISOString(),
+          classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : null,
+        };
+        const { data } = await teacherAPI.createExam(payload);
+        onCreated(data.exam);
+      }
     } catch (err) {
-      setError(err.response?.data?.error || 'Tạo đề thi không thành công');
+      setError(err.response?.data?.error || (sourceExamId ? 'Tạo bản sao đề thi không thành công' : 'Tạo đề thi không thành công'));
     } finally {
       setLoading(false);
     }
@@ -72,12 +127,34 @@ function CreateExamModal({ onClose, onCreated }) {
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-lg border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
+      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
         <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-slate-800">
-          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Tạo đề thi mới</h3>
+          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            {initialSourceExam ? `Tạo bản sao từ đề #${initialSourceExam.id}` : 'Tạo đề thi mới'}
+          </h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
         </div>
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          <div>
+            <label className="label">Sao chép câu hỏi từ đề có sẵn (tùy chọn)</label>
+            <select
+              value={sourceExamId}
+              onChange={handleSourceExamChange}
+              className="input"
+            >
+              <option value="">— Tạo đề trống mới hoàn toàn —</option>
+              {existingExams.map((item) => (
+                <option key={item.id} value={item.id}>
+                  [{item.exam_code}] {item.title} ({item.duration} phút)
+                </option>
+              ))}
+            </select>
+            {sourceExamId && (
+              <p className="mt-1.5 text-xs text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded px-2.5 py-1.5">
+                Toàn bộ câu hỏi của đề nguồn sẽ được sao chép sang bản nháp mới (mã đề mới) để bạn tự do chỉnh sửa trước khi xuất bản.
+              </p>
+            )}
+          </div>
           <div>
             <label className="label">Tên đề thi / môn thi *</label>
             <input
@@ -122,7 +199,7 @@ function CreateExamModal({ onClose, onCreated }) {
               name="duration"
               type="number"
               min="1"
-              max="300"
+              max="720"
               value={form.duration}
               onChange={handleChange}
               className="input"
@@ -157,7 +234,7 @@ function CreateExamModal({ onClose, onCreated }) {
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="btn-secondary">Hủy bỏ</button>
             <button type="submit" disabled={loading} className="btn-primary">
-              {loading ? <Spinner size="sm" /> : null} Tạo đề thi
+              {loading ? <Spinner size="sm" /> : null} {sourceExamId ? 'Tạo bản sao đề thi' : 'Tạo đề thi'}
             </button>
           </div>
         </form>
@@ -166,7 +243,31 @@ function CreateExamModal({ onClose, onCreated }) {
   );
 }
 
-function EditExamModal({ exam, onClose, onUpdated }) {
+function EditExamModal({ exam, onClose, onUpdated, onRequestClone }) {
+  const [nowMs, setNowMs] = useState(() => getServerNowMs());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(getServerNowMs()), 5000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const hasAttempts = Number(exam.attempt_count || 0) > 0;
+  const isEnded =
+    exam.status === 'published' &&
+    Boolean(exam.end_time) &&
+    nowMs > new Date(exam.end_time).getTime();
+  const isLiveNow =
+    exam.status === 'published' &&
+    Boolean(exam.start_time) &&
+    Boolean(exam.end_time) &&
+    nowMs >= new Date(exam.start_time).getTime() &&
+    nowMs <= new Date(exam.end_time).getTime();
+  const isEditLocked = hasAttempts || isLiveNow || isEnded;
+  const lockReasonText = isEnded
+    ? 'Đề thi đã kết thúc: toàn bộ thông tin đề thi đã bị khóa vĩnh viễn để bảo toàn kết quả và quyền xem lại bài thi của sinh viên. Hãy dùng nút "Tạo bản sao" để tái sử dụng cho kỳ thi mới.'
+    : hasAttempts
+      ? 'Đề thi đã có sinh viên làm bài: toàn bộ thông tin đề thi (kể cả tiêu đề, mô tả, thời gian, thời lượng, lớp học và trạng thái) đã bị khóa hoàn toàn. Hãy dùng nút "Tạo bản sao" để tạo ca thi mới.'
+      : 'Kỳ thi đang diễn ra: toàn bộ thông tin đề thi đã bị khóa hoàn toàn để đảm bảo công bằng cho thí sinh. Hãy dùng nút "Tạo bản sao" nếu cần tạo đề mới.';
+
   const [form, setForm] = useState({
     title: exam.title || '',
     description: exam.description || '',
@@ -191,6 +292,10 @@ function EditExamModal({ exam, onClose, onUpdated }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isEditLocked) {
+      setError(lockReasonText);
+      return;
+    }
     if (form.start_time && form.end_time && new Date(form.end_time) <= new Date(form.start_time)) {
       setError('Thời gian kết thúc phải sau thời gian bắt đầu');
       return;
@@ -198,8 +303,6 @@ function EditExamModal({ exam, onClose, onUpdated }) {
     setLoading(true);
     setError('');
     try {
-      // Only send structural/schedule fields when modified so editing title/description
-      // on an exam with existing student attempts (Rule 1A) does not trigger 409 lock.
       const payload = {
         title: form.title,
         description: form.description,
@@ -248,13 +351,19 @@ function EditExamModal({ exam, onClose, onUpdated }) {
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
         </div>
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {isEditLocked && (
+            <div className="rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-900 dark:text-rose-200 leading-relaxed">
+              {lockReasonText}
+            </div>
+          )}
           <div>
             <label className="label">Tên đề thi / môn thi *</label>
             <input
               name="title"
               value={form.title}
               onChange={handleChange}
-              className="input"
+              disabled={isEditLocked}
+              className="input disabled:opacity-60 disabled:cursor-not-allowed"
               required
             />
           </div>
@@ -265,7 +374,8 @@ function EditExamModal({ exam, onClose, onUpdated }) {
               rows={2}
               value={form.description}
               onChange={handleChange}
-              className="input resize-none"
+              disabled={isEditLocked}
+              className="input resize-none disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
           <div>
@@ -274,7 +384,8 @@ function EditExamModal({ exam, onClose, onUpdated }) {
               name="classroom_id"
               value={form.classroom_id || ''}
               onChange={handleChange}
-              className="input"
+              disabled={isEditLocked}
+              className="input disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <option value="">Công khai cho tất cả sinh viên</option>
               {classes.map((c) => (
@@ -290,10 +401,11 @@ function EditExamModal({ exam, onClose, onUpdated }) {
               name="duration"
               type="number"
               min="1"
-              max="300"
+              max="720"
               value={form.duration}
               onChange={handleChange}
-              className="input"
+              disabled={isEditLocked}
+              className="input disabled:opacity-60 disabled:cursor-not-allowed"
               required
             />
           </div>
@@ -305,7 +417,8 @@ function EditExamModal({ exam, onClose, onUpdated }) {
                 type="datetime-local"
                 value={form.start_time}
                 onChange={handleChange}
-                className="input"
+                disabled={isEditLocked}
+                className="input disabled:opacity-60 disabled:cursor-not-allowed"
                 required
               />
             </div>
@@ -316,7 +429,8 @@ function EditExamModal({ exam, onClose, onUpdated }) {
                 type="datetime-local"
                 value={form.end_time}
                 onChange={handleChange}
-                className="input"
+                disabled={isEditLocked}
+                className="input disabled:opacity-60 disabled:cursor-not-allowed"
                 required
               />
             </div>
@@ -328,18 +442,27 @@ function EditExamModal({ exam, onClose, onUpdated }) {
               type="checkbox"
               checked={form.is_published}
               onChange={handleChange}
-              className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+              disabled={isEditLocked}
+              className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900 disabled:opacity-60 disabled:cursor-not-allowed"
             />
-            <label htmlFor="is_published" className="text-sm font-medium text-slate-700">
+            <label htmlFor="is_published" className="text-sm font-medium text-slate-700 dark:text-slate-300">
               Xuất bản đề thi (Cho phép sinh viên bắt đầu thi)
             </label>
           </div>
           {error && <p className="text-red-600 text-sm">{error}</p>}
           <div className="flex justify-end gap-3 pt-2">
-            <button type="button" onClick={onClose} className="btn-secondary">Hủy bỏ</button>
-            <button type="submit" disabled={loading} className="btn-primary">
-              {loading ? <Spinner size="sm" /> : null} Lưu thay đổi
-            </button>
+            <button type="button" onClick={onClose} className="btn-secondary">Đóng</button>
+            {isEditLocked ? (
+              onRequestClone ? (
+                <button type="button" onClick={() => onRequestClone(exam)} className="btn-primary">
+                  Tạo bản sao đề thi
+                </button>
+              ) : null
+            ) : (
+              <button type="submit" disabled={loading} className="btn-primary">
+                {loading ? <Spinner size="sm" /> : null} Lưu thay đổi
+              </button>
+            )}
           </div>
         </form>
       </div>
@@ -354,17 +477,25 @@ export default function TeacherExamsPage() {
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [cloningExam, setCloningExam] = useState(null);
   const [editingExam, setEditingExam] = useState(null);
   const [deletingExam, setDeletingExam] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [nowMs, setNowMs] = useState(() => getServerNowMs());
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(getServerNowMs()), 5000);
+    return () => clearInterval(timer);
+  }, []);
 
   const fetchExams = useCallback(async (targetPage = page) => {
     setFetchError('');
     setLoading(true);
     try {
       const { data } = await teacherAPI.listExams({ page: targetPage, page_size: 20 });
+      setNowMs(getServerNowMs());
       setExams(data.exams || []);
       setPagination(data.pagination || { page: targetPage, page_size: 20, total: (data.exams || []).length, total_pages: 1 });
     } catch (err) {
@@ -380,6 +511,7 @@ export default function TeacherExamsPage() {
 
   const handleCreated = (exam) => {
     setShowCreateModal(false);
+    setCloningExam(null);
     navigate(`/teacher/exams/${exam.id}`);
   };
 
@@ -431,7 +563,33 @@ export default function TeacherExamsPage() {
       ) : (
         <>
         <div className="grid gap-3.5">
-          {exams.map((exam) => (
+          {exams.map((exam) => {
+            const hasAttempts = Number(exam.attempt_count || 0) > 0;
+            const isEnded =
+              exam.status === 'published' &&
+              Boolean(exam.end_time) &&
+              nowMs > new Date(exam.end_time).getTime();
+            const isLiveNow =
+              exam.status === 'published' &&
+              Boolean(exam.start_time) &&
+              Boolean(exam.end_time) &&
+              nowMs >= new Date(exam.start_time).getTime() &&
+              nowMs <= new Date(exam.end_time).getTime();
+            const isEditLocked = hasAttempts || isLiveNow || isEnded;
+            const isDeleteLocked = hasAttempts || isLiveNow;
+            const editLockTooltip = isEnded
+              ? 'Đề thi đã kết thúc, không thể chỉnh sửa. Hãy dùng Tạo bản sao.'
+              : hasAttempts
+                ? 'Đề thi đã có sinh viên làm bài, không thể chỉnh sửa. Hãy dùng Tạo bản sao.'
+                : isLiveNow
+                  ? 'Kỳ thi đang diễn ra, không thể chỉnh sửa thông tin đề thi.'
+                  : 'Chỉnh sửa thông tin đề thi';
+            const deleteLockTooltip = hasAttempts
+              ? 'Đề thi đã có sinh viên làm bài, không thể xóa.'
+              : isLiveNow
+                ? 'Kỳ thi đang diễn ra, không thể xóa.'
+                : 'Xóa đề thi';
+            return (
             <div
               key={exam.id}
               className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-5 hover:border-slate-300 dark:hover:border-slate-700 shadow-sm transition-all"
@@ -446,6 +604,21 @@ export default function TeacherExamsPage() {
                       {exam.title}
                     </h3>
                     <StatusBadge status={exam.status} />
+                    {isEnded && (
+                      <span className="px-2 py-0.5 rounded text-xs font-semibold bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
+                        Đã kết thúc
+                      </span>
+                    )}
+                    {isLiveNow && (
+                      <span className="px-2 py-0.5 rounded text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
+                        Đang diễn ra
+                      </span>
+                    )}
+                    {Number(exam.attempt_count || 0) > 0 && (
+                      <span className="px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                        {exam.attempt_count} lượt thi
+                      </span>
+                    )}
                   </div>
                   {exam.description && (
                     <p className="text-slate-600 dark:text-slate-400 text-sm mt-1 line-clamp-2">{exam.description}</p>
@@ -459,7 +632,7 @@ export default function TeacherExamsPage() {
                     <span>Kết thúc: {new Date(exam.end_time).toLocaleString('vi-VN')}</span>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 flex-shrink-0">
+                <div className="flex items-center gap-2 flex-wrap flex-shrink-0">
                   <button
                     onClick={() => navigate(`/teacher/exams/${exam.id}`)}
                     className="btn-secondary btn-sm"
@@ -473,8 +646,17 @@ export default function TeacherExamsPage() {
                     Bảng điểm
                   </button>
                   <button
+                    onClick={() => setCloningExam(exam)}
+                    className="btn-secondary btn-sm text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                    title="Tạo bản sao nháp mới từ đề thi này để chỉnh sửa và tái sử dụng"
+                  >
+                    Tạo bản sao
+                  </button>
+                  <button
                     onClick={() => setEditingExam(exam)}
-                    className="btn-secondary btn-sm text-slate-700 hover:bg-slate-100"
+                    disabled={isEditLocked}
+                    title={editLockTooltip}
+                    className="btn-secondary btn-sm text-slate-700 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Sửa
                   </button>
@@ -483,21 +665,31 @@ export default function TeacherExamsPage() {
                       setDeletingExam(exam);
                       setDeleteError('');
                     }}
-                    className="btn-secondary btn-sm text-red-600 hover:bg-red-50 hover:border-red-200"
+                    disabled={isDeleteLocked}
+                    title={deleteLockTooltip}
+                    className="btn-secondary btn-sm text-red-600 hover:bg-red-50 hover:border-red-200 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Xóa
                   </button>
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
         <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel="đề thi" loading={loading} />
         </>
       )}
 
-      {showCreateModal && (
-        <CreateExamModal onClose={() => setShowCreateModal(false)} onCreated={handleCreated} />
+      {(showCreateModal || cloningExam) && (
+        <CreateExamModal
+          initialSourceExam={cloningExam}
+          onClose={() => {
+            setShowCreateModal(false);
+            setCloningExam(null);
+          }}
+          onCreated={handleCreated}
+        />
       )}
 
       {editingExam && (
@@ -505,6 +697,10 @@ export default function TeacherExamsPage() {
           exam={editingExam}
           onClose={() => setEditingExam(null)}
           onUpdated={handleUpdated}
+          onRequestClone={(target) => {
+            setEditingExam(null);
+            setCloningExam(target);
+          }}
         />
       )}
 

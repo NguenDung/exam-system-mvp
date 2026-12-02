@@ -72,7 +72,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		AllowOrigins:     cfg.CORS.AllowOrigins,
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "Accept", "Accept-Language", middleware.RequestIDHeader, middleware.TraceIDHeader},
-		ExposeHeaders:    []string{"Content-Length", "Content-Language", middleware.RequestIDHeader, middleware.TraceIDHeader},
+		ExposeHeaders:    []string{"Content-Length", "Content-Language", "Date", middleware.RequestIDHeader, middleware.TraceIDHeader, middleware.ServerTimeHeader},
 		AllowCredentials: true,
 		MaxAge:           cfg.CORS.MaxAge,
 	}))
@@ -98,6 +98,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		teacher.GET("/exams", h.Exam.TeacherListExams)
 		teacher.POST("/exams", h.Exam.TeacherCreateExam)
 		teacher.GET("/exams/:id", h.Exam.TeacherGetExam)
+		teacher.POST("/exams/:id/clone", h.Exam.TeacherCloneExam)
 		teacher.PUT("/exams/:id", h.Exam.TeacherUpdateExam)
 		teacher.DELETE("/exams/:id", h.Exam.TeacherDeleteExam)
 		teacher.POST("/exams/:id/questions", h.Exam.TeacherAddQuestions)

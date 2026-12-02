@@ -51,6 +51,44 @@ func (h *ExamHandler) TeacherCreateExam(c *gin.Context) {
 	})
 }
 
+// TeacherCloneExam godoc
+// @Summary Tạo bản sao đề thi mới (nháp) kèm toàn bộ câu hỏi từ đề có sẵn
+// @Tags Teacher Exams
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID đề thi gốc"
+// @Param request body dto.CloneExamRequest false "Thông tin tùy chỉnh cho bản sao (tùy chọn)"
+// @Success 201 {object} dto.ExamEnvelope
+// @Failure 400 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/exams/{id}/clone [post]
+func (h *ExamHandler) TeacherCloneExam(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	examID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	var req dto.CloneExamRequest
+	if !bindOptionalJSON(c, &req) {
+		return
+	}
+
+	exam, err := h.examService.CloneExam(c.Request.Context(), teacherID, examID, req)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.Created(c, dto.ExamEnvelope{
+		Message: response.T(c, "msg.exam.cloned"),
+		Exam:    exam,
+	})
+}
+
 // TeacherListExams godoc
 // @Summary Danh sách đề thi của giảng viên (có phân trang)
 // @Tags Teacher Exams

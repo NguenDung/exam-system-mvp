@@ -1807,6 +1807,54 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
+  /api/teacher/exams/{id}/clone:
+    post:
+      summary: Tạo bản sao đề thi mới (nháp) kèm toàn bộ câu hỏi từ đề có sẵn
+      tags:
+      - Teacher Exams
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID đề thi gốc
+        schema:
+          type: integer
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dto.CloneExamRequest'
+        description: Thông tin tùy chỉnh cho bản sao (tùy chọn)
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ExamEnvelope'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '401':
+          description: Unauthorized (invalid token or revoked session)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/teacher/exams/{id}/appeals:
     get:
       summary: Danh sách đơn phúc khảo của một đề thi
@@ -2645,8 +2693,12 @@ components:
       properties:
         attempt:
           $ref: '#/components/schemas/models.ExamAttempt'
+        attempt_id:
+          type: integer
         attempt_status:
           type: string
+        score:
+          type: number
         description:
           type: string
         duration:
@@ -3157,8 +3209,12 @@ components:
       properties:
         attempt:
           $ref: '#/components/schemas/models.ExamAttempt'
+        attempt_id:
+          type: integer
         attempt_status:
           type: string
+        score:
+          type: number
         exam:
           $ref: '#/components/schemas/models.Exam'
         exam_status:
@@ -3704,6 +3760,28 @@ components:
         name:
           type: string
           maxLength: 150
+    dto.CloneExamRequest:
+      type: object
+      properties:
+        classroom_id:
+          type: integer
+          minimum: 0
+        description:
+          type: string
+          maxLength: 2000
+        duration:
+          type: integer
+          maximum: 720
+        duration_minutes:
+          type: integer
+          maximum: 720
+        end_time:
+          type: string
+        start_time:
+          type: string
+        title:
+          type: string
+          maxLength: 200
     dto.UpdateExamRequest:
       type: object
       properties:
@@ -3980,6 +4058,8 @@ components:
     models.Exam:
       type: object
       properties:
+        attempt_count:
+          type: integer
         classroom_id:
           type: integer
         created_at:

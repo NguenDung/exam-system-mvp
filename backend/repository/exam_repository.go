@@ -20,6 +20,7 @@ var ErrSaveWindowClosed = errors.New("save window closed")
 
 type ExamRepository interface {
 	CreateExam(ctx context.Context, exam *models.Exam) error
+	CloneExamAtomic(ctx context.Context, teacherID, sourceExamID uint, clone *models.Exam) (*models.Exam, error)
 	FindExamByID(ctx context.Context, id uint) (*models.Exam, error)
 	FindExamByIDWithQuestions(ctx context.Context, id uint) (*models.Exam, error)
 	FindExamByCode(ctx context.Context, code string) (*models.Exam, error)
@@ -47,6 +48,7 @@ type ExamRepository interface {
 	ListAttemptsByUserID(ctx context.Context, userID uint) ([]models.ExamAttempt, error)
 	ListAttemptsByUserIDPaginated(ctx context.Context, userID uint, page, pageSize int) ([]models.ExamAttempt, int64, error)
 	CountAttemptsByExamID(ctx context.Context, examID uint) (int64, error)
+	CountAttemptsByExamIDs(ctx context.Context, examIDs []uint) (map[uint]int64, error)
 	UpdateAttemptScoreAtomic(ctx context.Context, teacherID, attemptID uint, score float64, teacherNote string) (*models.ExamAttempt, string, error)
 	ResetAttemptAtomic(ctx context.Context, teacherID, attemptID uint) (studentID uint, examTitle string, err error)
 
@@ -109,6 +111,88 @@ func (r *gormExamRepository) CreateExam(ctx context.Context, exam *models.Exam) 
 		}
 		return tx.Create(exam).Error
 	})
+}
+
+func (r *gormExamRepository) CloneExamAtomic(ctx context.Context, teacherID, sourceExamID uint, clone *models.Exam) (*models.Exam, error) {
+	var created models.Exam
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Lock target classroom FOR SHARE first (consistent lock order: classrooms -> exams).
+		if clone.ClassroomID != nil {
+			var cls models.Classroom
+			if err := lockForShare(tx).First(&cls, *clone.ClassroomID).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return apperror.ErrInvalidClassroom
+				}
+				return err
+			}
+			if cls.TeacherID != teacherID {
+				return apperror.ErrInvalidClassroom
+			}
+		}
+
+		var src models.Exam
+		if err := tx.First(&src, sourceExamID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrExamNotFound
+			}
+			return err
+		}
+		if src.TeacherID != teacherID {
+			return apperror.ErrExamNotFound
+		}
+
+		var srcQuestions []models.Question
+		if err := tx.Where("exam_id = ?", src.ID).Order("sort_order ASC, id ASC").Find(&srcQuestions).Error; err != nil {
+			return err
+		}
+
+		newExam := *clone
+		newExam.ID = 0
+		newExam.TeacherID = teacherID
+		newExam.Status = "draft"
+		newExam.PublishedAt = nil
+		if err := tx.Create(&newExam).Error; err != nil {
+			return err
+		}
+
+		if len(srcQuestions) > 0 {
+			clonedQuestions := make([]models.Question, len(srcQuestions))
+			for i, q := range srcQuestions {
+				clonedQuestions[i] = models.Question{
+					ExamID:        newExam.ID,
+					SortOrder:     q.SortOrder,
+					Prompt:        q.Prompt,
+					OptionA:       q.OptionA,
+					OptionB:       q.OptionB,
+					OptionC:       q.OptionC,
+					OptionD:       q.OptionD,
+					CorrectOption: q.CorrectOption,
+					Points:        q.Points,
+				}
+			}
+			if err := tx.Create(&clonedQuestions).Error; err != nil {
+				return err
+			}
+		}
+
+		if err := tx.Create(&models.AuditLog{
+			ActorID:   teacherID,
+			Action:    "CLONE_EXAM",
+			TargetID:  newExam.ID,
+			Details:   fmt.Sprintf("Tạo bản sao đề thi %s (%s) từ đề #%d (%s) với %d câu hỏi", newExam.ExamCode, newExam.Title, src.ID, src.ExamCode, len(srcQuestions)),
+			CreatedAt: time.Now(),
+		}).Error; err != nil {
+			return err
+		}
+
+		return tx.Preload("Questions", func(db *gorm.DB) *gorm.DB {
+			return db.Order("sort_order ASC, id ASC")
+		}).First(&created, newExam.ID).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &created, nil
 }
 
 func (r *gormExamRepository) FindExamByID(ctx context.Context, id uint) (*models.Exam, error) {
@@ -235,40 +319,27 @@ func (r *gormExamRepository) UpdateExamAtomic(
 			}
 		}
 
-		// Rule 1A: once any student attempt exists (in_progress or completed),
-		// lock structure, schedule, classroom, and status — only title/description may change.
+		// Ended Exam Guard: once a published exam has ended (now > end_time),
+		// lock ALL exam fields permanently so historical exam metadata, answer visibility (Rule 3B),
+		// and student access to past exams/results cannot be altered. Teachers must clone the exam instead.
+		now := time.Now()
+		if exam.Status == "published" && now.After(exam.EndTime) {
+			return apperror.ErrExamEndedLocked
+		}
+
+		// Rule 1A + Live Exam Guard: once any student attempt exists (in_progress or completed)
+		// OR while a published exam is currently live (start_time <= now <= end_time),
+		// lock ALL exam fields (including title/description) — teachers must clone the exam instead.
 		var attemptCount int64
 		if err := tx.Model(&models.ExamAttempt{}).Where("exam_id = ?", examID).Count(&attemptCount).Error; err != nil {
 			return err
 		}
 		if attemptCount > 0 {
-			if v, ok := updates["duration"].(int); ok && v != exam.Duration {
-				return apperror.ErrExamHasAttemptsLocked
-			}
-			if v, ok := updates["start_time"].(time.Time); ok && !v.Equal(exam.StartTime) {
-				return apperror.ErrExamHasAttemptsLocked
-			}
-			if v, ok := updates["end_time"].(time.Time); ok && !v.Equal(exam.EndTime) {
-				return apperror.ErrExamHasAttemptsLocked
-			}
-			if v, ok := updates["status"].(string); ok && v != exam.Status {
-				return apperror.ErrExamHasAttemptsLocked
-			}
-			if rawCls, exists := updates["classroom_id"]; exists {
-				var newCls *uint
-				switch val := rawCls.(type) {
-				case uint:
-					v := val
-					newCls = &v
-				case *uint:
-					newCls = val
-				}
-				sameCls := (exam.ClassroomID == nil && newCls == nil) ||
-					(exam.ClassroomID != nil && newCls != nil && *exam.ClassroomID == *newCls)
-				if !sameCls {
-					return apperror.ErrExamHasAttemptsLocked
-				}
-			}
+			return apperror.ErrExamHasAttemptsLocked
+		}
+		isLiveNow := exam.Status == "published" && !now.Before(exam.StartTime) && !now.After(exam.EndTime)
+		if isLiveNow {
+			return apperror.ErrExamInProgressLocked
 		}
 
 		// Re-validate time range against current DB values in case of concurrent edits.
@@ -313,7 +384,11 @@ func (r *gormExamRepository) UpdateExamAtomic(
 				return err
 			}
 		}
-		return tx.First(&updated, examID).Error
+		if err := tx.First(&updated, examID).Error; err != nil {
+			return err
+		}
+		updated.AttemptCount = attemptCount
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -414,13 +489,18 @@ func (r *gormExamRepository) DeleteExamAtomic(ctx context.Context, teacherID, ex
 			return apperror.ErrExamNotFound
 		}
 
-		// Rule 1A: forbid deleting an exam that already has student attempts.
+		// Rule 1A + Live Exam Guard: forbid deleting an exam that already has student attempts
+		// or is currently live (published and start_time <= now <= end_time).
 		var attemptCount int64
 		if err := tx.Model(&models.ExamAttempt{}).Where("exam_id = ?", examID).Count(&attemptCount).Error; err != nil {
 			return err
 		}
 		if attemptCount > 0 {
 			return apperror.ErrExamHasAttemptsLocked
+		}
+		now := time.Now()
+		if exam.Status == "published" && !now.Before(exam.StartTime) && !now.After(exam.EndTime) {
+			return apperror.ErrExamInProgressLocked
 		}
 
 		if err := tx.Where("exam_id = ?", examID).Delete(&models.Appeal{}).Error; err != nil {
@@ -763,6 +843,29 @@ func (r *gormExamRepository) CountAttemptsByExamID(ctx context.Context, examID u
 	var count int64
 	err := r.db.WithContext(ctx).Model(&models.ExamAttempt{}).Where("exam_id = ?", examID).Count(&count).Error
 	return count, err
+}
+
+func (r *gormExamRepository) CountAttemptsByExamIDs(ctx context.Context, examIDs []uint) (map[uint]int64, error) {
+	counts := make(map[uint]int64, len(examIDs))
+	if len(examIDs) == 0 {
+		return counts, nil
+	}
+	var rows []struct {
+		ExamID uint
+		Count  int64
+	}
+	err := r.db.WithContext(ctx).Model(&models.ExamAttempt{}).
+		Select("exam_id, COUNT(*) AS count").
+		Where("exam_id IN ?", examIDs).
+		Group("exam_id").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		counts[row.ExamID] = row.Count
+	}
+	return counts, nil
 }
 
 func (r *gormExamRepository) UpdateAttemptScoreAtomic(

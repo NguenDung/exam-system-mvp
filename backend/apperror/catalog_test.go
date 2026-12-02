@@ -70,7 +70,7 @@ func TestCatalogEntries_HaveStatusCodeAndTranslations(t *testing.T) {
 		ErrExamNotDraft, ErrInvalidTimeRange, ErrNoQuestionsInExam, ErrInvalidDuration,
 		ErrInvalidClassroom, ErrInvalidExamStatus, ErrInvalidExamState, ErrInvalidTitle,
 		ErrEmptyQuestions, ErrInvalidQuestion, ErrInvalidCorrectOpt, ErrInvalidScore,
-		ErrAttemptNotCompleted, ErrInvalidStudentName, ErrExamHasAttemptsLocked,
+		ErrAttemptNotCompleted, ErrInvalidStudentName, ErrExamHasAttemptsLocked, ErrExamInProgressLocked, ErrExamEndedLocked,
 		ErrParticipationNotConfirmed, ErrExamCodeRequired, ErrExamNotFoundOrUnpublished,
 		ErrExamNotPublished, ErrExamNotStarted, ErrExamEnded, ErrExamNotEnrolled,
 		ErrExamAlreadySubmitted, ErrExamNotSubmitted, ErrSubmissionWindowClosed,

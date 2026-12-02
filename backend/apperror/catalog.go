@@ -191,6 +191,8 @@ var (
 	ErrEmailAlreadyInUse     = clientErr("EMAIL_ALREADY_IN_USE", http.StatusConflict, "err.exam.email_in_use")
 	ErrExamNotDraft          = clientErr("EXAM_NOT_DRAFT", http.StatusConflict, "err.exam.not_draft")
 	ErrExamHasAttemptsLocked = clientErr("EXAM_HAS_ATTEMPTS_LOCKED", http.StatusConflict, "err.exam.has_attempts_locked")
+	ErrExamInProgressLocked  = clientErr("EXAM_IN_PROGRESS_LOCKED", http.StatusConflict, "err.exam.in_progress_locked")
+	ErrExamEndedLocked       = clientErr("EXAM_ENDED_LOCKED", http.StatusConflict, "err.exam.ended_locked")
 	ErrInvalidTimeRange      = clientErr("EXAM_INVALID_TIME_RANGE", http.StatusBadRequest, "err.exam.invalid_time_range")
 	ErrNoQuestionsInExam     = clientErr("EXAM_NO_QUESTIONS", http.StatusUnprocessableEntity, "err.exam.no_questions")
 	ErrInvalidDuration       = clientErr("EXAM_INVALID_DURATION", http.StatusBadRequest, "err.exam.invalid_duration")

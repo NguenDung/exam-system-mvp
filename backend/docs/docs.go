@@ -2116,6 +2116,62 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/teacher/exams/{id}/clone": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Teacher Exams"
+                ],
+                "summary": "Tạo bản sao đề thi mới (nháp) kèm toàn bộ câu hỏi từ đề có sẵn",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID đề thi gốc",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Thông tin tùy chỉnh cho bản sao (tùy chọn)",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/dto.CloneExamRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ExamEnvelope"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/teacher/exams/{id}/publish": {
             "patch": {
                 "security": [
@@ -2996,6 +3052,9 @@ const docTemplate = `{
                 "attempt": {
                     "$ref": "#/definitions/models.ExamAttempt"
                 },
+                "attempt_id": {
+                    "type": "integer"
+                },
                 "attempt_status": {
                     "type": "string"
                 },
@@ -3019,6 +3078,9 @@ const docTemplate = `{
                 },
                 "question_count": {
                     "type": "integer"
+                },
+                "score": {
+                    "type": "number"
                 },
                 "start_time": {
                     "type": "string"
@@ -3288,6 +3350,37 @@ const docTemplate = `{
                 },
                 "pagination": {
                     "$ref": "#/definitions/dto.PaginationMeta"
+                }
+            }
+        },
+        "dto.CloneExamRequest": {
+            "type": "object",
+            "properties": {
+                "classroom_id": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "description": {
+                    "type": "string",
+                    "maxLength": 2000
+                },
+                "duration": {
+                    "type": "integer",
+                    "maximum": 720
+                },
+                "duration_minutes": {
+                    "type": "integer",
+                    "maximum": 720
+                },
+                "end_time": {
+                    "type": "string"
+                },
+                "start_time": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string",
+                    "maxLength": 200
                 }
             }
         },
@@ -3770,6 +3863,9 @@ const docTemplate = `{
                 "attempt": {
                     "$ref": "#/definitions/models.ExamAttempt"
                 },
+                "attempt_id": {
+                    "type": "integer"
+                },
                 "attempt_status": {
                     "type": "string"
                 },
@@ -3781,6 +3877,9 @@ const docTemplate = `{
                 },
                 "question_count": {
                     "type": "integer"
+                },
+                "score": {
+                    "type": "number"
                 },
                 "total_points": {
                     "type": "number"
@@ -5007,6 +5106,9 @@ const docTemplate = `{
         "models.Exam": {
             "type": "object",
             "properties": {
+                "attempt_count": {
+                    "type": "integer"
+                },
                 "classroom_id": {
                     "type": "integer"
                 },

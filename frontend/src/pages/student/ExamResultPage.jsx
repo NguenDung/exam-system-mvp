@@ -15,6 +15,8 @@ export default function ExamResultPage() {
   const [error, setError] = useState('');
 
   const fetchResult = useCallback(async () => {
+    setLoading(true);
+    setError('');
     try {
       const { data: d } = await studentAPI.getResult(attempt_id);
       setData(d);
@@ -35,6 +37,17 @@ export default function ExamResultPage() {
     return (
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-red-200 dark:border-rose-900/60 text-center py-12 px-6 max-w-md mx-auto shadow-sm">
         <p className="text-red-700 dark:text-rose-300 font-medium text-sm">{error}</p>
+        <button onClick={() => navigate('/student')} className="btn-primary mt-4">
+          Quay về trang chủ
+        </button>
+      </div>
+    );
+  }
+
+  if (!data || !data.attempt) {
+    return (
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 text-center py-12 px-6 max-w-md mx-auto shadow-sm">
+        <p className="text-slate-600 dark:text-slate-300 font-medium text-sm">Không có dữ liệu kết quả bài thi.</p>
         <button onClick={() => navigate('/student')} className="btn-primary mt-4">
           Quay về trang chủ
         </button>
