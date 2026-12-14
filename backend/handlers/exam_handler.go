@@ -52,7 +52,8 @@ func (h *ExamHandler) TeacherCreateExam(c *gin.Context) {
 }
 
 // TeacherCloneExam godoc
-// @Summary Tạo bản sao đề thi mới (nháp) kèm toàn bộ câu hỏi từ đề có sẵn
+// @Summary Tái sử dụng đề thi đã có (tạo bản nháp mới) kèm toàn bộ câu hỏi
+// @Description Tạo đề nháp mới (mã đề mới) từ đề nguồn, sao chép toàn bộ câu hỏi/thứ tự/điểm. Đề nguồn (kể cả đã xuất bản) không bị thay đổi. Nếu đề nguồn đã bắt đầu/kết thúc, bản nháp mới tự nhận khung giờ tương lai.
 // @Tags Teacher Exams
 // @Accept json
 // @Produce json

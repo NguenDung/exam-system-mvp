@@ -341,6 +341,12 @@ func (r *gormExamRepository) UpdateExamAtomic(
 		if isLiveNow {
 			return apperror.ErrExamInProgressLocked
 		}
+		// Published Exam Guard: a published exam is immutable even before its start time
+		// and even when no student has attempted it yet. Teachers must reuse (clone) it
+		// to create a new draft for further changes.
+		if exam.Status == "published" {
+			return apperror.ErrExamPublishedLocked
+		}
 
 		// Re-validate time range against current DB values in case of concurrent edits.
 		effectiveStart := exam.StartTime

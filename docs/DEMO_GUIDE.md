@@ -1,7 +1,7 @@
 # Hướng Dẫn Demo Trực Tiếp — Hệ Thống Khảo Thí Trực Tuyến (`exam-system-mvp`)
 
 Tài liệu cầm tay chỉ việc dành cho buổi demo **10–15 phút**, đối chiếu trực tiếp theo mã nguồn thực tế của dự án tại thư mục gốc `exam-system-mvp/`.
-
+ 
 ---
 
 ## 1. Chuẩn bị môi trường
@@ -315,13 +315,13 @@ Bạn sẽ thấy bản ghi log JSON có cùng `"trace_id":"demo-trace-vi-001"`,
 
 ---
 
-### Luồng 4: Khóa đề đã có lượt thi (1A) (~1 phút)
+### Luồng 4: Khóa đề đã xuất bản (1A) & Tái sử dụng đề (~1 phút)
 
-1. Đăng nhập **Giảng viên** (`teacher@test.com`) → vào **Ngân hàng đề thi** → tìm đề `IT2026` (đã có lượt thi của `student2@test.com` ở Luồng 3).
-2. Bấm **Sửa** trên thẻ đề `IT2026`:
-   - **Sửa hợp lệ:** Chỉ đổi **Tên đề thi / môn thi \*** (VD thêm `[Đã kiểm tra]`) → bấm **Lưu thay đổi** → **Thành công** (vì payload chỉ gửi `title`/`description`).
-   - **Sửa bị khóa (`409`):** Bấm **Sửa** lần nữa → đổi **Thời lượng làm bài (phút) \*** từ `15` sang `25` (hoặc sửa **Thời gian kết thúc \*** / bỏ tích **Xuất bản đề thi**) → bấm **Lưu thay đổi** → **Bị chặn** với lỗi `409` (`EXAM_HAS_ATTEMPTS_LOCKED`): *"Đề thi đã có sinh viên làm bài, chỉ được sửa tiêu đề/mô tả và không thể xóa"*.
-3. Bấm **Xóa** trên thẻ đề `IT2026` → trong modal *Xác nhận xóa đề thi*, bấm **Xóa đề thi** → **Bị chặn `409`** với cùng thông báo bảo vệ dữ liệu thi.
+1. Đăng nhập **Giảng viên** (`teacher@test.com`) → vào **Ngân hàng đề thi** → tìm đề `IT2026` (đã xuất bản và đã có lượt thi của `student2@test.com` ở Luồng 3).
+2. Bấm **Sửa** trên thẻ đề `IT2026` → nút bị vô hiệu hóa kèm tooltip: *"Đề thi đã xuất bản nên không thể chỉnh sửa. Hãy dùng Tái sử dụng đề thi..."*. Nếu gọi thẳng API `PUT /api/teacher/exams/{id}` cũng bị chặn `409 EXAM_HAS_ATTEMPTS_LOCKED` (hoặc `409 EXAM_PUBLISHED_LOCKED` với đề đã xuất bản nhưng chưa có lượt thi).
+3. Bấm **Tái sử dụng** trên thẻ đề `IT2026` → modal *Tái sử dụng đề thi* hiển thị sẵn tên mới, thời lượng, lịch thi tương lai và lớp học → bấm **Tái sử dụng đề thi**:
+   - **Kết quả kỳ vọng:** Hệ thống mở trang chi tiết của một **đề nháp mới** (mã đề mới), sao chép toàn bộ câu hỏi từ `IT2026`. Đề gốc `IT2026` không thay đổi. Bản nháp mới có thể thêm/sửa/xóa câu hỏi và xuất bản bình thường.
+4. Bấm **Xóa** trên thẻ đề `IT2026` → trong modal *Xác nhận xóa đề thi*, bấm **Xóa đề thi** → **Bị chặn `409`** với thông báo bảo vệ dữ liệu thi.
 
 ---
 

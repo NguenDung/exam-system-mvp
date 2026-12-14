@@ -293,7 +293,7 @@ Mọi lỗi ứng dụng được quản lý tập trung bằng `*apperror.AppEr
 | **403 Forbidden** | Sai vai trò hoặc vượt phạm vi sở hữu tài nguyên | `FORBIDDEN`, `PERMISSION_DENIED`, `AUTH_INSUFFICIENT_ROLE`, `USER_CANNOT_CHANGE_OWN_ROLE`, `USER_CANNOT_DEMOTE_PRIMARY`, `CLASSROOM_ACCESS_DENIED`, `CLASSROOM_STUDENT_NOT_ENROLLED`, `EXAM_NOT_ENROLLED` |
 | **404 Not Found** | Không tìm thấy route hoặc tài nguyên | `NOT_FOUND`, `ROUTE_NOT_FOUND`, `USER_NOT_FOUND`, `CLASSROOM_NOT_FOUND`, `STUDENT_NOT_FOUND`, `EXAM_NOT_FOUND`, `QUESTION_NOT_FOUND`, `ATTEMPT_NOT_FOUND`, `EXAM_NOT_FOUND_OR_UNPUBLISHED`, `APPEAL_NOT_FOUND`, `SUBMISSION_NOT_FOUND`, `NOTIFICATION_NOT_FOUND` |
 | **405 Method Not Allowed** | Sai HTTP method trên route hợp lệ (`HandleMethodNotAllowed = true`) | `METHOD_NOT_ALLOWED` |
-| **409 Conflict** | Xung đột trạng thái hoặc trùng lặp duy nhất | `CONFLICT`, `AUTH_EMAIL_EXISTS`, `USER_TEACHER_HAS_RESOURCES`, `CLASSROOM_ALREADY_JOINED`, `CLASSROOM_HAS_ACTIVE_EXAMS`, `EXAM_NOT_DRAFT`, `EXAM_HAS_ATTEMPTS_LOCKED`, `EXAM_NOT_PUBLISHED`, `EXAM_NOT_STARTED`, `EXAM_ENDED`, `EXAM_ALREADY_SUBMITTED`, `EXAM_SUBMISSION_WINDOW_CLOSED`, `APPEAL_CLOSED`, `APPEAL_ALREADY_EXISTS`, `APPEAL_BEFORE_EXAM_END` |
+| **409 Conflict** | Xung đột trạng thái hoặc trùng lặp duy nhất | `CONFLICT`, `AUTH_EMAIL_EXISTS`, `USER_TEACHER_HAS_RESOURCES`, `CLASSROOM_ALREADY_JOINED`, `CLASSROOM_HAS_ACTIVE_EXAMS`, `EXAM_NOT_DRAFT`, `EXAM_PUBLISHED_LOCKED`, `EXAM_HAS_ATTEMPTS_LOCKED`, `EXAM_NOT_PUBLISHED`, `EXAM_NOT_STARTED`, `EXAM_ENDED`, `EXAM_ALREADY_SUBMITTED`, `EXAM_SUBMISSION_WINDOW_CLOSED`, `APPEAL_CLOSED`, `APPEAL_ALREADY_EXISTS`, `APPEAL_BEFORE_EXAM_END` |
 | **413 Payload Too Large** | Body vượt quá `SECURITY_MAX_BODY_BYTES` (2MB) | `PAYLOAD_TOO_LARGE` |
 | **422 Unprocessable Entity** | Vi phạm ràng buộc nghiệp vụ chuyên sâu | `UNPROCESSABLE_ENTITY`, `EXAM_NO_QUESTIONS`, `APPEAL_INVALID_CONTENT_LENGTH`, `APPEAL_WINDOW_EXPIRED` |
 | **428 Precondition Required** | Bắt đầu thi khi chưa xác nhận tham gia (`confirmed != true`) | `EXAM_PARTICIPATION_NOT_CONFIRMED` |
@@ -370,9 +370,11 @@ Mọi lỗi ứng dụng được quản lý tập trung bằng `*apperror.AppEr
 
 ### 7.1. Chi tiết 6 Quy tắc Nghiệp vụ & Phân quyền `is_admin`
 
-1. **Quy tắc 1A — Khóa cấu trúc đề thi khi đã có lượt làm bài & Audit Log khi xóa**:
-   - Khi `exam_attempts` cho `exam_id` có số lượng `> 0`, `UpdateExamAtomic` từ chối mọi thay đổi về `duration`, `start_time`, `end_time`, `status`, `classroom_id` (`409 EXAM_HAS_ATTEMPTS_LOCKED` hoặc `EXAM_INVALID_STATE`), chỉ cho phép sửa `title` và `description`.
-   - `DeleteExamAtomic` cấm xóa đề thi đã có sinh viên làm bài (`409 EXAM_HAS_ATTEMPTS_LOCKED`); nếu hợp lệ thì xóa và bắt buộc ghi `AuditLog` với `Action = "DELETE_EXAM"`.
+1. **Quy tắc 1A — Khóa đề thi đã xuất bản / đã có lượt làm bài, Tái sử dụng đề & Audit Log khi xóa**:
+   - Ngay khi `status = published`, `UpdateExamAtomic` từ chối mọi thay đổi (`409 EXAM_PUBLISHED_LOCKED`), kể cả khi chưa tới `start_time`, chưa có lượt làm bài và kể cả chỉ sửa `title`/`description`. Đề `draft` vẫn được sửa bình thường.
+   - Khi `exam_attempts` cho `exam_id` có số lượng `> 0`, hệ thống trả `409 EXAM_HAS_ATTEMPTS_LOCKED` (ưu tiên trước kiểm tra live/published); đề đang diễn ra trả `409 EXAM_IN_PROGRESS_LOCKED`; đề đã kết thúc trả `409 EXAM_ENDED_LOCKED`.
+   - Giáo viên dùng `POST /api/teacher/exams/:id/clone` (**Tái sử dụng đề thi**) để tạo đề `draft` mới với mã đề mới, sao chép toàn bộ câu hỏi/thứ tự/điểm và có thể đặt lịch thi mới; đề nguồn không bị thay đổi. Nếu đề nguồn đã bắt đầu/kết thúc, bản nháp mới tự nhận khung giờ tương lai hợp lệ.
+   - `DeleteExamAtomic` cấm xóa đề thi đã có sinh viên làm bài (`409 EXAM_HAS_ATTEMPTS_LOCKED`) hoặc đang diễn ra (`409 EXAM_IN_PROGRESS_LOCKED`); nếu hợp lệ thì xóa và bắt buộc ghi `AuditLog` với `Action = "DELETE_EXAM"`.
 
 2. **Quy tắc 2A — Single Active Session & Thu hồi phiên khi đổi mật khẩu**:
    - Mỗi lần `Login` thành công sinh một `sessionID` ngẫu nhiên 32 ký tự hex (`utils.GenerateSessionID()`) và gắn cả `sid` (`SessionID`) lẫn `tv` (`TokenVersion`) vào JWT (`HS256`).

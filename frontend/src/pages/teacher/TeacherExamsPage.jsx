@@ -31,7 +31,10 @@ function defaultFutureRange(srcExam) {
   const now = new Date();
   const srcStart = srcExam?.start_time ? new Date(srcExam.start_time) : null;
   const srcEnd = srcExam?.end_time ? new Date(srcExam.end_time) : null;
-  if (srcStart && srcEnd && srcEnd > now) {
+  // Only reuse the source schedule when it is still entirely in the future.
+  // A live/finished exam must get a fresh window, otherwise the reused draft
+  // could accidentally become live immediately after publishing.
+  if (srcStart && srcEnd && srcStart > now && srcEnd > now) {
     return {
       start_time: toLocalDatetimeInputValue(srcStart.toISOString()),
       end_time: toLocalDatetimeInputValue(srcEnd.toISOString()),
@@ -119,7 +122,7 @@ function CreateExamModal({ onClose, onCreated, initialSourceExam = null }) {
         onCreated(data.exam);
       }
     } catch (err) {
-      setError(err.response?.data?.error || (sourceExamId ? 'Tạo bản sao đề thi không thành công' : 'Tạo đề thi không thành công'));
+      setError(err.response?.data?.error || (sourceExamId ? 'Tái sử dụng đề thi không thành công' : 'Tạo đề thi không thành công'));
     } finally {
       setLoading(false);
     }
@@ -130,13 +133,13 @@ function CreateExamModal({ onClose, onCreated, initialSourceExam = null }) {
       <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
         <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-slate-800">
           <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            {initialSourceExam ? `Tạo bản sao từ đề #${initialSourceExam.id}` : 'Tạo đề thi mới'}
+            {initialSourceExam ? `Tái sử dụng đề thi #${initialSourceExam.id}` : 'Tạo đề thi mới'}
           </h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
         </div>
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
-            <label className="label">Sao chép câu hỏi từ đề có sẵn (tùy chọn)</label>
+            <label className="label">Tái sử dụng câu hỏi từ đề có sẵn (tùy chọn)</label>
             <select
               value={sourceExamId}
               onChange={handleSourceExamChange}
@@ -151,7 +154,8 @@ function CreateExamModal({ onClose, onCreated, initialSourceExam = null }) {
             </select>
             {sourceExamId && (
               <p className="mt-1.5 text-xs text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded px-2.5 py-1.5">
-                Toàn bộ câu hỏi của đề nguồn sẽ được sao chép sang bản nháp mới (mã đề mới) để bạn tự do chỉnh sửa trước khi xuất bản.
+                Hệ thống tạo một <strong>bản nháp mới</strong> (mã đề mới) và sao chép toàn bộ câu hỏi từ đề nguồn.
+                Đề nguồn (kể cả đề đã xuất bản) không bị thay đổi. Bạn có thể chỉnh sửa bản nháp trước khi xuất bản.
               </p>
             )}
           </div>
@@ -234,7 +238,7 @@ function CreateExamModal({ onClose, onCreated, initialSourceExam = null }) {
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="btn-secondary">Hủy bỏ</button>
             <button type="submit" disabled={loading} className="btn-primary">
-              {loading ? <Spinner size="sm" /> : null} {sourceExamId ? 'Tạo bản sao đề thi' : 'Tạo đề thi'}
+              {loading ? <Spinner size="sm" /> : null} {sourceExamId ? 'Tái sử dụng đề thi' : 'Tạo đề thi'}
             </button>
           </div>
         </form>
@@ -250,23 +254,28 @@ function EditExamModal({ exam, onClose, onUpdated, onRequestClone }) {
     return () => clearInterval(timer);
   }, []);
 
+  const isPublished = exam.status === 'published';
   const hasAttempts = Number(exam.attempt_count || 0) > 0;
   const isEnded =
-    exam.status === 'published' &&
+    isPublished &&
     Boolean(exam.end_time) &&
     nowMs > new Date(exam.end_time).getTime();
   const isLiveNow =
-    exam.status === 'published' &&
+    isPublished &&
     Boolean(exam.start_time) &&
     Boolean(exam.end_time) &&
     nowMs >= new Date(exam.start_time).getTime() &&
     nowMs <= new Date(exam.end_time).getTime();
-  const isEditLocked = hasAttempts || isLiveNow || isEnded;
+  // Published exams are immutable from the moment they are published, even before
+  // start_time and even with zero attempts. Drafts remain fully editable.
+  const isEditLocked = isPublished || hasAttempts;
   const lockReasonText = isEnded
-    ? 'Đề thi đã kết thúc: toàn bộ thông tin đề thi đã bị khóa vĩnh viễn để bảo toàn kết quả và quyền xem lại bài thi của sinh viên. Hãy dùng nút "Tạo bản sao" để tái sử dụng cho kỳ thi mới.'
-    : hasAttempts
-      ? 'Đề thi đã có sinh viên làm bài: toàn bộ thông tin đề thi (kể cả tiêu đề, mô tả, thời gian, thời lượng, lớp học và trạng thái) đã bị khóa hoàn toàn. Hãy dùng nút "Tạo bản sao" để tạo ca thi mới.'
-      : 'Kỳ thi đang diễn ra: toàn bộ thông tin đề thi đã bị khóa hoàn toàn để đảm bảo công bằng cho thí sinh. Hãy dùng nút "Tạo bản sao" nếu cần tạo đề mới.';
+    ? 'Đề thi đã kết thúc: toàn bộ thông tin đề thi đã bị khóa vĩnh viễn để bảo toàn kết quả và quyền xem lại bài thi của sinh viên. Hãy dùng nút "Tái sử dụng đề thi" để tạo bản nháp mới.'
+    : isLiveNow
+      ? 'Kỳ thi đang diễn ra: toàn bộ thông tin đề thi đã bị khóa hoàn toàn để đảm bảo công bằng cho thí sinh. Hãy dùng nút "Tái sử dụng đề thi" nếu cần tạo đề mới.'
+      : hasAttempts
+        ? 'Đề thi đã có sinh viên làm bài: toàn bộ thông tin đề thi đã bị khóa hoàn toàn. Hãy dùng nút "Tái sử dụng đề thi" để tạo bản nháp mới.'
+        : 'Đề thi đã xuất bản nên không thể chỉnh sửa bất kỳ thông tin nào (kể cả khi chưa tới giờ thi). Hãy dùng nút "Tái sử dụng đề thi" để tạo bản nháp mới nếu cần thay đổi.';
 
   const [form, setForm] = useState({
     title: exam.title || '',
@@ -274,7 +283,6 @@ function EditExamModal({ exam, onClose, onUpdated, onRequestClone }) {
     duration: exam.duration || 30,
     start_time: toLocalDatetimeInputValue(exam.start_time),
     end_time: toLocalDatetimeInputValue(exam.end_time),
-    is_published: exam.status === 'published',
     classroom_id: exam.classroom_id || '',
   });
   const [classes, setClasses] = useState([]);
@@ -321,11 +329,6 @@ function EditExamModal({ exam, onClose, onUpdated, onRequestClone }) {
       const initEnd = toLocalDatetimeInputValue(exam.end_time);
       if (form.end_time && form.end_time !== initEnd) {
         payload.end_time = new Date(form.end_time).toISOString();
-      }
-
-      const nextStatus = form.is_published ? 'published' : 'draft';
-      if (nextStatus !== exam.status) {
-        payload.status = nextStatus;
       }
 
       const nextClassId = form.classroom_id ? parseInt(form.classroom_id, 10) : 0;
@@ -435,27 +438,13 @@ function EditExamModal({ exam, onClose, onUpdated, onRequestClone }) {
               />
             </div>
           </div>
-          <div className="flex items-center gap-2 pt-1">
-            <input
-              id="is_published"
-              name="is_published"
-              type="checkbox"
-              checked={form.is_published}
-              onChange={handleChange}
-              disabled={isEditLocked}
-              className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900 disabled:opacity-60 disabled:cursor-not-allowed"
-            />
-            <label htmlFor="is_published" className="text-sm font-medium text-slate-700 dark:text-slate-300">
-              Xuất bản đề thi (Cho phép sinh viên bắt đầu thi)
-            </label>
-          </div>
           {error && <p className="text-red-600 text-sm">{error}</p>}
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="btn-secondary">Đóng</button>
             {isEditLocked ? (
               onRequestClone ? (
                 <button type="button" onClick={() => onRequestClone(exam)} className="btn-primary">
-                  Tạo bản sao đề thi
+                  Tái sử dụng đề thi
                 </button>
               ) : null
             ) : (
@@ -564,26 +553,30 @@ export default function TeacherExamsPage() {
         <>
         <div className="grid gap-3.5">
           {exams.map((exam) => {
+            const isPublished = exam.status === 'published';
             const hasAttempts = Number(exam.attempt_count || 0) > 0;
             const isEnded =
-              exam.status === 'published' &&
+              isPublished &&
               Boolean(exam.end_time) &&
               nowMs > new Date(exam.end_time).getTime();
             const isLiveNow =
-              exam.status === 'published' &&
+              isPublished &&
               Boolean(exam.start_time) &&
               Boolean(exam.end_time) &&
               nowMs >= new Date(exam.start_time).getTime() &&
               nowMs <= new Date(exam.end_time).getTime();
-            const isEditLocked = hasAttempts || isLiveNow || isEnded;
+            // A published exam is frozen for editing immediately. Drafts stay editable.
+            const isEditLocked = isPublished || hasAttempts;
             const isDeleteLocked = hasAttempts || isLiveNow;
             const editLockTooltip = isEnded
-              ? 'Đề thi đã kết thúc, không thể chỉnh sửa. Hãy dùng Tạo bản sao.'
-              : hasAttempts
-                ? 'Đề thi đã có sinh viên làm bài, không thể chỉnh sửa. Hãy dùng Tạo bản sao.'
-                : isLiveNow
-                  ? 'Kỳ thi đang diễn ra, không thể chỉnh sửa thông tin đề thi.'
-                  : 'Chỉnh sửa thông tin đề thi';
+              ? 'Đề thi đã kết thúc, không thể chỉnh sửa. Hãy dùng Tái sử dụng đề thi.'
+              : isLiveNow
+                ? 'Kỳ thi đang diễn ra, không thể chỉnh sửa thông tin đề thi.'
+                : hasAttempts
+                  ? 'Đề thi đã có sinh viên làm bài, không thể chỉnh sửa. Hãy dùng Tái sử dụng đề thi.'
+                  : isPublished
+                    ? 'Đề thi đã xuất bản nên không thể chỉnh sửa. Hãy dùng Tái sử dụng đề thi để tạo bản nháp mới.'
+                    : 'Chỉnh sửa thông tin đề thi';
             const deleteLockTooltip = hasAttempts
               ? 'Đề thi đã có sinh viên làm bài, không thể xóa.'
               : isLiveNow
@@ -648,9 +641,9 @@ export default function TeacherExamsPage() {
                   <button
                     onClick={() => setCloningExam(exam)}
                     className="btn-secondary btn-sm text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
-                    title="Tạo bản sao nháp mới từ đề thi này để chỉnh sửa và tái sử dụng"
+                    title="Tạo bản nháp mới kèm toàn bộ câu hỏi để chỉnh sửa và tái sử dụng (đề gốc không đổi)"
                   >
-                    Tạo bản sao
+                    Tái sử dụng
                   </button>
                   <button
                     onClick={() => setEditingExam(exam)}

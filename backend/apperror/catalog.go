@@ -190,6 +190,7 @@ var (
 	ErrAttemptNotFound       = clientErr("ATTEMPT_NOT_FOUND", http.StatusNotFound, "err.exam.attempt_not_found")
 	ErrEmailAlreadyInUse     = clientErr("EMAIL_ALREADY_IN_USE", http.StatusConflict, "err.exam.email_in_use")
 	ErrExamNotDraft          = clientErr("EXAM_NOT_DRAFT", http.StatusConflict, "err.exam.not_draft")
+	ErrExamPublishedLocked   = clientErr("EXAM_PUBLISHED_LOCKED", http.StatusConflict, "err.exam.published_locked")
 	ErrExamHasAttemptsLocked = clientErr("EXAM_HAS_ATTEMPTS_LOCKED", http.StatusConflict, "err.exam.has_attempts_locked")
 	ErrExamInProgressLocked  = clientErr("EXAM_IN_PROGRESS_LOCKED", http.StatusConflict, "err.exam.in_progress_locked")
 	ErrExamEndedLocked       = clientErr("EXAM_ENDED_LOCKED", http.StatusConflict, "err.exam.ended_locked")

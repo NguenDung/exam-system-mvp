@@ -202,13 +202,30 @@ func (s *examService) CloneExam(ctx context.Context, teacherID, sourceExamID uin
 		return nil, ErrInvalidDuration
 	}
 
+	now := time.Now()
 	startTime := src.StartTime
 	endTime := src.EndTime
+	// Reusing an exam that already started/finished must not inherit a stale schedule.
+	// Give the new draft a sensible future window; the teacher can still adjust it.
+	if req.StartTime == nil && req.EndTime == nil && !src.StartTime.After(now) {
+		startTime = now.Add(10 * time.Minute)
+		endTime = now.Add(7 * 24 * time.Hour)
+	}
 	if req.StartTime != nil {
 		startTime = *req.StartTime
+		if req.EndTime == nil {
+			span := src.EndTime.Sub(src.StartTime)
+			if span <= 0 {
+				span = 7 * 24 * time.Hour
+			}
+			endTime = startTime.Add(span)
+		}
 	}
 	if req.EndTime != nil {
 		endTime = *req.EndTime
+		if req.StartTime == nil && !endTime.After(startTime) {
+			startTime = endTime.Add(-time.Duration(src.Duration) * time.Minute)
+		}
 	}
 	if !endTime.After(startTime) {
 		return nil, ErrInvalidTimeRange

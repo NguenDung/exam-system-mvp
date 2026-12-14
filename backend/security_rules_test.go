@@ -825,6 +825,143 @@ func TestCloneExam_CopiesQuestionsAsDraft_AndAuditLog(t *testing.T) {
 	}
 }
 
+func TestPublishedExamLock_ForbidsAllEditsBeforeStartEvenWithZeroAttempts(t *testing.T) {
+	srv := setupTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+
+	now := time.Now()
+	wCreate := do(t, srv, "POST", "/api/teacher/exams", teacherToken, gin.H{
+		"title":       "Upcoming Published Exam",
+		"description": "Original description",
+		"duration":    30,
+		"start_time":  now.Add(1 * time.Hour),
+		"end_time":    now.Add(3 * time.Hour),
+	})
+	if wCreate.Code != http.StatusCreated {
+		t.Fatalf("create exam: want 201, got %d (%s)", wCreate.Code, wCreate.Body.String())
+	}
+	examID := uint(parseJSON(t, wCreate)["exam"].(map[string]interface{})["id"].(float64))
+
+	wQ := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions", examID), teacherToken, gin.H{
+		"questions": []gin.H{
+			{"prompt": "Published lock Q?", "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "correct_option": "A", "points": 1},
+		},
+	})
+	if wQ.Code != http.StatusCreated {
+		t.Fatalf("add question: want 201, got %d (%s)", wQ.Code, wQ.Body.String())
+	}
+	qID := uint(parseJSON(t, wQ)["questions"].([]interface{})[0].(map[string]interface{})["id"].(float64))
+
+	if wPub := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/exams/%d/publish", examID), teacherToken, nil); wPub.Code != http.StatusOK {
+		t.Fatalf("publish exam: want 200, got %d (%s)", wPub.Code, wPub.Body.String())
+	}
+
+	// The exam is published, in the future, and has 0 attempts: every metadata edit must be rejected.
+	payloads := []struct {
+		name string
+		body gin.H
+	}{
+		{"title", gin.H{"title": "Changed Title"}},
+		{"description", gin.H{"description": "Changed Description"}},
+		{"duration", gin.H{"duration": 60}},
+		{"start_time", gin.H{"start_time": now.Add(2 * time.Hour)}},
+		{"end_time", gin.H{"end_time": now.Add(4 * time.Hour)}},
+		{"status_draft", gin.H{"status": "draft"}},
+		{"classroom_id", gin.H{"classroom_id": 0}},
+		{"empty_body", gin.H{}},
+	}
+	for _, tc := range payloads {
+		w := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/exams/%d", examID), teacherToken, tc.body)
+		if w.Code != http.StatusConflict || parseJSON(t, w)["code"] != "EXAM_PUBLISHED_LOCKED" {
+			t.Errorf("update %s on published upcoming exam: want 409 EXAM_PUBLISHED_LOCKED, got %d (%s)", tc.name, w.Code, w.Body.String())
+		}
+	}
+
+	// Questions are also frozen once the exam is published.
+	wUpdQ := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/questions/%d", qID), teacherToken, gin.H{
+		"prompt": "Tampered?", "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "correct_option": "B", "points": 1,
+	})
+	if wUpdQ.Code != http.StatusConflict || parseJSON(t, wUpdQ)["code"] != "EXAM_NOT_DRAFT" {
+		t.Fatalf("update question on published exam: want 409 EXAM_NOT_DRAFT, got %d (%s)", wUpdQ.Code, wUpdQ.Body.String())
+	}
+	wAddQ := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions", examID), teacherToken, gin.H{
+		"questions": []gin.H{
+			{"prompt": "Extra?", "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "correct_option": "A", "points": 1},
+		},
+	})
+	if wAddQ.Code != http.StatusConflict || parseJSON(t, wAddQ)["code"] != "EXAM_NOT_DRAFT" {
+		t.Fatalf("add question on published exam: want 409 EXAM_NOT_DRAFT, got %d (%s)", wAddQ.Code, wAddQ.Body.String())
+	}
+	wDelQ := do(t, srv, "DELETE", fmt.Sprintf("/api/teacher/questions/%d", qID), teacherToken, nil)
+	if wDelQ.Code != http.StatusConflict || parseJSON(t, wDelQ)["code"] != "EXAM_NOT_DRAFT" {
+		t.Fatalf("delete question on published exam: want 409 EXAM_NOT_DRAFT, got %d (%s)", wDelQ.Code, wDelQ.Body.String())
+	}
+
+	// Reuse (clone) must remain available and create an editable draft with fresh questions.
+	wClone := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/clone", examID), teacherToken, gin.H{
+		"title":      "Reused Published Exam",
+		"start_time": now.Add(24 * time.Hour),
+		"end_time":   now.Add(26 * time.Hour),
+	})
+	if wClone.Code != http.StatusCreated {
+		t.Fatalf("clone published upcoming exam: want 201, got %d (%s)", wClone.Code, wClone.Body.String())
+	}
+	cloned := parseJSON(t, wClone)["exam"].(map[string]interface{})
+	if cloned["status"].(string) != "draft" {
+		t.Fatalf("cloned exam must be a draft, got %v", cloned["status"])
+	}
+	if len(cloned["questions"].([]interface{})) != 1 {
+		t.Fatalf("cloned exam must copy the source questions")
+	}
+	clonedID := uint(cloned["id"].(float64))
+	wEditClone := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/exams/%d", clonedID), teacherToken, gin.H{"title": "Edited Reused Exam"})
+	if wEditClone.Code != http.StatusOK {
+		t.Fatalf("edit cloned draft: want 200, got %d (%s)", wEditClone.Code, wEditClone.Body.String())
+	}
+}
+
+func TestCloneExam_FromEndedSourceGetsFreshFutureSchedule(t *testing.T) {
+	srv := setupTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+
+	now := time.Now()
+	wCreate := do(t, srv, "POST", "/api/teacher/exams", teacherToken, gin.H{
+		"title":      "Old Ended Exam",
+		"duration":   30,
+		"start_time": now.Add(-5 * time.Hour),
+		"end_time":   now.Add(-2 * time.Hour),
+	})
+	if wCreate.Code != http.StatusCreated {
+		t.Fatalf("create ended exam: want 201, got %d (%s)", wCreate.Code, wCreate.Body.String())
+	}
+	examID := uint(parseJSON(t, wCreate)["exam"].(map[string]interface{})["id"].(float64))
+	do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions", examID), teacherToken, gin.H{
+		"questions": []gin.H{
+			{"prompt": "Old Q?", "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "correct_option": "A", "points": 1},
+		},
+	})
+
+	wClone := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/clone", examID), teacherToken, nil)
+	if wClone.Code != http.StatusCreated {
+		t.Fatalf("clone ended exam without schedule: want 201, got %d (%s)", wClone.Code, wClone.Body.String())
+	}
+	cloned := parseJSON(t, wClone)["exam"].(map[string]interface{})
+	clonedStart, err := time.Parse(time.RFC3339Nano, cloned["start_time"].(string))
+	if err != nil {
+		t.Fatalf("parse cloned start_time: %v", err)
+	}
+	clonedEnd, err := time.Parse(time.RFC3339Nano, cloned["end_time"].(string))
+	if err != nil {
+		t.Fatalf("parse cloned end_time: %v", err)
+	}
+	if !clonedStart.After(time.Now().Add(-time.Minute)) {
+		t.Fatalf("reused draft inherited a stale start_time: %v", clonedStart)
+	}
+	if !clonedEnd.After(clonedStart) {
+		t.Fatalf("reused draft has invalid schedule: start=%v end=%v", clonedStart, clonedEnd)
+	}
+}
+
 func TestLiveExamLock_ForbidsScheduleEditAndDeleteWhileLiveEvenWithZeroAttempts(t *testing.T) {
 	srv := setupTestServer(t)
 	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")

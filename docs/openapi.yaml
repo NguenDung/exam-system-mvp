@@ -1809,7 +1809,7 @@ paths:
                 $ref: '#/components/schemas/dto.ErrorResponse'
   /api/teacher/exams/{id}/clone:
     post:
-      summary: Tạo bản sao đề thi mới (nháp) kèm toàn bộ câu hỏi từ đề có sẵn
+      summary: Tái sử dụng đề thi đã có (tạo bản nháp mới) kèm toàn bộ câu hỏi
       tags:
       - Teacher Exams
       security:
