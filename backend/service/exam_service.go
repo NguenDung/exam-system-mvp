@@ -21,30 +21,43 @@ import (
 )
 
 var (
-	ErrExamNotFound        = apperror.ErrExamNotFound
-	ErrQuestionNotFound    = apperror.ErrQuestionNotFound
-	ErrAttemptNotFound     = apperror.ErrAttemptNotFound
-	ErrPermissionDenied    = apperror.ErrPermissionDenied
-	ErrEmailAlreadyInUse   = apperror.ErrEmailAlreadyInUse
-	ErrExamNotDraft        = apperror.ErrExamNotDraft
-	ErrInvalidTimeRange    = apperror.ErrInvalidTimeRange
-	ErrNoQuestionsInExam   = apperror.ErrNoQuestionsInExam
-	ErrInvalidDuration     = apperror.ErrInvalidDuration
-	ErrInvalidClassroom    = apperror.ErrInvalidClassroom
-	ErrInvalidExamStatus   = apperror.ErrInvalidExamStatus
-	ErrInvalidExamState    = apperror.ErrInvalidExamState
-	ErrInvalidTitle        = apperror.ErrInvalidTitle
-	ErrEmptyQuestions      = apperror.ErrEmptyQuestions
-	ErrInvalidQuestion     = apperror.ErrInvalidQuestion
-	ErrInvalidCorrectOpt   = apperror.ErrInvalidCorrectOpt
-	ErrInvalidScore        = apperror.ErrInvalidScore
-	ErrAttemptNotCompleted = apperror.ErrAttemptNotCompleted
-	ErrInvalidStudentName  = apperror.ErrInvalidStudentName
-	ErrInvalidPasswordLen  = apperror.ErrInvalidPassword
+	ErrExamNotFound             = apperror.ErrExamNotFound
+	ErrQuestionNotFound         = apperror.ErrQuestionNotFound
+	ErrQuestionBankItemNotFound = apperror.ErrQuestionBankItemNotFound
+	ErrAttemptNotFound          = apperror.ErrAttemptNotFound
+	ErrPermissionDenied         = apperror.ErrPermissionDenied
+	ErrEmailAlreadyInUse        = apperror.ErrEmailAlreadyInUse
+	ErrExamNotDraft             = apperror.ErrExamNotDraft
+	ErrInvalidTimeRange         = apperror.ErrInvalidTimeRange
+	ErrNoQuestionsInExam        = apperror.ErrNoQuestionsInExam
+	ErrInvalidDuration          = apperror.ErrInvalidDuration
+	ErrInvalidClassroom         = apperror.ErrInvalidClassroom
+	ErrInvalidExamStatus        = apperror.ErrInvalidExamStatus
+	ErrInvalidExamState         = apperror.ErrInvalidExamState
+	ErrInvalidTitle             = apperror.ErrInvalidTitle
+	ErrEmptyQuestions           = apperror.ErrEmptyQuestions
+	ErrInvalidQuestion          = apperror.ErrInvalidQuestion
+	ErrInvalidCorrectOpt        = apperror.ErrInvalidCorrectOpt
+	ErrInvalidDifficulty        = apperror.ErrInvalidDifficulty
+	ErrInvalidScore             = apperror.ErrInvalidScore
+	ErrAttemptNotCompleted      = apperror.ErrAttemptNotCompleted
+	ErrInvalidStudentName       = apperror.ErrInvalidStudentName
+	ErrInvalidPasswordLen       = apperror.ErrInvalidPassword
 )
 
 func isValidOption(opt string) bool {
 	return opt == "A" || opt == "B" || opt == "C" || opt == "D"
+}
+
+func normalizeDifficulty(raw string) (string, error) {
+	d := strings.ToLower(strings.TrimSpace(raw))
+	if d == "" {
+		return models.DifficultyMedium, nil
+	}
+	if d != models.DifficultyEasy && d != models.DifficultyMedium && d != models.DifficultyHard {
+		return "", ErrInvalidDifficulty
+	}
+	return d, nil
 }
 
 type ExamService interface {
@@ -59,6 +72,15 @@ type ExamService interface {
 	AddQuestions(ctx context.Context, teacherID, examID uint, questions []dto.QuestionDTO) ([]models.Question, error)
 	UpdateQuestion(ctx context.Context, teacherID, questionID uint, q dto.QuestionDTO) (*models.Question, error)
 	DeleteQuestion(ctx context.Context, teacherID, questionID uint) error
+	ListReusableQuestions(ctx context.Context, teacherID uint, query dto.TeacherQuestionsListQuery) ([]dto.TeacherReusableQuestionItem, int64, error)
+	CopyQuestionsToExam(ctx context.Context, teacherID, targetExamID uint, req dto.CopyQuestionsRequest) ([]models.Question, error)
+
+	ListQuestionBank(ctx context.Context, teacherID uint, query dto.QuestionBankListQuery) ([]models.QuestionBankItem, int64, []string, error)
+	CreateQuestionBankItem(ctx context.Context, teacherID uint, req dto.QuestionBankItemDTO) (*models.QuestionBankItem, error)
+	BulkCreateQuestionBankItems(ctx context.Context, teacherID uint, items []dto.QuestionBankItemDTO) ([]models.QuestionBankItem, error)
+	UpdateQuestionBankItem(ctx context.Context, teacherID, itemID uint, req dto.QuestionBankItemDTO) (*models.QuestionBankItem, error)
+	DeleteQuestionBankItem(ctx context.Context, teacherID, itemID uint) error
+	SaveExamQuestionsToBank(ctx context.Context, teacherID, examID uint, req dto.SaveExamQuestionsToBankRequest) ([]models.QuestionBankItem, error)
 
 	GetResults(ctx context.Context, teacherID, examID uint) (*dto.ExamResultsResponse, error)
 	ExportResultsCSV(ctx context.Context, teacherID, examID uint) ([]byte, string, error)
@@ -210,6 +232,21 @@ func (s *examService) CloneExam(ctx context.Context, teacherID, sourceExamID uin
 	if req.EndTime != nil {
 		endTime = *req.EndTime
 	}
+	if req.StartTime == nil && req.EndTime == nil {
+		now := time.Now()
+		if !startTime.After(now) || !endTime.After(now) {
+			window := src.EndTime.Sub(src.StartTime)
+			minWindow := time.Duration(duration) * time.Minute
+			if window < minWindow {
+				window = minWindow
+			}
+			if window < time.Hour {
+				window = 7 * 24 * time.Hour
+			}
+			startTime = now.Add(10 * time.Minute)
+			endTime = startTime.Add(window)
+		}
+	}
 	if !endTime.After(startTime) {
 		return nil, ErrInvalidTimeRange
 	}
@@ -356,7 +393,7 @@ func (s *examService) UpdateExam(ctx context.Context, teacherID, examID uint, re
 		return nil, ErrInvalidTimeRange
 	}
 
-	var checkPublish, checkUnpublish bool
+	var checkPublish bool
 	if req.Status != nil {
 		status := strings.ToLower(strings.TrimSpace(*req.Status))
 		if status != "draft" && status != "published" {
@@ -364,9 +401,6 @@ func (s *examService) UpdateExam(ctx context.Context, teacherID, examID uint, re
 		}
 		if status == "published" {
 			checkPublish = true
-		}
-		if status == "draft" {
-			checkUnpublish = true
 		}
 		updates["status"] = status
 	}
@@ -391,7 +425,7 @@ func (s *examService) UpdateExam(ctx context.Context, teacherID, examID uint, re
 	if len(updates) == 0 && exam.Status == "draft" {
 		return exam, nil
 	}
-	return s.examRepo.UpdateExamAtomic(ctx, teacherID, examID, updates, checkPublish, checkUnpublish)
+	return s.examRepo.UpdateExamAtomic(ctx, teacherID, examID, updates, checkPublish)
 }
 
 func (s *examService) DeleteExam(ctx context.Context, teacherID, examID uint) error {
@@ -469,6 +503,163 @@ func (s *examService) UpdateQuestion(ctx context.Context, teacherID, questionID 
 
 func (s *examService) DeleteQuestion(ctx context.Context, teacherID, questionID uint) error {
 	return s.examRepo.DeleteQuestionIfDraft(ctx, teacherID, questionID)
+}
+
+func (s *examService) ListReusableQuestions(ctx context.Context, teacherID uint, query dto.TeacherQuestionsListQuery) ([]dto.TeacherReusableQuestionItem, int64, error) {
+	query.Normalize(20)
+	rows, total, err := s.examRepo.ListReusableExamQuestions(ctx, teacherID, repository.ReusableQuestionFilter{
+		Query:         query.Query,
+		ExamID:        query.ExamID,
+		ExcludeExamID: query.ExcludeExamID,
+		Page:          query.Page,
+		PageSize:      query.EffectivePageSize(),
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	items := make([]dto.TeacherReusableQuestionItem, len(rows))
+	for i, r := range rows {
+		items[i] = dto.TeacherReusableQuestionItem{
+			ID:            r.ID,
+			ExamID:        r.ExamID,
+			ExamCode:      r.ExamCode,
+			ExamTitle:     r.ExamTitle,
+			ExamStatus:    r.ExamStatus,
+			SortOrder:     r.SortOrder,
+			Prompt:        r.Prompt,
+			OptionA:       r.OptionA,
+			OptionB:       r.OptionB,
+			OptionC:       r.OptionC,
+			OptionD:       r.OptionD,
+			CorrectOption: r.CorrectOption,
+			Points:        r.Points,
+			CreatedAt:     r.CreatedAt,
+		}
+	}
+	return items, total, nil
+}
+
+func (s *examService) CopyQuestionsToExam(ctx context.Context, teacherID, targetExamID uint, req dto.CopyQuestionsRequest) ([]models.Question, error) {
+	if len(req.QuestionIDs) == 0 && len(req.BankItemIDs) == 0 {
+		return nil, ErrEmptyQuestions
+	}
+	return s.examRepo.CopyQuestionsToExamIfDraft(ctx, teacherID, targetExamID, req.QuestionIDs, req.BankItemIDs)
+}
+
+func (s *examService) validateQuestionBankItemDTO(teacherID uint, q dto.QuestionBankItemDTO) (models.QuestionBankItem, error) {
+	prompt := strings.TrimSpace(q.Prompt)
+	optA := strings.TrimSpace(q.OptionA)
+	optB := strings.TrimSpace(q.OptionB)
+	optC := strings.TrimSpace(q.OptionC)
+	optD := strings.TrimSpace(q.OptionD)
+	if prompt == "" || optA == "" || optB == "" || optC == "" || optD == "" {
+		return models.QuestionBankItem{}, ErrInvalidQuestion
+	}
+	correctOpt := strings.ToUpper(strings.TrimSpace(q.CorrectOption))
+	if !isValidOption(correctOpt) {
+		return models.QuestionBankItem{}, ErrInvalidCorrectOpt
+	}
+	diff, err := normalizeDifficulty(q.Difficulty)
+	if err != nil {
+		return models.QuestionBankItem{}, err
+	}
+	pts := q.Points
+	if pts <= 0 {
+		pts = 1.0
+	}
+	cat := strings.TrimSpace(q.Category)
+	if runes := []rune(cat); len(runes) > 120 {
+		cat = string(runes[:120])
+	}
+	return models.QuestionBankItem{
+		TeacherID:     teacherID,
+		Category:      cat,
+		Difficulty:    diff,
+		Prompt:        prompt,
+		OptionA:       optA,
+		OptionB:       optB,
+		OptionC:       optC,
+		OptionD:       optD,
+		CorrectOption: correctOpt,
+		Points:        pts,
+	}, nil
+}
+
+func (s *examService) ListQuestionBank(ctx context.Context, teacherID uint, query dto.QuestionBankListQuery) ([]models.QuestionBankItem, int64, []string, error) {
+	query.Normalize(20)
+	diff := ""
+	if strings.TrimSpace(query.Difficulty) != "" {
+		var err error
+		diff, err = normalizeDifficulty(query.Difficulty)
+		if err != nil {
+			return nil, 0, nil, err
+		}
+	}
+	return s.examRepo.ListQuestionBankItems(ctx, teacherID, repository.QuestionBankFilter{
+		Query:      query.Query,
+		Category:   query.Category,
+		Difficulty: diff,
+		Page:       query.Page,
+		PageSize:   query.EffectivePageSize(),
+	})
+}
+
+func (s *examService) CreateQuestionBankItem(ctx context.Context, teacherID uint, req dto.QuestionBankItemDTO) (*models.QuestionBankItem, error) {
+	item, err := s.validateQuestionBankItemDTO(teacherID, req)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.examRepo.CreateQuestionBankItem(ctx, &item); err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+func (s *examService) BulkCreateQuestionBankItems(ctx context.Context, teacherID uint, reqItems []dto.QuestionBankItemDTO) ([]models.QuestionBankItem, error) {
+	if len(reqItems) == 0 {
+		return nil, ErrEmptyQuestions
+	}
+	items := make([]models.QuestionBankItem, 0, len(reqItems))
+	for _, q := range reqItems {
+		item, err := s.validateQuestionBankItemDTO(teacherID, q)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return s.examRepo.BulkCreateQuestionBankItems(ctx, items)
+}
+
+func (s *examService) UpdateQuestionBankItem(ctx context.Context, teacherID, itemID uint, req dto.QuestionBankItemDTO) (*models.QuestionBankItem, error) {
+	validated, err := s.validateQuestionBankItemDTO(teacherID, req)
+	if err != nil {
+		return nil, err
+	}
+	return s.examRepo.UpdateQuestionBankItem(ctx, teacherID, itemID, func(item *models.QuestionBankItem) {
+		item.Category = validated.Category
+		item.Difficulty = validated.Difficulty
+		item.Prompt = validated.Prompt
+		item.OptionA = validated.OptionA
+		item.OptionB = validated.OptionB
+		item.OptionC = validated.OptionC
+		item.OptionD = validated.OptionD
+		item.CorrectOption = validated.CorrectOption
+		if req.Points > 0 {
+			item.Points = validated.Points
+		}
+	})
+}
+
+func (s *examService) DeleteQuestionBankItem(ctx context.Context, teacherID, itemID uint) error {
+	return s.examRepo.DeleteQuestionBankItem(ctx, teacherID, itemID)
+}
+
+func (s *examService) SaveExamQuestionsToBank(ctx context.Context, teacherID, examID uint, req dto.SaveExamQuestionsToBankRequest) ([]models.QuestionBankItem, error) {
+	diff, err := normalizeDifficulty(req.Difficulty)
+	if err != nil {
+		return nil, err
+	}
+	return s.examRepo.SaveExamQuestionsToBankAtomic(ctx, teacherID, examID, req.QuestionIDs, req.Category, diff)
 }
 
 func (s *examService) GetResults(ctx context.Context, teacherID, examID uint) (*dto.ExamResultsResponse, error) {

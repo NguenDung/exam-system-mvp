@@ -87,71 +87,137 @@ func SeedData(db *gorm.DB, primaryTeacherEmail ...string) {
 		slog.Error("Seed failed to count sample questions", slog.Any("error", err))
 		return
 	}
-	if questionCount > 0 {
-		slog.Info("Seed data ready", slog.String("exam_code", exam.ExamCode), slog.Uint64("exam_id", uint64(exam.ID)))
-		return
+	if questionCount == 0 {
+		questions := []Question{
+			{
+				ExamID:        exam.ID,
+				SortOrder:     1,
+				Prompt:        "Giao thức nào được sử dụng để truyền tải trang web an toàn (mã hóa) qua Internet?",
+				OptionA:       "HTTP",
+				OptionB:       "FTP",
+				OptionC:       "HTTPS",
+				OptionD:       "SMTP",
+				CorrectOption: "C",
+				Points:        1.0,
+			},
+			{
+				ExamID:        exam.ID,
+				SortOrder:     2,
+				Prompt:        "Trong HTML5, thẻ nào dùng để nhúng video vào trang web?",
+				OptionA:       "<media>",
+				OptionB:       "<video>",
+				OptionC:       "<embed>",
+				OptionD:       "<stream>",
+				CorrectOption: "B",
+				Points:        1.0,
+			},
+			{
+				ExamID:        exam.ID,
+				SortOrder:     3,
+				Prompt:        "Mô hình OSI có bao nhiêu tầng (layer)?",
+				OptionA:       "4",
+				OptionB:       "5",
+				OptionC:       "6",
+				OptionD:       "7",
+				CorrectOption: "D",
+				Points:        1.0,
+			},
+			{
+				ExamID:        exam.ID,
+				SortOrder:     4,
+				Prompt:        "Trong CSS, thuộc tính nào dùng để thay đổi màu nền của phần tử?",
+				OptionA:       "color",
+				OptionB:       "background-color",
+				OptionC:       "bg-color",
+				OptionD:       "fill",
+				CorrectOption: "B",
+				Points:        1.0,
+			},
+			{
+				ExamID:        exam.ID,
+				SortOrder:     5,
+				Prompt:        "DNS (Domain Name System) có chức năng chính là gì?",
+				OptionA:       "Mã hóa dữ liệu truyền tải trên mạng",
+				OptionB:       "Phân chia băng thông giữa các máy tính",
+				OptionC:       "Chuyển đổi tên miền thành địa chỉ IP",
+				OptionD:       "Quản lý kết nối VPN",
+				CorrectOption: "C",
+				Points:        1.0,
+			},
+		}
+		if err := db.Create(&questions).Error; err != nil {
+			slog.Error("Seed failed to create sample questions", slog.Any("error", err))
+			return
+		}
 	}
 
-	questions := []Question{
-		{
-			ExamID:        exam.ID,
-			SortOrder:     1,
-			Prompt:        "Giao thức nào được sử dụng để truyền tải trang web an toàn (mã hóa) qua Internet?",
-			OptionA:       "HTTP",
-			OptionB:       "FTP",
-			OptionC:       "HTTPS",
-			OptionD:       "SMTP",
-			CorrectOption: "C",
-			Points:        1.0,
-		},
-		{
-			ExamID:        exam.ID,
-			SortOrder:     2,
-			Prompt:        "Trong HTML5, thẻ nào dùng để nhúng video vào trang web?",
-			OptionA:       "<media>",
-			OptionB:       "<video>",
-			OptionC:       "<embed>",
-			OptionD:       "<stream>",
-			CorrectOption: "B",
-			Points:        1.0,
-		},
-		{
-			ExamID:        exam.ID,
-			SortOrder:     3,
-			Prompt:        "Mô hình OSI có bao nhiêu tầng (layer)?",
-			OptionA:       "4",
-			OptionB:       "5",
-			OptionC:       "6",
-			OptionD:       "7",
-			CorrectOption: "D",
-			Points:        1.0,
-		},
-		{
-			ExamID:        exam.ID,
-			SortOrder:     4,
-			Prompt:        "Trong CSS, thuộc tính nào dùng để thay đổi màu nền của phần tử?",
-			OptionA:       "color",
-			OptionB:       "background-color",
-			OptionC:       "bg-color",
-			OptionD:       "fill",
-			CorrectOption: "B",
-			Points:        1.0,
-		},
-		{
-			ExamID:        exam.ID,
-			SortOrder:     5,
-			Prompt:        "DNS (Domain Name System) có chức năng chính là gì?",
-			OptionA:       "Mã hóa dữ liệu truyền tải trên mạng",
-			OptionB:       "Phân chia băng thông giữa các máy tính",
-			OptionC:       "Chuyển đổi tên miền thành địa chỉ IP",
-			OptionD:       "Quản lý kết nối VPN",
-			CorrectOption: "C",
-			Points:        1.0,
-		},
-	}
-	if err := db.Create(&questions).Error; err != nil {
-		slog.Error("Seed failed to create sample questions", slog.Any("error", err))
-		return
+	var bankCount int64
+	if err := db.Model(&QuestionBankItem{}).Where("teacher_id = ?", teacher.ID).Count(&bankCount).Error; err == nil && bankCount == 0 {
+		bankItems := []QuestionBankItem{
+			{
+				TeacherID:     teacher.ID,
+				Category:      "Mạng máy tính",
+				Difficulty:    DifficultyEasy,
+				Prompt:        "Cổng (port) mặc định của giao thức HTTPS là bao nhiêu?",
+				OptionA:       "21",
+				OptionB:       "80",
+				OptionC:       "443",
+				OptionD:       "8080",
+				CorrectOption: "C",
+				Points:        1.0,
+			},
+			{
+				TeacherID:     teacher.ID,
+				Category:      "Mạng máy tính",
+				Difficulty:    DifficultyMedium,
+				Prompt:        "Giao thức tầng vận chuyển nào đảm bảo truyền dữ liệu tin cậy theo thứ tự (connection-oriented)?",
+				OptionA:       "UDP",
+				OptionB:       "TCP",
+				OptionC:       "ICMP",
+				OptionD:       "ARP",
+				CorrectOption: "B",
+				Points:        1.0,
+			},
+			{
+				TeacherID:     teacher.ID,
+				Category:      "Lập trình Web",
+				Difficulty:    DifficultyEasy,
+				Prompt:        "Mã trạng thái HTTP 409 Conflict thường biểu thị điều gì?",
+				OptionA:       "Không tìm thấy tài nguyên",
+				OptionB:       "Xung đột trạng thái dữ liệu hiện tại của tài nguyên",
+				OptionC:       "Chưa đăng nhập xác thực",
+				OptionD:       "Lỗi máy chủ nội bộ",
+				CorrectOption: "B",
+				Points:        1.0,
+			},
+			{
+				TeacherID:     teacher.ID,
+				Category:      "Cơ sở dữ liệu",
+				Difficulty:    DifficultyMedium,
+				Prompt:        "Trong PostgreSQL, mệnh đề SELECT ... FOR UPDATE dùng để làm gì trong giao dịch?",
+				OptionA:       "Tăng tốc độ đọc bảng không cần khóa",
+				OptionB:       "Khóa độc quyền các dòng được chọn cho đến khi kết thúc transaction",
+				OptionC:       "Tự động tạo chỉ mục (index) cho bảng",
+				OptionD:       "Xóa các dòng trùng lặp trước khi cập nhật",
+				CorrectOption: "B",
+				Points:        2.0,
+			},
+			{
+				TeacherID:     teacher.ID,
+				Category:      "An toàn thông tin",
+				Difficulty:    DifficultyHard,
+				Prompt:        "Biện pháp nào sau đây phòng chống trực tiếp tấn công SQL Injection ở tầng truy vấn?",
+				OptionA:       "Mã hóa Base64 toàn bộ chuỗi đầu vào",
+				OptionB:       "Sử dụng Prepared Statements / Parameterized Queries",
+				OptionC:       "Ẩn thông báo lỗi HTTP 500 trên trình duyệt",
+				OptionD:       "Đổi cổng kết nối cơ sở dữ liệu mặc định",
+				CorrectOption: "B",
+				Points:        2.0,
+			},
+		}
+		if err := db.Create(&bankItems).Error; err != nil {
+			slog.Warn("Seed failed to create sample question bank items", slog.Any("error", err))
+		}
 	}
 
 	slog.Info("Seed data ready", slog.String("exam_code", exam.ExamCode), slog.Uint64("exam_id", uint64(exam.ID)))

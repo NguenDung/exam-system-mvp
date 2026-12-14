@@ -1,6 +1,7 @@
 .git
 .env
 *.log
+logs/
 exam_mvp.db
 exam_mvp.db-*
 bin/

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { teacherAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import { getServerNowMs } from '../../api/axios';
@@ -28,17 +28,20 @@ function StatusBadge({ status }) {
 }
 
 function defaultFutureRange(srcExam) {
-  const now = new Date();
-  const srcStart = srcExam?.start_time ? new Date(srcExam.start_time) : null;
-  const srcEnd = srcExam?.end_time ? new Date(srcExam.end_time) : null;
-  if (srcStart && srcEnd && srcEnd > now) {
+  const nowMs = getServerNowMs();
+  const srcStartMs = srcExam?.start_time ? new Date(srcExam.start_time).getTime() : NaN;
+  const srcEndMs = srcExam?.end_time ? new Date(srcExam.end_time).getTime() : NaN;
+  if (!Number.isNaN(srcStartMs) && !Number.isNaN(srcEndMs) && srcStartMs > nowMs && srcEndMs > srcStartMs) {
     return {
-      start_time: toLocalDatetimeInputValue(srcStart.toISOString()),
-      end_time: toLocalDatetimeInputValue(srcEnd.toISOString()),
+      start_time: toLocalDatetimeInputValue(new Date(srcStartMs).toISOString()),
+      end_time: toLocalDatetimeInputValue(new Date(srcEndMs).toISOString()),
     };
   }
-  const start = new Date(now.getTime() + 10 * 60 * 1000);
-  const end = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+  const durationMs = Math.max(Number(srcExam?.duration || 30), 15) * 60 * 1000;
+  const srcWindowMs = !Number.isNaN(srcStartMs) && !Number.isNaN(srcEndMs) ? srcEndMs - srcStartMs : 0;
+  const windowMs = srcWindowMs >= Math.max(durationMs, 60 * 60 * 1000) ? srcWindowMs : 7 * 24 * 60 * 60 * 1000;
+  const start = new Date(nowMs + 10 * 60 * 1000);
+  const end = new Date(start.getTime() + windowMs);
   return {
     start_time: toLocalDatetimeInputValue(start.toISOString()),
     end_time: toLocalDatetimeInputValue(end.toISOString()),
@@ -47,15 +50,27 @@ function defaultFutureRange(srcExam) {
 
 function CreateExamModal({ onClose, onCreated, initialSourceExam = null }) {
   const initialTimes = initialSourceExam ? defaultFutureRange(initialSourceExam) : { start_time: '', end_time: '' };
+  const initialAutoFilled = initialSourceExam
+    ? {
+        title: `[Bản sao] ${initialSourceExam.title || ''}`.slice(0, 200),
+        description: initialSourceExam.description || '',
+        duration: initialSourceExam.duration || 30,
+        start_time: initialTimes.start_time,
+        end_time: initialTimes.end_time,
+        classroom_id: initialSourceExam.classroom_id ? String(initialSourceExam.classroom_id) : '',
+      }
+    : null;
+
+  const autoFilledRef = useRef(initialAutoFilled);
   const [sourceExamId, setSourceExamId] = useState(initialSourceExam ? String(initialSourceExam.id) : '');
   const [existingExams, setExistingExams] = useState([]);
   const [form, setForm] = useState({
-    title: initialSourceExam ? `[Bản sao] ${initialSourceExam.title || ''}`.slice(0, 200) : '',
-    description: initialSourceExam?.description || '',
-    duration: initialSourceExam?.duration || 30,
-    start_time: initialTimes.start_time,
-    end_time: initialTimes.end_time,
-    classroom_id: initialSourceExam?.classroom_id ? String(initialSourceExam.classroom_id) : '',
+    title: initialAutoFilled?.title || '',
+    description: initialAutoFilled?.description || '',
+    duration: initialAutoFilled?.duration || 30,
+    start_time: initialAutoFilled?.start_time || '',
+    end_time: initialAutoFilled?.end_time || '',
+    classroom_id: initialAutoFilled?.classroom_id || '',
   });
   const [classes, setClasses] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -69,19 +84,41 @@ function CreateExamModal({ onClose, onCreated, initialSourceExam = null }) {
   const handleSourceExamChange = (e) => {
     const selectedId = e.target.value;
     setSourceExamId(selectedId);
-    if (!selectedId) return;
+    const prevAuto = autoFilledRef.current;
+
+    if (!selectedId) {
+      setForm((prev) => ({
+        title: !prevAuto || prev.title === prevAuto.title ? '' : prev.title,
+        description: !prevAuto || prev.description === prevAuto.description ? '' : prev.description,
+        duration: !prevAuto || String(prev.duration) === String(prevAuto.duration) ? 30 : prev.duration,
+        classroom_id: !prevAuto || String(prev.classroom_id) === String(prevAuto.classroom_id) ? '' : prev.classroom_id,
+        start_time: !prevAuto || prev.start_time === prevAuto.start_time ? '' : prev.start_time,
+        end_time: !prevAuto || prev.end_time === prevAuto.end_time ? '' : prev.end_time,
+      }));
+      autoFilledRef.current = null;
+      return;
+    }
+
     const src = existingExams.find((item) => String(item.id) === selectedId);
     if (!src) return;
     const times = defaultFutureRange(src);
-    setForm((prev) => ({
-      ...prev,
-      title: prev.title.trim() ? prev.title : `[Bản sao] ${src.title || ''}`.slice(0, 200),
-      description: src.description || prev.description,
-      duration: src.duration || prev.duration,
+    const nextAuto = {
+      title: `[Bản sao] ${src.title || ''}`.slice(0, 200),
+      description: src.description || '',
+      duration: src.duration || 30,
       classroom_id: src.classroom_id ? String(src.classroom_id) : '',
-      start_time: prev.start_time || times.start_time,
-      end_time: prev.end_time || times.end_time,
+      start_time: times.start_time,
+      end_time: times.end_time,
+    };
+    setForm((prev) => ({
+      title: !prev.title.trim() || (prevAuto && prev.title === prevAuto.title) ? nextAuto.title : prev.title,
+      description: !prev.description.trim() || (prevAuto && prev.description === prevAuto.description) ? nextAuto.description : prev.description,
+      duration: !prevAuto || String(prev.duration) === String(prevAuto.duration) ? nextAuto.duration : prev.duration,
+      classroom_id: !prevAuto || String(prev.classroom_id) === String(prevAuto.classroom_id) ? nextAuto.classroom_id : prev.classroom_id,
+      start_time: !prev.start_time || (prevAuto && prev.start_time === prevAuto.start_time) ? nextAuto.start_time : prev.start_time,
+      end_time: !prev.end_time || (prevAuto && prev.end_time === prevAuto.end_time) ? nextAuto.end_time : prev.end_time,
     }));
+    autoFilledRef.current = nextAuto;
   };
 
   const handleChange = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
@@ -652,25 +689,27 @@ export default function TeacherExamsPage() {
                   >
                     Tạo bản sao
                   </button>
-                  <button
-                    onClick={() => setEditingExam(exam)}
-                    disabled={isEditLocked}
-                    title={editLockTooltip}
-                    className="btn-secondary btn-sm text-slate-700 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    Sửa
-                  </button>
-                  <button
-                    onClick={() => {
-                      setDeletingExam(exam);
-                      setDeleteError('');
-                    }}
-                    disabled={isDeleteLocked}
-                    title={deleteLockTooltip}
-                    className="btn-secondary btn-sm text-red-600 hover:bg-red-50 hover:border-red-200 disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    Xóa
-                  </button>
+                  <span title={editLockTooltip} className="inline-flex">
+                    <button
+                      onClick={() => setEditingExam(exam)}
+                      disabled={isEditLocked}
+                      className="btn-secondary btn-sm text-slate-700 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {isEditLocked ? 'Đã khóa sửa' : 'Sửa'}
+                    </button>
+                  </span>
+                  <span title={deleteLockTooltip} className="inline-flex">
+                    <button
+                      onClick={() => {
+                        setDeletingExam(exam);
+                        setDeleteError('');
+                      }}
+                      disabled={isDeleteLocked}
+                      className="btn-secondary btn-sm text-red-600 hover:bg-red-50 hover:border-red-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      Xóa
+                    </button>
+                  </span>
                 </div>
               </div>
             </div>

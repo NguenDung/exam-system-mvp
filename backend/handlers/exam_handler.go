@@ -498,6 +498,290 @@ func (h *ExamHandler) TeacherDeleteQuestion(c *gin.Context) {
 	response.MessageKey(c, "msg.exam.question_deleted")
 }
 
+// TeacherListReusableQuestions godoc
+// @Summary Danh sách câu hỏi từ các đề thi của giảng viên để tái sử dụng (tìm kiếm, lọc theo đề, phân trang)
+// @Tags Teacher Questions
+// @Produce json
+// @Security BearerAuth
+// @Param page query int false "Trang (mặc định 1)"
+// @Param page_size query int false "Số dòng mỗi trang (mặc định 20, tối đa 100)"
+// @Param q query string false "Từ khóa tìm kiếm nội dung câu hỏi hoặc tên/mã đề"
+// @Param exam_id query int false "Lọc theo ID đề thi nguồn"
+// @Param exclude_exam_id query int false "Loại trừ câu hỏi đang thuộc ID đề thi này"
+// @Success 200 {object} dto.TeacherQuestionsListResponse
+// @Failure 400 {object} dto.ErrorResponse
+// @Router /api/teacher/questions [get]
+func (h *ExamHandler) TeacherListReusableQuestions(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	var query dto.TeacherQuestionsListQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+	query.Normalize(20)
+
+	questions, total, err := h.examService.ListReusableQuestions(c.Request.Context(), teacherID, query)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.OK(c, dto.TeacherQuestionsListResponse{
+		Questions:  questions,
+		Pagination: dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
+	})
+}
+
+// TeacherCopyQuestionsToExam godoc
+// @Summary Sao chép câu hỏi được chọn từ ngân hàng câu hỏi hoặc từ đề thi khác vào đề nháp
+// @Tags Teacher Questions
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID đề thi đích (phải ở trạng thái nháp)"
+// @Param request body dto.CopyQuestionsRequest true "Danh sách ID câu hỏi nguồn / ngân hàng"
+// @Success 201 {object} dto.QuestionsListResponse
+// @Failure 400 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Failure 409 {object} dto.ErrorResponse
+// @Router /api/teacher/exams/{id}/questions/copy [post]
+func (h *ExamHandler) TeacherCopyQuestionsToExam(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	examID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	var req dto.CopyQuestionsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+
+	copied, err := h.examService.CopyQuestionsToExam(c.Request.Context(), teacherID, examID, req)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.Created(c, dto.QuestionsListResponse{
+		Message:   response.T(c, "msg.exam.questions_copied"),
+		Questions: copied,
+	})
+}
+
+// TeacherSaveExamQuestionsToBank godoc
+// @Summary Lưu toàn bộ hoặc một số câu hỏi của đề thi vào ngân hàng câu hỏi cá nhân
+// @Tags Teacher Question Bank
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID đề thi nguồn"
+// @Param request body dto.SaveExamQuestionsToBankRequest false "Tùy chọn chọn câu hỏi, chủ đề, độ khó"
+// @Success 201 {object} dto.QuestionBankBulkResponse
+// @Failure 400 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/exams/{id}/questions/save-to-bank [post]
+func (h *ExamHandler) TeacherSaveExamQuestionsToBank(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	examID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	var req dto.SaveExamQuestionsToBankRequest
+	if !bindOptionalJSON(c, &req) {
+		return
+	}
+
+	items, err := h.examService.SaveExamQuestionsToBank(c.Request.Context(), teacherID, examID, req)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.Created(c, dto.QuestionBankBulkResponse{
+		Message: response.T(c, "msg.exam.questions_saved_to_bank"),
+		Items:   items,
+		Count:   len(items),
+	})
+}
+
+// TeacherListQuestionBank godoc
+// @Summary Danh sách câu hỏi trong ngân hàng câu hỏi của giảng viên (tìm kiếm, lọc chủ đề/độ khó, phân trang)
+// @Tags Teacher Question Bank
+// @Produce json
+// @Security BearerAuth
+// @Param page query int false "Trang (mặc định 1)"
+// @Param page_size query int false "Số dòng mỗi trang (mặc định 20, tối đa 100)"
+// @Param q query string false "Từ khóa tìm kiếm"
+// @Param category query string false "Lọc theo môn học / chủ đề"
+// @Param difficulty query string false "Lọc theo độ khó (easy|medium|hard)"
+// @Success 200 {object} dto.QuestionBankListResponse
+// @Failure 400 {object} dto.ErrorResponse
+// @Router /api/teacher/question-bank [get]
+func (h *ExamHandler) TeacherListQuestionBank(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	var query dto.QuestionBankListQuery
+	if err := c.ShouldBindQuery(&query); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+	query.Normalize(20)
+
+	items, total, categories, err := h.examService.ListQuestionBank(c.Request.Context(), teacherID, query)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.OK(c, dto.QuestionBankListResponse{
+		Items:      items,
+		Categories: categories,
+		Pagination: dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
+	})
+}
+
+// TeacherCreateQuestionBankItem godoc
+// @Summary Thêm một câu hỏi mới vào ngân hàng câu hỏi cá nhân
+// @Tags Teacher Question Bank
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body dto.QuestionBankItemDTO true "Thông tin câu hỏi"
+// @Success 201 {object} dto.QuestionBankItemEnvelope
+// @Failure 400 {object} dto.ErrorResponse
+// @Router /api/teacher/question-bank [post]
+func (h *ExamHandler) TeacherCreateQuestionBankItem(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	var req dto.QuestionBankItemDTO
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+
+	item, err := h.examService.CreateQuestionBankItem(c.Request.Context(), teacherID, req)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.Created(c, dto.QuestionBankItemEnvelope{
+		Message: response.T(c, "msg.exam.bank_item_created"),
+		Item:    item,
+	})
+}
+
+// TeacherBulkCreateQuestionBankItems godoc
+// @Summary Nhập hàng loạt câu hỏi vào ngân hàng câu hỏi cá nhân
+// @Tags Teacher Question Bank
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body dto.BulkCreateQuestionBankRequest true "Danh sách câu hỏi"
+// @Success 201 {object} dto.QuestionBankBulkResponse
+// @Failure 400 {object} dto.ErrorResponse
+// @Router /api/teacher/question-bank/bulk [post]
+func (h *ExamHandler) TeacherBulkCreateQuestionBankItems(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	var req dto.BulkCreateQuestionBankRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+
+	items, err := h.examService.BulkCreateQuestionBankItems(c.Request.Context(), teacherID, req.Questions)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.Created(c, dto.QuestionBankBulkResponse{
+		Message: response.T(c, "msg.exam.bank_items_created"),
+		Items:   items,
+		Count:   len(items),
+	})
+}
+
+// TeacherUpdateQuestionBankItem godoc
+// @Summary Cập nhật câu hỏi trong ngân hàng câu hỏi cá nhân
+// @Tags Teacher Question Bank
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID câu hỏi trong ngân hàng"
+// @Param request body dto.QuestionBankItemDTO true "Thông tin cập nhật"
+// @Success 200 {object} dto.QuestionBankItemEnvelope
+// @Failure 400 {object} dto.ErrorResponse
+// @Failure 403 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/question-bank/{id} [put]
+func (h *ExamHandler) TeacherUpdateQuestionBankItem(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	itemID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	var req dto.QuestionBankItemDTO
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+
+	item, err := h.examService.UpdateQuestionBankItem(c.Request.Context(), teacherID, itemID, req)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.OK(c, dto.QuestionBankItemEnvelope{
+		Message: response.T(c, "msg.exam.bank_item_updated"),
+		Item:    item,
+	})
+}
+
+// TeacherDeleteQuestionBankItem godoc
+// @Summary Xóa câu hỏi khỏi ngân hàng câu hỏi cá nhân
+// @Tags Teacher Question Bank
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID câu hỏi trong ngân hàng"
+// @Success 200 {object} dto.MessageResponse
+// @Failure 403 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/question-bank/{id} [delete]
+func (h *ExamHandler) TeacherDeleteQuestionBankItem(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	itemID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	if err := h.examService.DeleteQuestionBankItem(c.Request.Context(), teacherID, itemID); err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.MessageKey(c, "msg.exam.bank_item_deleted")
+}
+
 // TeacherListStudents godoc
 // @Summary Danh sách sinh viên (hỗ trợ tìm kiếm ?q= và phân trang)
 // @Tags Teacher Users

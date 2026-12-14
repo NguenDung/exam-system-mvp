@@ -18,6 +18,39 @@ import (
 // inside a save transaction so the caller can auto-submit atomically.
 var ErrSaveWindowClosed = errors.New("save window closed")
 
+type QuestionBankFilter struct {
+	Query      string
+	Category   string
+	Difficulty string
+	Page       int
+	PageSize   int
+}
+
+type ReusableQuestionFilter struct {
+	Query         string
+	ExamID        *uint
+	ExcludeExamID *uint
+	Page          int
+	PageSize      int
+}
+
+type ReusableQuestionRow struct {
+	ID            uint
+	ExamID        uint
+	ExamCode      string
+	ExamTitle     string
+	ExamStatus    string
+	SortOrder     int
+	Prompt        string
+	OptionA       string
+	OptionB       string
+	OptionC       string
+	OptionD       string
+	CorrectOption string
+	Points        float64
+	CreatedAt     time.Time
+}
+
 type ExamRepository interface {
 	CreateExam(ctx context.Context, exam *models.Exam) error
 	CloneExamAtomic(ctx context.Context, teacherID, sourceExamID uint, clone *models.Exam) (*models.Exam, error)
@@ -26,7 +59,7 @@ type ExamRepository interface {
 	FindExamByCode(ctx context.Context, code string) (*models.Exam, error)
 	ListExamsByTeacher(ctx context.Context, teacherID uint) ([]models.Exam, error)
 	ListExamsByTeacherPaginated(ctx context.Context, teacherID uint, page, pageSize int) ([]models.Exam, int64, error)
-	UpdateExamAtomic(ctx context.Context, teacherID, examID uint, updates map[string]interface{}, checkNoQuestionsForPublish, checkNoAttemptsForUnpublish bool) (*models.Exam, error)
+	UpdateExamAtomic(ctx context.Context, teacherID, examID uint, updates map[string]interface{}, checkNoQuestionsForPublish bool) (*models.Exam, error)
 	PublishExamAtomic(ctx context.Context, teacherID, examID uint) (*models.Exam, error)
 	DeleteExamAtomic(ctx context.Context, teacherID, examID uint) error
 	GetPublishedExams(ctx context.Context, enrolledClassIDs []uint) ([]models.Exam, error)
@@ -39,6 +72,15 @@ type ExamRepository interface {
 	DeleteQuestionIfDraft(ctx context.Context, teacherID, questionID uint) error
 	GetQuestionStats(ctx context.Context, examID uint) (count int64, points float64, err error)
 	GetQuestionsByExamID(ctx context.Context, examID uint) ([]models.Question, error)
+	ListReusableExamQuestions(ctx context.Context, teacherID uint, filter ReusableQuestionFilter) ([]ReusableQuestionRow, int64, error)
+	CopyQuestionsToExamIfDraft(ctx context.Context, teacherID, targetExamID uint, sourceQuestionIDs, bankItemIDs []uint) ([]models.Question, error)
+
+	CreateQuestionBankItem(ctx context.Context, item *models.QuestionBankItem) error
+	BulkCreateQuestionBankItems(ctx context.Context, items []models.QuestionBankItem) ([]models.QuestionBankItem, error)
+	ListQuestionBankItems(ctx context.Context, teacherID uint, filter QuestionBankFilter) ([]models.QuestionBankItem, int64, []string, error)
+	UpdateQuestionBankItem(ctx context.Context, teacherID, itemID uint, apply func(*models.QuestionBankItem)) (*models.QuestionBankItem, error)
+	DeleteQuestionBankItem(ctx context.Context, teacherID, itemID uint) error
+	SaveExamQuestionsToBankAtomic(ctx context.Context, teacherID, examID uint, questionIDs []uint, category, difficulty string) ([]models.QuestionBankItem, error)
 
 	StartAttemptAtomic(ctx context.Context, examID, studentID uint, confirmed bool, now time.Time) (*models.ExamAttempt, *models.Exam, bool, error)
 	FindAttemptByID(ctx context.Context, id uint) (*models.ExamAttempt, error)
@@ -247,7 +289,7 @@ func (r *gormExamRepository) UpdateExamAtomic(
 	ctx context.Context,
 	teacherID, examID uint,
 	updates map[string]interface{},
-	checkNoQuestionsForPublish, checkNoAttemptsForUnpublish bool,
+	checkNoQuestionsForPublish bool,
 ) (*models.Exam, error) {
 	var updated models.Exam
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -356,6 +398,9 @@ func (r *gormExamRepository) UpdateExamAtomic(
 		}
 
 		if checkNoQuestionsForPublish && exam.Status != "published" {
+			if !effectiveEnd.After(now) {
+				return apperror.ErrExamEndTimeInPast
+			}
 			var qCount int64
 			if err := tx.Model(&models.Question{}).Where("exam_id = ?", examID).Count(&qCount).Error; err != nil {
 				return err
@@ -364,18 +409,7 @@ func (r *gormExamRepository) UpdateExamAtomic(
 				return apperror.ErrNoQuestionsInExam
 			}
 			if exam.PublishedAt == nil {
-				now := time.Now()
 				updates["published_at"] = &now
-			}
-		}
-
-		if checkNoAttemptsForUnpublish && exam.Status == "published" {
-			var attemptCount int64
-			if err := tx.Model(&models.ExamAttempt{}).Where("exam_id = ?", examID).Count(&attemptCount).Error; err != nil {
-				return err
-			}
-			if attemptCount > 0 {
-				return apperror.ErrInvalidExamState
 			}
 		}
 
@@ -444,6 +478,17 @@ func (r *gormExamRepository) PublishExamAtomic(ctx context.Context, teacherID, e
 			}
 		}
 
+		// Idempotent: if already published, keep original published_at intact.
+		if exam.Status == "published" {
+			published = exam
+			return nil
+		}
+
+		now := time.Now()
+		if !exam.EndTime.After(now) {
+			return apperror.ErrExamEndTimeInPast
+		}
+
 		var qCount int64
 		if err := tx.Model(&models.Question{}).Where("exam_id = ?", examID).Count(&qCount).Error; err != nil {
 			return err
@@ -452,13 +497,6 @@ func (r *gormExamRepository) PublishExamAtomic(ctx context.Context, teacherID, e
 			return apperror.ErrNoQuestionsInExam
 		}
 
-		// Idempotent: if already published, keep original published_at intact.
-		if exam.Status == "published" {
-			published = exam
-			return nil
-		}
-
-		now := time.Now()
 		updates := map[string]interface{}{
 			"status": "published",
 		}
@@ -698,6 +736,403 @@ func (r *gormExamRepository) GetQuestionsByExamID(ctx context.Context, examID ui
 	var questions []models.Question
 	err := r.db.WithContext(ctx).Where("exam_id = ?", examID).Order("sort_order ASC, id ASC").Find(&questions).Error
 	return questions, err
+}
+
+func dedupUintIDs(ids []uint) []uint {
+	if len(ids) == 0 {
+		return nil
+	}
+	seen := make(map[uint]struct{}, len(ids))
+	out := make([]uint, 0, len(ids))
+	for _, id := range ids {
+		if id == 0 {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
+
+func (r *gormExamRepository) ListReusableExamQuestions(ctx context.Context, teacherID uint, filter ReusableQuestionFilter) ([]ReusableQuestionRow, int64, error) {
+	db := r.db.WithContext(ctx).
+		Table("questions").
+		Joins("JOIN exams ON exams.id = questions.exam_id").
+		Where("exams.teacher_id = ? AND exams.deleted_at IS NULL", teacherID)
+
+	if filter.ExamID != nil && *filter.ExamID > 0 {
+		db = db.Where("questions.exam_id = ?", *filter.ExamID)
+	}
+	if filter.ExcludeExamID != nil && *filter.ExcludeExamID > 0 {
+		db = db.Where("questions.exam_id <> ?", *filter.ExcludeExamID)
+	}
+	if q := strings.ToLower(strings.TrimSpace(filter.Query)); q != "" {
+		term := "%" + q + "%"
+		db = db.Where(
+			"LOWER(questions.prompt) LIKE ? OR LOWER(questions.option_a) LIKE ? OR LOWER(questions.option_b) LIKE ? OR LOWER(questions.option_c) LIKE ? OR LOWER(questions.option_d) LIKE ? OR LOWER(exams.title) LIKE ? OR LOWER(exams.exam_code) LIKE ?",
+			term, term, term, term, term, term, term,
+		)
+	}
+
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	page := filter.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := filter.PageSize
+	if pageSize < 1 {
+		pageSize = 20
+	}
+
+	var rows []ReusableQuestionRow
+	err := db.Select(`
+			questions.id,
+			questions.exam_id,
+			exams.exam_code,
+			exams.title AS exam_title,
+			exams.status AS exam_status,
+			questions.sort_order,
+			questions.prompt,
+			questions.option_a,
+			questions.option_b,
+			questions.option_c,
+			questions.option_d,
+			questions.correct_option,
+			questions.points,
+			questions.created_at
+		`).
+		Order("questions.created_at DESC, questions.id DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Scan(&rows).Error
+	return rows, total, err
+}
+
+func (r *gormExamRepository) CopyQuestionsToExamIfDraft(
+	ctx context.Context,
+	teacherID, targetExamID uint,
+	sourceQuestionIDs, bankItemIDs []uint,
+) ([]models.Question, error) {
+	qIDs := dedupUintIDs(sourceQuestionIDs)
+	bIDs := dedupUintIDs(bankItemIDs)
+	if len(qIDs) == 0 && len(bIDs) == 0 {
+		return nil, apperror.ErrEmptyQuestions
+	}
+
+	var created []models.Question
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var targetExam models.Exam
+		if err := lockForUpdate(tx).First(&targetExam, targetExamID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrExamNotFound
+			}
+			return err
+		}
+		if targetExam.TeacherID != teacherID {
+			return apperror.ErrExamNotFound
+		}
+		if targetExam.Status != "draft" {
+			return apperror.ErrExamNotDraft
+		}
+
+		toInsert := make([]models.Question, 0, len(qIDs)+len(bIDs))
+
+		if len(qIDs) > 0 {
+			var srcQuestions []models.Question
+			if err := tx.Table("questions").
+				Select("questions.*").
+				Joins("JOIN exams ON exams.id = questions.exam_id").
+				Where("questions.id IN ? AND exams.teacher_id = ? AND exams.deleted_at IS NULL", qIDs, teacherID).
+				Find(&srcQuestions).Error; err != nil {
+				return err
+			}
+			qMap := make(map[uint]models.Question, len(srcQuestions))
+			for _, q := range srcQuestions {
+				qMap[q.ID] = q
+			}
+			for _, reqID := range qIDs {
+				q, ok := qMap[reqID]
+				if !ok {
+					return apperror.ErrQuestionNotFound
+				}
+				toInsert = append(toInsert, models.Question{
+					ExamID:        targetExamID,
+					Prompt:        q.Prompt,
+					OptionA:       q.OptionA,
+					OptionB:       q.OptionB,
+					OptionC:       q.OptionC,
+					OptionD:       q.OptionD,
+					CorrectOption: q.CorrectOption,
+					Points:        q.Points,
+				})
+			}
+		}
+
+		if len(bIDs) > 0 {
+			var bankItems []models.QuestionBankItem
+			if err := tx.Where("id IN ? AND teacher_id = ?", bIDs, teacherID).Find(&bankItems).Error; err != nil {
+				return err
+			}
+			bMap := make(map[uint]models.QuestionBankItem, len(bankItems))
+			for _, b := range bankItems {
+				bMap[b.ID] = b
+			}
+			for _, reqID := range bIDs {
+				b, ok := bMap[reqID]
+				if !ok {
+					return apperror.ErrQuestionBankItemNotFound
+				}
+				toInsert = append(toInsert, models.Question{
+					ExamID:        targetExamID,
+					Prompt:        b.Prompt,
+					OptionA:       b.OptionA,
+					OptionB:       b.OptionB,
+					OptionC:       b.OptionC,
+					OptionD:       b.OptionD,
+					CorrectOption: b.CorrectOption,
+					Points:        b.Points,
+				})
+			}
+		}
+
+		var maxOrder int
+		if err := tx.Model(&models.Question{}).
+			Where("exam_id = ?", targetExamID).
+			Select("COALESCE(MAX(sort_order), 0)").
+			Scan(&maxOrder).Error; err != nil {
+			return err
+		}
+
+		for i := range toInsert {
+			toInsert[i].SortOrder = maxOrder + i + 1
+			if err := tx.Create(&toInsert[i]).Error; err != nil {
+				return err
+			}
+		}
+
+		if err := tx.Create(&models.AuditLog{
+			ActorID:   teacherID,
+			Action:    "COPY_QUESTIONS",
+			TargetID:  targetExamID,
+			Details:   fmt.Sprintf("Sao chép %d câu hỏi (%d từ đề cũ, %d từ ngân hàng câu hỏi) vào đề %s (%s)", len(toInsert), len(qIDs), len(bIDs), targetExam.ExamCode, targetExam.Title),
+			CreatedAt: time.Now(),
+		}).Error; err != nil {
+			return err
+		}
+
+		created = toInsert
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return created, nil
+}
+
+func (r *gormExamRepository) CreateQuestionBankItem(ctx context.Context, item *models.QuestionBankItem) error {
+	return r.db.WithContext(ctx).Create(item).Error
+}
+
+func (r *gormExamRepository) BulkCreateQuestionBankItems(ctx context.Context, items []models.QuestionBankItem) ([]models.QuestionBankItem, error) {
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for i := range items {
+			if err := tx.Create(&items[i]).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func (r *gormExamRepository) ListQuestionBankItems(ctx context.Context, teacherID uint, filter QuestionBankFilter) ([]models.QuestionBankItem, int64, []string, error) {
+	db := r.db.WithContext(ctx).Model(&models.QuestionBankItem{}).Where("teacher_id = ?", teacherID)
+
+	if cat := strings.TrimSpace(filter.Category); cat != "" {
+		db = db.Where("LOWER(category) = ?", strings.ToLower(cat))
+	}
+	if diff := strings.ToLower(strings.TrimSpace(filter.Difficulty)); diff != "" {
+		db = db.Where("difficulty = ?", diff)
+	}
+	if q := strings.ToLower(strings.TrimSpace(filter.Query)); q != "" {
+		term := "%" + q + "%"
+		db = db.Where(
+			"LOWER(prompt) LIKE ? OR LOWER(option_a) LIKE ? OR LOWER(option_b) LIKE ? OR LOWER(option_c) LIKE ? OR LOWER(option_d) LIKE ? OR LOWER(category) LIKE ?",
+			term, term, term, term, term, term,
+		)
+	}
+
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, nil, err
+	}
+
+	page := filter.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := filter.PageSize
+	if pageSize < 1 {
+		pageSize = 20
+	}
+
+	var items []models.QuestionBankItem
+	if err := db.Order("created_at DESC, id DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&items).Error; err != nil {
+		return nil, 0, nil, err
+	}
+
+	var categories []string
+	_ = r.db.WithContext(ctx).Model(&models.QuestionBankItem{}).
+		Where("teacher_id = ? AND category <> ''", teacherID).
+		Distinct("category").
+		Order("category ASC").
+		Pluck("category", &categories).Error
+	if categories == nil {
+		categories = []string{}
+	}
+
+	return items, total, categories, nil
+}
+
+func (r *gormExamRepository) UpdateQuestionBankItem(ctx context.Context, teacherID, itemID uint, apply func(*models.QuestionBankItem)) (*models.QuestionBankItem, error) {
+	var updated models.QuestionBankItem
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var item models.QuestionBankItem
+		if err := lockForUpdate(tx).First(&item, itemID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrQuestionBankItemNotFound
+			}
+			return err
+		}
+		if item.TeacherID != teacherID {
+			return apperror.ErrPermissionDenied
+		}
+
+		apply(&item)
+		if err := tx.Model(&models.QuestionBankItem{}).Where("id = ?", item.ID).Updates(map[string]interface{}{
+			"category":       item.Category,
+			"difficulty":     item.Difficulty,
+			"prompt":         item.Prompt,
+			"option_a":       item.OptionA,
+			"option_b":       item.OptionB,
+			"option_c":       item.OptionC,
+			"option_d":       item.OptionD,
+			"correct_option": item.CorrectOption,
+			"points":         item.Points,
+		}).Error; err != nil {
+			return err
+		}
+		return tx.First(&updated, item.ID).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
+func (r *gormExamRepository) DeleteQuestionBankItem(ctx context.Context, teacherID, itemID uint) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var item models.QuestionBankItem
+		if err := lockForUpdate(tx).First(&item, itemID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrQuestionBankItemNotFound
+			}
+			return err
+		}
+		if item.TeacherID != teacherID {
+			return apperror.ErrPermissionDenied
+		}
+		return tx.Delete(&models.QuestionBankItem{}, item.ID).Error
+	})
+}
+
+func (r *gormExamRepository) SaveExamQuestionsToBankAtomic(
+	ctx context.Context,
+	teacherID, examID uint,
+	questionIDs []uint,
+	category, difficulty string,
+) ([]models.QuestionBankItem, error) {
+	reqIDs := dedupUintIDs(questionIDs)
+
+	var created []models.QuestionBankItem
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var exam models.Exam
+		if err := tx.First(&exam, examID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrExamNotFound
+			}
+			return err
+		}
+		if exam.TeacherID != teacherID {
+			return apperror.ErrExamNotFound
+		}
+
+		var srcQuestions []models.Question
+		q := tx.Where("exam_id = ?", examID).Order("sort_order ASC, id ASC")
+		if len(reqIDs) > 0 {
+			q = q.Where("id IN ?", reqIDs)
+		}
+		if err := q.Find(&srcQuestions).Error; err != nil {
+			return err
+		}
+		if len(reqIDs) > 0 && len(srcQuestions) != len(reqIDs) {
+			return apperror.ErrQuestionNotFound
+		}
+		if len(srcQuestions) == 0 {
+			return apperror.ErrEmptyQuestions
+		}
+
+		cat := strings.TrimSpace(category)
+		if cat == "" {
+			cat = strings.TrimSpace(exam.Title)
+			if runes := []rune(cat); len(runes) > 120 {
+				cat = string(runes[:120])
+			}
+		}
+		diff := strings.ToLower(strings.TrimSpace(difficulty))
+		if diff == "" {
+			diff = models.DifficultyMedium
+		}
+
+		items := make([]models.QuestionBankItem, len(srcQuestions))
+		for i, sq := range srcQuestions {
+			items[i] = models.QuestionBankItem{
+				TeacherID:     teacherID,
+				Category:      cat,
+				Difficulty:    diff,
+				Prompt:        sq.Prompt,
+				OptionA:       sq.OptionA,
+				OptionB:       sq.OptionB,
+				OptionC:       sq.OptionC,
+				OptionD:       sq.OptionD,
+				CorrectOption: sq.CorrectOption,
+				Points:        sq.Points,
+			}
+			if err := tx.Create(&items[i]).Error; err != nil {
+				return err
+			}
+		}
+
+		created = items
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return created, nil
 }
 
 func (r *gormExamRepository) StartAttemptAtomic(

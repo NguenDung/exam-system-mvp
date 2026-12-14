@@ -14,6 +14,10 @@ const (
 	AppealStatusReplied  = "REPLIED"
 	AppealStatusRejected = "REJECTED"
 	AppealStatusResolved = "RESOLVED"
+
+	DifficultyEasy   = "easy"
+	DifficultyMedium = "medium"
+	DifficultyHard   = "hard"
 )
 
 type User struct {
@@ -73,6 +77,24 @@ type Question struct {
 	Points        float64   `gorm:"not null;default:1.0;type:decimal(5,2)" json:"points"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+type QuestionBankItem struct {
+	ID            uint      `gorm:"primaryKey;autoIncrement" json:"id"`
+	TeacherID     uint      `gorm:"not null;index" json:"teacher_id"`
+	Category      string    `gorm:"size:120;index;default:''" json:"category"`
+	Difficulty    string    `gorm:"size:20;not null;default:'medium';index;check:chk_question_bank_difficulty,difficulty IN ('easy','medium','hard')" json:"difficulty"`
+	Prompt        string    `gorm:"not null;type:text" json:"prompt"`
+	OptionA       string    `gorm:"not null;type:text" json:"option_a"`
+	OptionB       string    `gorm:"not null;type:text" json:"option_b"`
+	OptionC       string    `gorm:"not null;type:text" json:"option_c"`
+	OptionD       string    `gorm:"not null;type:text" json:"option_d"`
+	CorrectOption string    `gorm:"not null;size:1" json:"correct_option"`
+	Points        float64   `gorm:"not null;default:1.0;type:decimal(5,2)" json:"points"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+
+	Teacher User `gorm:"foreignKey:TeacherID" json:"-"`
 }
 
 type QuestionSafe struct {

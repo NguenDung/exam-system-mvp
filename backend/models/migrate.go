@@ -13,6 +13,7 @@ func Migrate(db *gorm.DB) error {
 		&ClassroomMember{},
 		&Exam{},
 		&Question{},
+		&QuestionBankItem{},
 		&ExamAttempt{},
 		&AttemptAnswer{},
 		&Appeal{},

@@ -2063,6 +2063,108 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
+  /api/teacher/exams/{id}/questions/copy:
+    post:
+      summary: Sao chép câu hỏi được chọn từ ngân hàng câu hỏi hoặc từ đề thi khác vào đề nháp
+      tags:
+      - Teacher Questions
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID đề thi đích (phải ở trạng thái nháp)
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dto.CopyQuestionsRequest'
+        description: Danh sách ID câu hỏi nguồn / ngân hàng
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.QuestionsListResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '401':
+          description: Unauthorized (invalid token or revoked session)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+  /api/teacher/exams/{id}/questions/save-to-bank:
+    post:
+      summary: Lưu toàn bộ hoặc một số câu hỏi của đề thi vào ngân hàng câu hỏi cá nhân
+      tags:
+      - Teacher Question Bank
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID đề thi nguồn
+        schema:
+          type: integer
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dto.SaveExamQuestionsToBankRequest'
+        description: Tùy chọn chọn câu hỏi, chủ đề, độ khó
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.QuestionBankBulkResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '401':
+          description: Unauthorized (invalid token or revoked session)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/teacher/exams/{id}/results:
     get:
       summary: Xem bảng điểm và thống kê kết quả đề thi
@@ -2129,6 +2231,233 @@ paths:
                 $ref: '#/components/schemas/dto.ErrorResponse'
         '401':
           description: Unauthorized (invalid token or revoked session)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+  /api/teacher/question-bank:
+    get:
+      summary: Danh sách câu hỏi trong ngân hàng câu hỏi của giảng viên (tìm kiếm, lọc chủ đề/độ khó, phân trang)
+      tags:
+      - Teacher Question Bank
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: category
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: difficulty
+        in: query
+        required: false
+        schema:
+          type: string
+          enum: [easy, medium, hard]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.QuestionBankListResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+    post:
+      summary: Thêm một câu hỏi mới vào ngân hàng câu hỏi cá nhân
+      tags:
+      - Teacher Question Bank
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dto.QuestionBankItemDTO'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.QuestionBankItemEnvelope'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+  /api/teacher/question-bank/bulk:
+    post:
+      summary: Nhập hàng loạt câu hỏi vào ngân hàng câu hỏi cá nhân
+      tags:
+      - Teacher Question Bank
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dto.BulkCreateQuestionBankRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.QuestionBankBulkResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+  /api/teacher/question-bank/{id}:
+    put:
+      summary: Cập nhật câu hỏi trong ngân hàng câu hỏi cá nhân
+      tags:
+      - Teacher Question Bank
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dto.QuestionBankItemDTO'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.QuestionBankItemEnvelope'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+    delete:
+      summary: Xóa câu hỏi khỏi ngân hàng câu hỏi cá nhân
+      tags:
+      - Teacher Question Bank
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.MessageResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+  /api/teacher/questions:
+    get:
+      summary: Danh sách câu hỏi từ các đề thi của giảng viên để tái sử dụng (tìm kiếm, lọc theo đề, phân trang)
+      tags:
+      - Teacher Questions
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: exam_id
+        in: query
+        required: false
+        schema:
+          type: integer
+      - name: exclude_exam_id
+        in: query
+        required: false
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.TeacherQuestionsListResponse'
+        '401':
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -3318,6 +3647,148 @@ components:
           type: string
         question:
           $ref: '#/components/schemas/models.Question'
+    dto.CopyQuestionsRequest:
+      type: object
+      properties:
+        question_ids:
+          type: array
+          items:
+            type: integer
+        bank_item_ids:
+          type: array
+          items:
+            type: integer
+    dto.SaveExamQuestionsToBankRequest:
+      type: object
+      properties:
+        question_ids:
+          type: array
+          items:
+            type: integer
+        category:
+          type: string
+          maxLength: 120
+        difficulty:
+          type: string
+          enum: [easy, medium, hard]
+    dto.QuestionBankItemDTO:
+      type: object
+      required:
+      - prompt
+      - option_a
+      - option_b
+      - option_c
+      - option_d
+      - correct_option
+      properties:
+        category:
+          type: string
+          maxLength: 120
+        difficulty:
+          type: string
+          enum: [easy, medium, hard]
+        prompt:
+          type: string
+          maxLength: 2000
+        option_a:
+          type: string
+          maxLength: 500
+        option_b:
+          type: string
+          maxLength: 500
+        option_c:
+          type: string
+          maxLength: 500
+        option_d:
+          type: string
+          maxLength: 500
+        correct_option:
+          type: string
+          enum: [A, B, C, D]
+        points:
+          type: number
+          minimum: 0
+          maximum: 100
+    dto.BulkCreateQuestionBankRequest:
+      type: object
+      required:
+      - questions
+      properties:
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/dto.QuestionBankItemDTO'
+    dto.QuestionBankItemEnvelope:
+      type: object
+      properties:
+        message:
+          type: string
+        item:
+          $ref: '#/components/schemas/models.QuestionBankItem'
+    dto.QuestionBankBulkResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/models.QuestionBankItem'
+        count:
+          type: integer
+    dto.QuestionBankListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/models.QuestionBankItem'
+        categories:
+          type: array
+          items:
+            type: string
+        pagination:
+          $ref: '#/components/schemas/dto.PaginationMeta'
+    dto.TeacherReusableQuestionItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        exam_id:
+          type: integer
+        exam_code:
+          type: string
+        exam_title:
+          type: string
+        exam_status:
+          type: string
+        sort_order:
+          type: integer
+        prompt:
+          type: string
+        option_a:
+          type: string
+        option_b:
+          type: string
+        option_c:
+          type: string
+        option_d:
+          type: string
+        correct_option:
+          type: string
+        points:
+          type: number
+        created_at:
+          type: string
+    dto.TeacherQuestionsListResponse:
+      type: object
+      properties:
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/dto.TeacherReusableQuestionItem'
+        pagination:
+          $ref: '#/components/schemas/dto.PaginationMeta'
     dto.QuestionsListResponse:
       type: object
       properties:
@@ -4158,6 +4629,35 @@ components:
         prompt:
           type: string
         sort_order:
+          type: integer
+        updated_at:
+          type: string
+    models.QuestionBankItem:
+      type: object
+      properties:
+        category:
+          type: string
+        correct_option:
+          type: string
+        created_at:
+          type: string
+        difficulty:
+          type: string
+        id:
+          type: integer
+        option_a:
+          type: string
+        option_b:
+          type: string
+        option_c:
+          type: string
+        option_d:
+          type: string
+        points:
+          type: number
+        prompt:
+          type: string
+        teacher_id:
           type: integer
         updated_at:
           type: string

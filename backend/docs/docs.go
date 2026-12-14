@@ -2343,6 +2343,125 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/teacher/exams/{id}/questions/copy": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Teacher Questions"
+                ],
+                "summary": "Sao chép câu hỏi được chọn từ ngân hàng câu hỏi hoặc từ đề thi khác vào đề nháp",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID đề thi đích (phải ở trạng thái nháp)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Danh sách ID câu hỏi nguồn / ngân hàng",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.CopyQuestionsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/dto.QuestionsListResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/teacher/exams/{id}/questions/save-to-bank": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Teacher Question Bank"
+                ],
+                "summary": "Lưu toàn bộ hoặc một số câu hỏi của đề thi vào ngân hàng câu hỏi cá nhân",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID đề thi nguồn",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Tùy chọn chọn câu hỏi, chủ đề, độ khó",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/dto.SaveExamQuestionsToBankRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/dto.QuestionBankBulkResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/teacher/exams/{id}/results": {
             "get": {
                 "security": [
@@ -2414,6 +2533,322 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/teacher/question-bank": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Teacher Question Bank"
+                ],
+                "summary": "Danh sách câu hỏi trong ngân hàng câu hỏi của giảng viên (tìm kiếm, lọc chủ đề/độ khó, phân trang)",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Trang (mặc định 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Số dòng mỗi trang (mặc định 20, tối đa 100)",
+                        "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Từ khóa tìm kiếm",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Lọc theo môn học / chủ đề",
+                        "name": "category",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Lọc theo độ khó (easy|medium|hard)",
+                        "name": "difficulty",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.QuestionBankListResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Teacher Question Bank"
+                ],
+                "summary": "Thêm một câu hỏi mới vào ngân hàng câu hỏi cá nhân",
+                "parameters": [
+                    {
+                        "description": "Thông tin câu hỏi",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.QuestionBankItemDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/dto.QuestionBankItemEnvelope"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/teacher/question-bank/bulk": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Teacher Question Bank"
+                ],
+                "summary": "Nhập hàng loạt câu hỏi vào ngân hàng câu hỏi cá nhân",
+                "parameters": [
+                    {
+                        "description": "Danh sách câu hỏi",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.BulkCreateQuestionBankRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/dto.QuestionBankBulkResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/teacher/question-bank/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Teacher Question Bank"
+                ],
+                "summary": "Cập nhật câu hỏi trong ngân hàng câu hỏi cá nhân",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID câu hỏi trong ngân hàng",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Thông tin cập nhật",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.QuestionBankItemDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.QuestionBankItemEnvelope"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Teacher Question Bank"
+                ],
+                "summary": "Xóa câu hỏi khỏi ngân hàng câu hỏi cá nhân",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID câu hỏi trong ngân hàng",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.MessageResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/teacher/questions": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Teacher Questions"
+                ],
+                "summary": "Danh sách câu hỏi từ các đề thi của giảng viên để tái sử dụng (tìm kiếm, lọc theo đề, phân trang)",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Trang (mặc định 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Số dòng mỗi trang (mặc định 20, tối đa 100)",
+                        "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Từ khóa tìm kiếm nội dung câu hỏi hoặc tên/mã đề",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Lọc theo ID đề thi nguồn",
+                        "name": "exam_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Loại trừ câu hỏi đang thuộc ID đề thi này",
+                        "name": "exclude_exam_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.TeacherQuestionsListResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
                         "schema": {
                             "$ref": "#/definitions/dto.ErrorResponse"
                         }
@@ -3107,6 +3542,22 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.BulkCreateQuestionBankRequest": {
+            "type": "object",
+            "required": [
+                "questions"
+            ],
+            "properties": {
+                "questions": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/dto.QuestionBankItemDTO"
+                    }
+                }
+            }
+        },
         "dto.ClassDetailClass": {
             "type": "object",
             "properties": {
@@ -3381,6 +3832,25 @@ const docTemplate = `{
                 "title": {
                     "type": "string",
                     "maxLength": 200
+                }
+            }
+        },
+        "dto.CopyQuestionsRequest": {
+            "type": "object",
+            "properties": {
+                "bank_item_ids": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "question_ids": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                        "type": "integer"
+                    }
                 }
             }
         },
@@ -3960,6 +4430,120 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.QuestionBankBulkResponse": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.QuestionBankItem"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.QuestionBankItemDTO": {
+            "type": "object",
+            "required": [
+                "correct_option",
+                "option_a",
+                "option_b",
+                "option_c",
+                "option_d",
+                "prompt"
+            ],
+            "properties": {
+                "category": {
+                    "type": "string",
+                    "maxLength": 120
+                },
+                "correct_option": {
+                    "type": "string",
+                    "enum": [
+                        "A",
+                        "B",
+                        "C",
+                        "D",
+                        "a",
+                        "b",
+                        "c",
+                        "d"
+                    ]
+                },
+                "difficulty": {
+                    "type": "string",
+                    "enum": [
+                        "easy",
+                        "medium",
+                        "hard",
+                        "EASY",
+                        "MEDIUM",
+                        "HARD"
+                    ]
+                },
+                "option_a": {
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "option_b": {
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "option_c": {
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "option_d": {
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "points": {
+                    "type": "number",
+                    "maximum": 100,
+                    "minimum": 0
+                },
+                "prompt": {
+                    "type": "string",
+                    "maxLength": 2000
+                }
+            }
+        },
+        "dto.QuestionBankItemEnvelope": {
+            "type": "object",
+            "properties": {
+                "item": {
+                    "$ref": "#/definitions/models.QuestionBankItem"
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.QuestionBankListResponse": {
+            "type": "object",
+            "properties": {
+                "categories": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.QuestionBankItem"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/dto.PaginationMeta"
+                }
+            }
+        },
         "dto.QuestionDTO": {
             "type": "object",
             "required": [
@@ -4105,6 +4689,33 @@ const docTemplate = `{
                 },
                 "saved_at": {
                     "type": "string"
+                }
+            }
+        },
+        "dto.SaveExamQuestionsToBankRequest": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string",
+                    "maxLength": 120
+                },
+                "difficulty": {
+                    "type": "string",
+                    "enum": [
+                        "easy",
+                        "medium",
+                        "hard",
+                        "EASY",
+                        "MEDIUM",
+                        "HARD"
+                    ]
+                },
+                "question_ids": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                        "type": "integer"
+                    }
                 }
             }
         },
@@ -4678,6 +5289,67 @@ const docTemplate = `{
                 },
                 "pagination": {
                     "$ref": "#/definitions/dto.PaginationMeta"
+                }
+            }
+        },
+        "dto.TeacherQuestionsListResponse": {
+            "type": "object",
+            "properties": {
+                "pagination": {
+                    "$ref": "#/definitions/dto.PaginationMeta"
+                },
+                "questions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.TeacherReusableQuestionItem"
+                    }
+                }
+            }
+        },
+        "dto.TeacherReusableQuestionItem": {
+            "type": "object",
+            "properties": {
+                "correct_option": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "exam_code": {
+                    "type": "string"
+                },
+                "exam_id": {
+                    "type": "integer"
+                },
+                "exam_status": {
+                    "type": "string"
+                },
+                "exam_title": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "option_a": {
+                    "type": "string"
+                },
+                "option_b": {
+                    "type": "string"
+                },
+                "option_c": {
+                    "type": "string"
+                },
+                "option_d": {
+                    "type": "string"
+                },
+                "points": {
+                    "type": "number"
+                },
+                "prompt": {
+                    "type": "string"
+                },
+                "sort_order": {
+                    "type": "integer"
                 }
             }
         },
@@ -5257,6 +5929,50 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "sort_order": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.QuestionBankItem": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string"
+                },
+                "correct_option": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "difficulty": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "option_a": {
+                    "type": "string"
+                },
+                "option_b": {
+                    "type": "string"
+                },
+                "option_c": {
+                    "type": "string"
+                },
+                "option_d": {
+                    "type": "string"
+                },
+                "points": {
+                    "type": "number"
+                },
+                "prompt": {
+                    "type": "string"
+                },
+                "teacher_id": {
                     "type": "integer"
                 },
                 "updated_at": {

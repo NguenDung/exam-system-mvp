@@ -4,9 +4,10 @@ import { teacherAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import { getServerNowMs } from '../../api/axios';
 import Spinner from '../../components/Spinner';
 import PaginationBar from '../../components/PaginationBar';
+import ReuseQuestionsModal from '../../components/ReuseQuestionsModal';
 import ExamAppealsTab from './ExamAppealsTab';
+import { OPTION_LABELS, parseBulkQuestionsText, formatQuestionsAsJSON } from '../../utils/questionParser';
 
-const OPTION_LABELS = ['A', 'B', 'C', 'D'];
 const VALID_TABS = new Set(['info', 'questions', 'scores', 'appeals']);
 
 function toLocalDatetimeInputValue(isoString) {
@@ -26,124 +27,6 @@ const EMPTY_QUESTION = {
   correct_option: 'A',
   points: 1,
 };
-
-function parseBulkQuestionsText(text) {
-  const trimmed = text.trim();
-  if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
-    let parsed;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch (e) {
-      throw new Error('Định dạng JSON không hợp lệ: ' + e.message);
-    }
-    const items = Array.isArray(parsed)
-      ? parsed
-      : Array.isArray(parsed?.questions)
-      ? parsed.questions
-      : [parsed];
-    if (items.length === 0) {
-      throw new Error('Danh sách câu hỏi JSON không được để trống.');
-    }
-    return items.map((item, idx) => {
-      const correct = String(item?.correct_option || '').trim().toUpperCase();
-      if (!item?.prompt || !item?.option_a || !item?.option_b || !item?.option_c || !item?.option_d) {
-        throw new Error(`Câu hỏi JSON số ${idx + 1} thiếu prompt hoặc thiếu 4 phương án A, B, C, D.`);
-      }
-      if (!OPTION_LABELS.includes(correct)) {
-        throw new Error(`Câu hỏi JSON số ${idx + 1} có đáp án đúng không hợp lệ (cần A, B, C hoặc D).`);
-      }
-      return {
-        prompt: String(item.prompt).trim(),
-        option_a: String(item.option_a).trim(),
-        option_b: String(item.option_b).trim(),
-        option_c: String(item.option_c).trim(),
-        option_d: String(item.option_d).trim(),
-        correct_option: correct,
-        points: Number(item.points) > 0 ? Number(item.points) : 1,
-      };
-    });
-  }
-
-  const rawBlocks = /^\s*---+\s*$/m.test(trimmed)
-    ? trimmed.split(/^\s*---+\s*$/m)
-    : trimmed.split(/(?:\r?\n){2,}/);
-  const blocks = rawBlocks.map((b) => b.trim()).filter(Boolean);
-  const questions = [];
-
-  for (let i = 0; i < blocks.length; i++) {
-    const lines = blocks[i].split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-
-    let prompt = '';
-    let option_a = '';
-    let option_b = '';
-    let option_c = '';
-    let option_d = '';
-    let correct_option = '';
-    let points = 1;
-    let lastField = '';
-
-    for (const line of lines) {
-      if (/^(?:Câu(?:\s*\d+)?[:.]|Prompt[:.]?)\s*(.*)/i.test(line)) {
-        prompt = line.replace(/^(?:Câu(?:\s*\d+)?[:.]|Prompt[:.]?)\s*/i, '').trim();
-        lastField = 'prompt';
-      } else if (/^[A][.:)]\s*(.*)/i.test(line)) {
-        option_a = line.replace(/^[A][.:)]\s*/i, '').trim();
-        lastField = 'option_a';
-      } else if (/^[B][.:)]\s*(.*)/i.test(line)) {
-        option_b = line.replace(/^[B][.:)]\s*/i, '').trim();
-        lastField = 'option_b';
-      } else if (/^[C][.:)]\s*(.*)/i.test(line)) {
-        option_c = line.replace(/^[C][.:)]\s*/i, '').trim();
-        lastField = 'option_c';
-      } else if (/^[D][.:)]\s*(.*)/i.test(line)) {
-        option_d = line.replace(/^[D][.:)]\s*/i, '').trim();
-        lastField = 'option_d';
-      } else if (/^(?:Đáp án|Correct)[:.]?\s*([A-D])\b/i.test(line)) {
-        const match = line.match(/^(?:Đáp án|Correct)[:.]?\s*([A-D])\b/i);
-        if (match) correct_option = match[1].toUpperCase();
-        lastField = '';
-      } else if (/^(?:Điểm|Points)[:.]?\s*(\d+(?:\.\d+)?)/i.test(line)) {
-        const match = line.match(/^(?:Điểm|Points)[:.]?\s*(\d+(?:\.\d+)?)/i);
-        if (match) points = parseFloat(match[1]);
-        lastField = '';
-      } else if (lastField === 'prompt' || !prompt) {
-        prompt = prompt ? `${prompt}\n${line}` : line;
-        lastField = 'prompt';
-      } else if (lastField === 'option_a') {
-        option_a = `${option_a} ${line}`;
-      } else if (lastField === 'option_b') {
-        option_b = `${option_b} ${line}`;
-      } else if (lastField === 'option_c') {
-        option_c = `${option_c} ${line}`;
-      } else if (lastField === 'option_d') {
-        option_d = `${option_d} ${line}`;
-      }
-    }
-
-    if (!prompt || !option_a || !option_b || !option_c || !option_d) {
-      throw new Error(`Khối câu hỏi số ${i + 1} thiếu nội dung hoặc không đủ 4 phương án A, B, C, D.`);
-    }
-    if (!OPTION_LABELS.includes(correct_option)) {
-      throw new Error(`Khối câu hỏi số ${i + 1} thiếu dòng "Đáp án: A/B/C/D" hợp lệ.`);
-    }
-
-    questions.push({
-      prompt,
-      option_a,
-      option_b,
-      option_c,
-      option_d,
-      correct_option,
-      points: points > 0 ? points : 1,
-    });
-  }
-
-  if (questions.length === 0) {
-    throw new Error('Không tìm thấy câu hỏi hợp lệ trong nội dung đã nhập.');
-  }
-
-  return questions;
-}
 
 function QuestionForm({ onSave, onCancel, saving }) {
   const [q, setQ] = useState(EMPTY_QUESTION);
@@ -423,35 +306,35 @@ D. Telnet
   );
 }
 
-function QuestionCard({ q, index, isDraft, onEdit, onDelete }) {
+function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savingToBank }) {
   const [confirming, setConfirming] = useState(false);
   return (
     <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-5">
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-3 flex-wrap sm:flex-nowrap">
         <span className="flex-shrink-0 w-7 h-7 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs flex items-center justify-center">
           {index + 1}
         </span>
         <div className="flex-1 min-w-0">
-          <p className="font-medium text-slate-900 dark:text-slate-100 mb-3">{q.prompt}</p>
+          <p className="font-medium text-slate-900 dark:text-slate-100 mb-3 whitespace-pre-wrap">{q.prompt}</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {OPTION_LABELS.map((opt) => (
               <div
                 key={opt}
                 className={`flex items-center gap-2 px-3 py-2 rounded border text-xs sm:text-sm ${
                   q.correct_option === opt
-                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
-                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-300'
                 }`}
               >
                 <span
                   className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold flex-shrink-0 ${
-                    q.correct_option === opt ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
+                    q.correct_option === opt ? 'bg-emerald-600 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
                   }`}
                 >
                   {opt}
                 </span>
                 <span className="truncate">{q[`option_${opt.toLowerCase()}`]}</span>
-                {q.correct_option === opt && <span className="ml-auto text-xs text-emerald-700 font-medium">Đáp án đúng</span>}
+                {q.correct_option === opt && <span className="ml-auto text-xs text-emerald-700 dark:text-emerald-300 font-medium flex-shrink-0">Đáp án đúng</span>}
               </div>
             ))}
           </div>
@@ -459,33 +342,48 @@ function QuestionCard({ q, index, isDraft, onEdit, onDelete }) {
             <span>Trọng số: <strong>{q.points} điểm</strong></span>
           </div>
         </div>
-        {isDraft && (
-          <div className="flex items-center gap-2 flex-shrink-0">
+        <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
+          {onSaveToBank && (
             <button
-              onClick={() => onEdit(q)}
-              className="btn-secondary btn-sm text-slate-700 hover:bg-slate-100"
+              type="button"
+              onClick={() => onSaveToBank(q.id)}
+              disabled={savingToBank}
+              title="Lưu câu hỏi này vào Ngân hàng câu hỏi để tái sử dụng cho đề khác"
+              className="btn-secondary btn-sm text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 disabled:opacity-50"
             >
-              Sửa
+              {savingToBank ? 'Đang lưu...' : 'Lưu ngân hàng'}
             </button>
-            {confirming ? (
-              <div className="flex gap-2">
-                <button onClick={() => onDelete(q.id)} className="btn-danger btn-sm">
-                  Xác nhận
-                </button>
-                <button onClick={() => setConfirming(false)} className="btn-secondary btn-sm">
-                  Hủy
-                </button>
-              </div>
-            ) : (
+          )}
+          {isDraft && (
+            <>
               <button
-                onClick={() => setConfirming(true)}
-                className="btn-secondary btn-sm text-red-600 hover:bg-red-50 hover:border-red-200"
+                type="button"
+                onClick={() => onEdit(q)}
+                className="btn-secondary btn-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100"
               >
-                Xóa
+                Sửa
               </button>
-            )}
-          </div>
-        )}
+              {confirming ? (
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => onDelete(q.id)} className="btn-danger btn-sm">
+                    Xác nhận
+                  </button>
+                  <button type="button" onClick={() => setConfirming(false)} className="btn-secondary btn-sm">
+                    Hủy
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirming(true)}
+                  className="btn-secondary btn-sm text-red-600 hover:bg-red-50 hover:border-red-200"
+                >
+                  Xóa
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -629,12 +527,23 @@ function AuditLogModal({ onClose }) {
                     <th className="py-2.5 px-3">Thời gian</th>
                     <th className="py-2.5 px-3">Người thực hiện</th>
                     <th className="py-2.5 px-3">Hành động</th>
-                    <th className="py-2.5 px-3">Lượt thi</th>
+                    <th className="py-2.5 px-3">Đối tượng</th>
                     <th className="py-2.5 px-3">Nội dung chi tiết</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {logs.map((log) => (
+                  {logs.map((log) => {
+                    const actionMap = {
+                      UPDATE_SCORE: { label: 'Sửa điểm', cls: 'bg-blue-100 text-blue-800' },
+                      RESET_ATTEMPT: { label: 'Cho thi lại', cls: 'bg-amber-100 text-amber-800' },
+                      CLONE_EXAM: { label: 'Sao chép đề', cls: 'bg-indigo-100 text-indigo-800' },
+                      COPY_QUESTIONS: { label: 'Chép câu hỏi', cls: 'bg-cyan-100 text-cyan-800' },
+                      DELETE_EXAM: { label: 'Xóa đề thi', cls: 'bg-rose-100 text-rose-800' },
+                      STUDENT_SUBMIT_EXAM: { label: 'SV nộp bài', cls: 'bg-emerald-100 text-emerald-800' },
+                      CHEATING_VIOLATION_AUTO_SUBMIT: { label: 'Thu bài vi phạm', cls: 'bg-red-100 text-red-800' },
+                    };
+                    const badge = actionMap[log.action] || { label: log.action, cls: 'bg-slate-100 text-slate-800' };
+                    return (
                     <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
                       <td className="py-2.5 px-3 text-slate-500 whitespace-nowrap">
                         {new Date(log.created_at).toLocaleString('vi-VN')}
@@ -644,20 +553,15 @@ function AuditLogModal({ onClose }) {
                         {log.actor?.email && <span className="block text-[11px] text-slate-400 font-normal">{log.actor.email}</span>}
                       </td>
                       <td className="py-2.5 px-3">
-                        <span className={`px-2 py-0.5 rounded font-semibold text-[11px] ${
-                          log.action === 'UPDATE_SCORE'
-                            ? 'bg-blue-100 text-blue-800'
-                            : log.action === 'RESET_ATTEMPT'
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-slate-100 text-slate-800'
-                        }`}>
-                          {log.action === 'UPDATE_SCORE' ? 'Sửa điểm' : log.action === 'RESET_ATTEMPT' ? 'Cho thi lại' : log.action}
+                        <span className={`px-2 py-0.5 rounded font-semibold text-[11px] whitespace-nowrap ${badge.cls}`}>
+                          {badge.label}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 font-mono text-slate-600">#{log.target_id}</td>
                       <td className="py-2.5 px-3 text-slate-700 max-w-xs">{log.details}</td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -901,17 +805,20 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
 
 function CloneExamModal({ exam, classes, onClose, onCloned }) {
   const [form, setForm] = useState(() => {
-    const now = new Date();
-    const srcStart = exam?.start_time ? new Date(exam.start_time) : null;
-    const srcEnd = exam?.end_time ? new Date(exam.end_time) : null;
-    const defaultStart =
-      srcStart && srcEnd && srcEnd > now
-        ? toLocalDatetimeInputValue(srcStart.toISOString())
-        : toLocalDatetimeInputValue(new Date(now.getTime() + 10 * 60 * 1000).toISOString());
-    const defaultEnd =
-      srcStart && srcEnd && srcEnd > now
-        ? toLocalDatetimeInputValue(srcEnd.toISOString())
-        : toLocalDatetimeInputValue(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString());
+    const nowMs = getServerNowMs();
+    const srcStartMs = exam?.start_time ? new Date(exam.start_time).getTime() : NaN;
+    const srcEndMs = exam?.end_time ? new Date(exam.end_time).getTime() : NaN;
+    const isFutureSource = !Number.isNaN(srcStartMs) && !Number.isNaN(srcEndMs) && srcStartMs > nowMs && srcEndMs > srcStartMs;
+    const durationMs = Math.max(Number(exam?.duration || 30), 15) * 60 * 1000;
+    const srcWindowMs = !Number.isNaN(srcStartMs) && !Number.isNaN(srcEndMs) ? srcEndMs - srcStartMs : 0;
+    const fallbackWindowMs = srcWindowMs >= Math.max(durationMs, 60 * 60 * 1000) ? srcWindowMs : 7 * 24 * 60 * 60 * 1000;
+    const fallbackStartMs = nowMs + 10 * 60 * 1000;
+    const defaultStart = isFutureSource
+      ? toLocalDatetimeInputValue(new Date(srcStartMs).toISOString())
+      : toLocalDatetimeInputValue(new Date(fallbackStartMs).toISOString());
+    const defaultEnd = isFutureSource
+      ? toLocalDatetimeInputValue(new Date(srcEndMs).toISOString())
+      : toLocalDatetimeInputValue(new Date(fallbackStartMs + fallbackWindowMs).toISOString());
 
     return {
       title: `[Bản sao] ${exam.title || ''}`.slice(0, 200),
@@ -1036,6 +943,8 @@ export default function TeacherExamDetailPage() {
   const [editingQuestionSaving, setEditingQuestionSaving] = useState(false);
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [bulkImporting, setBulkImporting] = useState(false);
+  const [showReuseModal, setShowReuseModal] = useState(false);
+  const [savingToBankId, setSavingToBankId] = useState(null);
   const [editingAttempt, setEditingAttempt] = useState(null);
   const [resettingAttempt, setResettingAttempt] = useState(null);
   const [resetLoading, setResetLoading] = useState(false);
@@ -1147,6 +1056,30 @@ export default function TeacherExamDetailPage() {
     }
   };
 
+  const handleSaveToBank = async (questionIds = []) => {
+    const key = questionIds.length === 1 ? questionIds[0] : 'all';
+    setSavingToBankId(key);
+    try {
+      const payload = questionIds.length > 0 ? { question_ids: questionIds } : {};
+      const { data } = await teacherAPI.saveExamQuestionsToBank(id, payload);
+      showToast(`Đã lưu ${data.count || questionIds.length || questions.length} câu hỏi vào Ngân hàng câu hỏi.`);
+    } catch (err) {
+      showToast(err.response?.data?.error || 'Lưu câu hỏi vào ngân hàng thất bại', 'error');
+    } finally {
+      setSavingToBankId(null);
+    }
+  };
+
+  const handleCopyQuestionsJSON = async () => {
+    if (questions.length === 0) return;
+    try {
+      await navigator.clipboard.writeText(formatQuestionsAsJSON(questions));
+      showToast(`Đã sao chép JSON của ${questions.length} câu hỏi.`);
+    } catch {
+      showToast('Trình duyệt không cho phép truy cập Clipboard.', 'error');
+    }
+  };
+
   const handleDelete = async (qId) => {
     try {
       await teacherAPI.deleteQuestion(qId);
@@ -1190,6 +1123,7 @@ export default function TeacherExamDetailPage() {
       showToast(`Đã xóa lượt thi của thí sinh ${resettingAttempt.full_name}. Sinh viên có thể thi lại.`);
       setResettingAttempt(null);
       fetchScores();
+      fetchData();
     } catch (err) {
       showToast(err.response?.data?.error || 'Không thể xóa lượt thi', 'error');
     } finally {
@@ -1267,6 +1201,13 @@ export default function TeacherExamDetailPage() {
     : isLiveNow
       ? 'Kỳ thi đang diễn ra, không thể xóa.'
       : 'Xóa đề thi';
+  const lockBannerText = isEnded
+    ? 'Đề thi đã kết thúc: toàn bộ thông tin đề thi và câu hỏi đã bị khóa vĩnh viễn để bảo toàn kết quả và đáp án xem lại của sinh viên.'
+    : hasAttempts
+      ? `Đề thi đã có ${exam.attempt_count} lượt sinh viên làm bài: toàn bộ thông tin đề thi (kể cả tiêu đề, mô tả, khung giờ, lớp học) và câu hỏi đã bị khóa hoàn toàn để đảm bảo công bằng.`
+      : isLiveNow
+        ? 'Kỳ thi đang diễn ra: toàn bộ thông tin đề thi và câu hỏi đã bị khóa hoàn toàn. Không thể sửa hay xóa trong lúc ca thi đang mở.'
+        : '';
   const assignedClass = exam.classroom_id ? classes.find((c) => c.id === exam.classroom_id) : null;
   const tabs = [
     { id: 'info', label: 'Thông tin chung' },
@@ -1331,22 +1272,24 @@ export default function TeacherExamDetailPage() {
           >
             Tạo bản sao
           </button>
-          <button
-            onClick={() => setShowEditExamModal(true)}
-            disabled={isEditLocked}
-            title={editLockTooltip}
-            className="btn-secondary btn-sm disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Sửa đề thi
-          </button>
-          <button
-            onClick={() => setShowDeleteExamModal(true)}
-            disabled={isDeleteLocked}
-            title={deleteLockTooltip}
-            className="btn-secondary btn-sm text-red-600 hover:bg-red-50 hover:border-red-200 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Xóa đề thi
-          </button>
+          <span title={editLockTooltip} className="inline-flex">
+            <button
+              onClick={() => setShowEditExamModal(true)}
+              disabled={isEditLocked}
+              className="btn-secondary btn-sm disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isEditLocked ? 'Đã khóa sửa' : 'Sửa đề thi'}
+            </button>
+          </span>
+          <span title={deleteLockTooltip} className="inline-flex">
+            <button
+              onClick={() => setShowDeleteExamModal(true)}
+              disabled={isDeleteLocked}
+              className="btn-secondary btn-sm text-red-600 hover:bg-red-50 hover:border-red-200 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Xóa đề thi
+            </button>
+          </span>
           <Link to={`/teacher/exams/${id}/results`} className="btn-secondary btn-sm">
             Xem bảng điểm
           </Link>
@@ -1357,6 +1300,21 @@ export default function TeacherExamDetailPage() {
           )}
         </div>
       </div>
+
+      {isEditLocked && (
+        <div className="mb-5 rounded-xl border border-rose-200 dark:border-rose-800/80 bg-rose-50/90 dark:bg-rose-950/40 px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+          <p className="text-xs sm:text-sm text-rose-900 dark:text-rose-200 leading-relaxed flex-1 min-w-[240px]">
+            <strong>Đang khóa chỉnh sửa:</strong> {lockBannerText}
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowCloneExamModal(true)}
+            className="btn-primary btn-sm flex-shrink-0"
+          >
+            Tạo bản sao để tái sử dụng
+          </button>
+        </div>
+      )}
 
       <nav className="mb-6 flex gap-2 overflow-x-auto border-b border-slate-200" aria-label="Mục chi tiết đề thi">
         {tabs.map((tab) => (
@@ -1419,30 +1377,71 @@ export default function TeacherExamDetailPage() {
 
       {activeTab === 'questions' && (
         <>
+          {!isDraft && (
+            <div className="mb-4 rounded-lg border border-amber-200 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3 flex-wrap">
+              <span>
+                Đề thi đang ở trạng thái <strong>Đã xuất bản</strong> nên không thể thêm, sửa hoặc xóa câu hỏi trực tiếp.
+                {!isEditLocked
+                  ? ' Nếu ca thi chưa bắt đầu, bạn có thể bấm "Sửa đề thi" và bỏ tích Xuất bản để quay về bản nháp.'
+                  : ' Bạn vẫn có thể lưu câu hỏi vào Ngân hàng câu hỏi hoặc Tạo bản sao để dùng cho ca thi mới.'}
+              </span>
+            </div>
+          )}
+
           <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-            <h3 className="font-semibold text-slate-900 text-sm">Danh sách câu hỏi ({questions.length})</h3>
-            {isDraft && (
-              <div className="flex gap-2">
-                <button
-                  onClick={() => setShowBulkModal(true)}
-                  className="btn-secondary btn-sm"
-                >
-                  Nhập nhanh câu hỏi
-                </button>
-                <button
-                  onClick={() => setShowForm(!showForm)}
-                  className="btn-primary btn-sm"
-                >
-                  {showForm ? 'Đóng form' : 'Thêm câu hỏi mới'}
-                </button>
-              </div>
-            )}
+            <h3 className="font-semibold text-slate-900 dark:text-slate-100 text-sm">Danh sách câu hỏi ({questions.length})</h3>
+            <div className="flex gap-2 flex-wrap">
+              {questions.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleCopyQuestionsJSON}
+                    className="btn-secondary btn-sm"
+                  >
+                    Sao chép JSON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSaveToBank([])}
+                    disabled={savingToBankId === 'all'}
+                    className="btn-secondary btn-sm text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                  >
+                    {savingToBankId === 'all' ? 'Đang lưu...' : 'Lưu tất cả vào ngân hàng'}
+                  </button>
+                </>
+              )}
+              {isDraft && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowReuseModal(true)}
+                    className="btn-secondary btn-sm text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                  >
+                    Chọn từ ngân hàng / đề cũ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowBulkModal(true)}
+                    className="btn-secondary btn-sm"
+                  >
+                    Nhập nhanh câu hỏi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowForm(!showForm)}
+                    className="btn-primary btn-sm"
+                  >
+                    {showForm ? 'Đóng form' : 'Thêm câu hỏi mới'}
+                  </button>
+                </>
+              )}
+            </div>
           </div>
 
           <div className="mb-4 space-y-3">
             {questions.length === 0 && !showForm && (
               <div className="bg-white dark:bg-slate-900 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-12 text-center">
-                <p className="text-slate-500">Đề thi chưa có câu hỏi nào. {isDraft && 'Bấm nút "Thêm câu hỏi mới" hoặc "Nhập nhanh câu hỏi" để bắt đầu soạn đề.'}</p>
+                <p className="text-slate-500">Đề thi chưa có câu hỏi nào. {isDraft && 'Bấm "Chọn từ ngân hàng / đề cũ", "Thêm câu hỏi mới" hoặc "Nhập nhanh câu hỏi" để bắt đầu soạn đề.'}</p>
               </div>
             )}
             {questions.map((question, index) => (
@@ -1453,6 +1452,8 @@ export default function TeacherExamDetailPage() {
                 isDraft={isDraft}
                 onEdit={(q) => setEditingQuestion(q)}
                 onDelete={handleDelete}
+                onSaveToBank={(qId) => handleSaveToBank([qId])}
+                savingToBank={savingToBankId === question.id}
               />
             ))}
           </div>
@@ -1657,6 +1658,19 @@ export default function TeacherExamDetailPage() {
           onImport={handleBulkImport}
           onClose={() => setShowBulkModal(false)}
           importing={bulkImporting}
+        />
+      )}
+
+      {/* Modal: Reuse Questions from Bank or Other Exams */}
+      {showReuseModal && (
+        <ReuseQuestionsModal
+          examId={id}
+          onClose={() => setShowReuseModal(false)}
+          onCopied={(copiedList) => {
+            setQuestions((prev) => [...prev, ...copiedList]);
+            setShowReuseModal(false);
+            showToast(`Đã thêm thành công ${copiedList.length} câu hỏi vào đề thi.`);
+          }}
         />
       )}
 

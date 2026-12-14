@@ -51,6 +51,86 @@ type AddQuestionsRequest struct {
 	Questions []QuestionDTO `json:"questions" binding:"required,min=1,max=500,dive"`
 }
 
+type QuestionBankItemDTO struct {
+	Category      string  `json:"category" binding:"omitempty,max=120"`
+	Difficulty    string  `json:"difficulty" binding:"omitempty,oneof=easy medium hard EASY MEDIUM HARD"`
+	Prompt        string  `json:"prompt" binding:"required,max=2000"`
+	OptionA       string  `json:"option_a" binding:"required,max=500"`
+	OptionB       string  `json:"option_b" binding:"required,max=500"`
+	OptionC       string  `json:"option_c" binding:"required,max=500"`
+	OptionD       string  `json:"option_d" binding:"required,max=500"`
+	CorrectOption string  `json:"correct_option" binding:"required,oneof=A B C D a b c d"`
+	Points        float64 `json:"points" binding:"omitempty,gte=0,lte=100"`
+}
+
+type BulkCreateQuestionBankRequest struct {
+	Questions []QuestionBankItemDTO `json:"questions" binding:"required,min=1,max=500,dive"`
+}
+
+type QuestionBankListQuery struct {
+	PaginationQuery
+	Query      string `form:"q" binding:"omitempty,max=100"`
+	Category   string `form:"category" binding:"omitempty,max=120"`
+	Difficulty string `form:"difficulty" binding:"omitempty,oneof=easy medium hard EASY MEDIUM HARD"`
+}
+
+type TeacherQuestionsListQuery struct {
+	PaginationQuery
+	Query         string `form:"q" binding:"omitempty,max=100"`
+	ExamID        *uint  `form:"exam_id" binding:"omitempty,gt=0"`
+	ExcludeExamID *uint  `form:"exclude_exam_id" binding:"omitempty,gt=0"`
+}
+
+type CopyQuestionsRequest struct {
+	QuestionIDs []uint `json:"question_ids" binding:"omitempty,max=500,dive,gt=0"`
+	BankItemIDs []uint `json:"bank_item_ids" binding:"omitempty,max=500,dive,gt=0"`
+}
+
+type SaveExamQuestionsToBankRequest struct {
+	QuestionIDs []uint `json:"question_ids" binding:"omitempty,max=500,dive,gt=0"`
+	Category    string `json:"category" binding:"omitempty,max=120"`
+	Difficulty  string `json:"difficulty" binding:"omitempty,oneof=easy medium hard EASY MEDIUM HARD"`
+}
+
+type TeacherReusableQuestionItem struct {
+	ID            uint      `json:"id"`
+	ExamID        uint      `json:"exam_id"`
+	ExamCode      string    `json:"exam_code"`
+	ExamTitle     string    `json:"exam_title"`
+	ExamStatus    string    `json:"exam_status"`
+	SortOrder     int       `json:"sort_order"`
+	Prompt        string    `json:"prompt"`
+	OptionA       string    `json:"option_a"`
+	OptionB       string    `json:"option_b"`
+	OptionC       string    `json:"option_c"`
+	OptionD       string    `json:"option_d"`
+	CorrectOption string    `json:"correct_option"`
+	Points        float64   `json:"points"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+type TeacherQuestionsListResponse struct {
+	Questions  []TeacherReusableQuestionItem `json:"questions"`
+	Pagination PaginationMeta                `json:"pagination"`
+}
+
+type QuestionBankItemEnvelope struct {
+	Message string                   `json:"message,omitempty"`
+	Item    *models.QuestionBankItem `json:"item"`
+}
+
+type QuestionBankBulkResponse struct {
+	Message string                    `json:"message"`
+	Items   []models.QuestionBankItem `json:"items"`
+	Count   int                       `json:"count"`
+}
+
+type QuestionBankListResponse struct {
+	Items      []models.QuestionBankItem `json:"items"`
+	Categories []string                  `json:"categories"`
+	Pagination PaginationMeta            `json:"pagination"`
+}
+
 type AnswerInputDTO struct {
 	QuestionID   uint    `json:"question_id" binding:"required,gt=0"`
 	ChosenOption *string `json:"chosen_option" binding:"omitempty,optional_choice"`

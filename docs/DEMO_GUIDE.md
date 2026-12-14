@@ -315,13 +315,16 @@ Bạn sẽ thấy bản ghi log JSON có cùng `"trace_id":"demo-trace-vi-001"`,
 
 ---
 
-### Luồng 4: Khóa đề đã có lượt thi (1A) (~1 phút)
+### Luồng 4: Khóa đề đang thi / đã có lượt thi (1A) & Tái sử dụng đề / câu hỏi (~1.5 phút)
 
-1. Đăng nhập **Giảng viên** (`teacher@test.com`) → vào **Ngân hàng đề thi** → tìm đề `IT2026` (đã có lượt thi của `student2@test.com` ở Luồng 3).
-2. Bấm **Sửa** trên thẻ đề `IT2026`:
-   - **Sửa hợp lệ:** Chỉ đổi **Tên đề thi / môn thi \*** (VD thêm `[Đã kiểm tra]`) → bấm **Lưu thay đổi** → **Thành công** (vì payload chỉ gửi `title`/`description`).
-   - **Sửa bị khóa (`409`):** Bấm **Sửa** lần nữa → đổi **Thời lượng làm bài (phút) \*** từ `15` sang `25` (hoặc sửa **Thời gian kết thúc \*** / bỏ tích **Xuất bản đề thi**) → bấm **Lưu thay đổi** → **Bị chặn** với lỗi `409` (`EXAM_HAS_ATTEMPTS_LOCKED`): *"Đề thi đã có sinh viên làm bài, chỉ được sửa tiêu đề/mô tả và không thể xóa"*.
-3. Bấm **Xóa** trên thẻ đề `IT2026` → trong modal *Xác nhận xóa đề thi*, bấm **Xóa đề thi** → **Bị chặn `409`** với cùng thông báo bảo vệ dữ liệu thi.
+1. Đăng nhập **Giảng viên** (`teacher@test.com`) → vào **Ngân hàng đề thi** → tìm đề `IT2026` (đang diễn ra và đã có lượt thi của `student2@test.com` ở Luồng 3).
+2. Quan sát thẻ đề `IT2026` và mở **Chi tiết & Soạn đề**:
+   - **Khóa toàn bộ chỉnh sửa & xóa (`409`):** Trên thẻ đề hiện nhãn **`Đang diễn ra`** và nút **Đã khóa sửa** / **Xóa** bị khóa hoàn toàn (khi gọi API `PUT`/`DELETE /api/teacher/exams/:id` đều bị chặn với `409 EXAM_HAS_ATTEMPTS_LOCKED` hoặc `409 EXAM_IN_PROGRESS_LOCKED`, kể cả tiêu đề/mô tả; mọi thao tác sửa/thêm/copy câu hỏi trả `409 EXAM_NOT_DRAFT`). Trong trang chi tiết đề hiển thị banner đỏ giải thích rõ lý do khóa kèm nút **Tạo bản sao để tái sử dụng**.
+   - **Tái sử dụng nguyên đề (Clone Exam):** Bấm **Tạo bản sao** → hệ thống tự gợi ý tiêu đề `[Bản sao] ...` và khung giờ tương lai hợp lệ → bấm **Tạo bản sao** → chuyển ngay sang đề **Bản nháp** mới có mã đề mới và toàn bộ câu hỏi đã được sao chép (`CLONE_EXAM`).
+   - **Tái sử dụng câu hỏi & Ngân hàng câu hỏi:**
+     - Trên tab **Câu hỏi & Đáp án** của đề `IT2026` (dù đang khóa sửa), bấm **Lưu ngân hàng** trên từng câu hoặc **Lưu tất cả vào ngân hàng** để lưu vào kho câu hỏi cá nhân.
+     - Vào menu **Ngân hàng câu hỏi** (`/teacher/question-bank`) để xem, lọc theo chủ đề/độ khó, thêm/sửa/nhập hàng loạt câu hỏi độc lập.
+     - Mở đề **Bản nháp** vừa tạo → tab **Câu hỏi & Đáp án** → bấm **Chọn từ ngân hàng / đề cũ** → chọn câu hỏi từ tab *Ngân hàng câu hỏi* và *Từ đề thi khác* → bấm **Thêm vào đề** (`COPY_QUESTIONS`).
 
 ---
 

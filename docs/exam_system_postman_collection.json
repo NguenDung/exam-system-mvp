@@ -285,6 +285,182 @@
 					}
 				},
 				{
+					"name": "Clone Exam (Tạo bản sao đề thi)",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{teacherToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"title\": \"[Bản sao] Kiểm tra giữa kỳ - Ca 2\",\n  \"duration\": 45\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/teacher/exams/{{examId}}/clone",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "teacher", "exams", "{{examId}}", "clone"]
+						}
+					}
+				},
+				{
+					"name": "List Question Bank",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{teacherToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/teacher/question-bank?page=1&page_size=20",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "teacher", "question-bank"],
+							"query": [
+								{ "key": "page", "value": "1" },
+								{ "key": "page_size", "value": "20" }
+							]
+						}
+					}
+				},
+				{
+					"name": "Create Question Bank Item",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{teacherToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"category\": \"Mạng máy tính\",\n  \"difficulty\": \"easy\",\n  \"prompt\": \"Cổng mặc định của HTTPS là bao nhiêu?\",\n  \"option_a\": \"80\",\n  \"option_b\": \"443\",\n  \"option_c\": \"22\",\n  \"option_d\": \"8080\",\n  \"correct_option\": \"B\",\n  \"points\": 1.0\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/teacher/question-bank",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "teacher", "question-bank"]
+						}
+					}
+				},
+				{
+					"name": "List Reusable Exam Questions",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{teacherToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/teacher/questions?page=1&page_size=20",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "teacher", "questions"],
+							"query": [
+								{ "key": "page", "value": "1" },
+								{ "key": "page_size", "value": "20" }
+							]
+						}
+					}
+				},
+				{
+					"name": "Copy Questions To Draft Exam",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{teacherToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"question_ids\": [1, 2],\n  \"bank_item_ids\": [1]\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/teacher/exams/{{examId}}/questions/copy",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "teacher", "exams", "{{examId}}", "questions", "copy"]
+						}
+					}
+				},
+				{
+					"name": "Save Exam Questions To Bank",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{teacherToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"category\": \"Kiến trúc phần mềm\",\n  \"difficulty\": \"medium\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/teacher/exams/{{examId}}/questions/save-to-bank",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "teacher", "exams", "{{examId}}", "questions", "save-to-bank"]
+						}
+					}
+				},
+				{
 					"name": "Export Results to CSV",
 					"request": {
 						"auth": {

@@ -814,7 +814,8 @@ func TestCloneExam_CopiesQuestionsAsDraft_AndAuditLog(t *testing.T) {
 		t.Fatalf("expected 1 CLONE_EXAM audit log, got %d", cloneLogCount)
 	}
 
-	// Default clone with empty body generates "[Bản sao] ..." title.
+	// Default clone with empty body on a live exam generates "[Bản sao] ..." title
+	// and automatically shifts default schedule into the future so publishing won't trap the teacher.
 	wDefaultClone := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/clone", srcID), teacherToken, nil)
 	if wDefaultClone.Code != http.StatusCreated {
 		t.Fatalf("default clone: want 201, got %d (%s)", wDefaultClone.Code, wDefaultClone.Body.String())
@@ -822,6 +823,14 @@ func TestCloneExam_CopiesQuestionsAsDraft_AndAuditLog(t *testing.T) {
 	defExam := parseJSON(t, wDefaultClone)["exam"].(map[string]interface{})
 	if !strings.HasPrefix(defExam["title"].(string), "[Bản sao] ") {
 		t.Fatalf("expected default cloned title prefix '[Bản sao] ', got %q", defExam["title"])
+	}
+	parsedStart, err := time.Parse(time.RFC3339Nano, defExam["start_time"].(string))
+	if err != nil || !parsedStart.After(time.Now().Add(-time.Second)) {
+		t.Fatalf("default clone of live exam should shift start_time into future, got %v (err=%v)", defExam["start_time"], err)
+	}
+	parsedEnd, err := time.Parse(time.RFC3339Nano, defExam["end_time"].(string))
+	if err != nil || !parsedEnd.After(parsedStart) {
+		t.Fatalf("default clone end_time must be after start_time, got start=%v end=%v", parsedStart, parsedEnd)
 	}
 }
 
@@ -980,9 +989,29 @@ func TestEndedExamLock_ForbidsAllEditsAfterEndTime(t *testing.T) {
 			{"prompt": "Ended Q?", "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "correct_option": "C", "points": 1},
 		},
 	})
-	if wPub := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/exams/%d/publish", examID), teacherToken, nil); wPub.Code != http.StatusOK {
-		t.Fatalf("publish ended exam: want 200, got %d (%s)", wPub.Code, wPub.Body.String())
+
+	// Publishing a draft whose end_time is already in the past must be rejected with 422 EXAM_END_TIME_IN_PAST.
+	if wPubPast := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/exams/%d/publish", examID), teacherToken, nil); wPubPast.Code != http.StatusUnprocessableEntity || parseJSON(t, wPubPast)["code"] != "EXAM_END_TIME_IN_PAST" {
+		t.Fatalf("publish past-end_time draft via PATCH: want 422 EXAM_END_TIME_IN_PAST, got %d (%s)", wPubPast.Code, wPubPast.Body.String())
 	}
+	if wPutPubPast := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/exams/%d", examID), teacherToken, gin.H{"status": "published"}); wPutPubPast.Code != http.StatusUnprocessableEntity || parseJSON(t, wPutPubPast)["code"] != "EXAM_END_TIME_IN_PAST" {
+		t.Fatalf("publish past-end_time draft via PUT: want 422 EXAM_END_TIME_IN_PAST, got %d (%s)", wPutPubPast.Code, wPutPubPast.Body.String())
+	}
+
+	// Update schedule to future, publish, then fast-forward end_time into the past.
+	if wFix := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/exams/%d", examID), teacherToken, gin.H{
+		"start_time": now.Add(10 * time.Minute),
+		"end_time":   now.Add(2 * time.Hour),
+	}); wFix.Code != http.StatusOK {
+		t.Fatalf("update schedule before publish: want 200, got %d (%s)", wFix.Code, wFix.Body.String())
+	}
+	if wPub := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/exams/%d/publish", examID), teacherToken, nil); wPub.Code != http.StatusOK {
+		t.Fatalf("publish valid exam: want 200, got %d (%s)", wPub.Code, wPub.Body.String())
+	}
+	testDB.Model(&models.Exam{}).Where("id = ?", examID).Updates(map[string]interface{}{
+		"start_time": now.Add(-3 * time.Hour),
+		"end_time":   now.Add(-1 * time.Hour),
+	})
 
 	// Once published & ended (even with 0 attempts), ALL edits must be rejected with 409 EXAM_ENDED_LOCKED.
 	payloads := []struct {
@@ -1058,5 +1087,184 @@ func TestEndedExamLock_ForbidsAllEditsAfterEndTime(t *testing.T) {
 	}
 	if show, _ := parseJSON(t, wRes)["show_correct_answers"].(bool); !show {
 		t.Fatalf("expected show_correct_answers=true after exam ended")
+	}
+}
+
+func TestQuestionBank_AndQuestionReuse_WithLiveLockAndHorizontalIsolation(t *testing.T) {
+	srv := setupTestServer(t)
+	teacherAToken := loginUser(t, srv, "teacher@test.com", "123456")
+
+	// Create Teacher B to verify horizontal isolation (Rule 4B).
+	hashB, _ := bcrypt.GenerateFromPassword([]byte("123456"), bcrypt.DefaultCost)
+	teacherB := models.User{
+		Email: "teacher-qbank-b@test.com", PasswordHash: string(hashB),
+		FullName: "Teacher QBank B", Role: models.RoleTeacher, TokenVersion: 1,
+	}
+	testDB.Create(&teacherB)
+	teacherBToken := loginUser(t, srv, "teacher-qbank-b@test.com", "123456")
+
+	// 1. Teacher A creates a bank item and bulk-creates 2 more.
+	wCreate := do(t, srv, "POST", "/api/teacher/question-bank", teacherAToken, gin.H{
+		"category":       "Lập trình Go",
+		"difficulty":     "hard",
+		"prompt":         "Goroutine sử dụng cơ chế đồng bộ nào trong stdlib?",
+		"option_a":       "channel",
+		"option_b":       "fork",
+		"option_c":       "pthread",
+		"option_d":       "eval",
+		"correct_option": "A",
+		"points":         2,
+	})
+	if wCreate.Code != http.StatusCreated {
+		t.Fatalf("create bank item: want 201, got %d (%s)", wCreate.Code, wCreate.Body.String())
+	}
+	bankItemID := uint(parseJSON(t, wCreate)["item"].(map[string]interface{})["id"].(float64))
+
+	wBulk := do(t, srv, "POST", "/api/teacher/question-bank/bulk", teacherAToken, gin.H{
+		"questions": []gin.H{
+			{"category": "Lập trình Go", "difficulty": "easy", "prompt": "Từ khóa khai báo gói trong Go?", "option_a": "module", "option_b": "package", "option_c": "import", "option_d": "namespace", "correct_option": "B", "points": 1},
+			{"category": "Docker", "difficulty": "medium", "prompt": "Lệnh build & chạy docker compose?", "option_a": "docker run", "option_b": "docker compose up --build", "option_c": "docker init", "option_d": "docker pull", "correct_option": "B", "points": 1.5},
+		},
+	})
+	if wBulk.Code != http.StatusCreated {
+		t.Fatalf("bulk create bank items: want 201, got %d (%s)", wBulk.Code, wBulk.Body.String())
+	}
+
+	// Filter by category & difficulty.
+	wFilter := do(t, srv, "GET", "/api/teacher/question-bank?category=L%E1%BA%ADp%20tr%C3%ACnh%20Go&difficulty=hard", teacherAToken, nil)
+	if wFilter.Code != http.StatusOK {
+		t.Fatalf("list bank filtered: want 200, got %d (%s)", wFilter.Code, wFilter.Body.String())
+	}
+	filteredBody := parseJSON(t, wFilter)
+	filteredItems := filteredBody["items"].([]interface{})
+	if len(filteredItems) != 1 || uint(filteredItems[0].(map[string]interface{})["id"].(float64)) != bankItemID {
+		t.Fatalf("expected 1 filtered bank item id=%d, got %+v", bankItemID, filteredItems)
+	}
+
+	// Update bank item.
+	wUpd := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/question-bank/%d", bankItemID), teacherAToken, gin.H{
+		"category":       "Lập trình Go",
+		"difficulty":     "medium",
+		"prompt":         "Goroutine giao tiếp an toàn qua cấu trúc nào?",
+		"option_a":       "channel",
+		"option_b":       "fork",
+		"option_c":       "pthread",
+		"option_d":       "eval",
+		"correct_option": "A",
+		"points":         2.5,
+	})
+	if wUpd.Code != http.StatusOK {
+		t.Fatalf("update bank item: want 200, got %d (%s)", wUpd.Code, wUpd.Body.String())
+	}
+
+	// 2. Teacher A creates a live published source exam and a target draft exam.
+	srcExamID, srcQIDs := createPublishedExamForConcurrency(t, srv, teacherAToken, 30, 2)
+
+	// Save questions from a LIVE published exam to the bank (read-only on exam -> allowed!).
+	wSaveBank := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions/save-to-bank", srcExamID), teacherAToken, gin.H{
+		"category":   "Đề mẫu lưu trữ",
+		"difficulty": "easy",
+	})
+	if wSaveBank.Code != http.StatusCreated {
+		t.Fatalf("save live exam questions to bank: want 201, got %d (%s)", wSaveBank.Code, wSaveBank.Body.String())
+	}
+	if int(parseJSON(t, wSaveBank)["count"].(float64)) != 2 {
+		t.Fatalf("expected 2 saved bank items, got %s", wSaveBank.Body.String())
+	}
+
+	// Teacher A creates a fresh draft exam.
+	now := time.Now()
+	wDraft := do(t, srv, "POST", "/api/teacher/exams", teacherAToken, gin.H{
+		"title":      "Target Draft For Reuse",
+		"duration":   45,
+		"start_time": now.Add(1 * time.Hour),
+		"end_time":   now.Add(3 * time.Hour),
+	})
+	draftExamID := uint(parseJSON(t, wDraft)["exam"].(map[string]interface{})["id"].(float64))
+
+	// List reusable exam questions excluding draftExamID.
+	wReuseList := do(t, srv, "GET", fmt.Sprintf("/api/teacher/questions?exam_id=%d&exclude_exam_id=%d", srcExamID, draftExamID), teacherAToken, nil)
+	if wReuseList.Code != http.StatusOK {
+		t.Fatalf("list reusable questions: want 200, got %d (%s)", wReuseList.Code, wReuseList.Body.String())
+	}
+	if len(parseJSON(t, wReuseList)["questions"].([]interface{})) != 2 {
+		t.Fatalf("expected 2 reusable questions from srcExam, got %s", wReuseList.Body.String())
+	}
+
+	// Copy 1 question from srcExam + 1 question from question bank into draftExamID.
+	wCopy := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions/copy", draftExamID), teacherAToken, gin.H{
+		"question_ids":  []uint{srcQIDs[0]},
+		"bank_item_ids": []uint{bankItemID},
+	})
+	if wCopy.Code != http.StatusCreated {
+		t.Fatalf("copy questions into draft: want 201, got %d (%s)", wCopy.Code, wCopy.Body.String())
+	}
+	copiedQs := parseJSON(t, wCopy)["questions"].([]interface{})
+	if len(copiedQs) != 2 {
+		t.Fatalf("expected 2 copied questions, got %d", len(copiedQs))
+	}
+
+	// Verify COPY_QUESTIONS audit log was created.
+	var copyLogCount int64
+	testDB.Model(&models.AuditLog{}).Where("action = ? AND target_id = ?", "COPY_QUESTIONS", draftExamID).Count(&copyLogCount)
+	if copyLogCount != 1 {
+		t.Fatalf("expected 1 COPY_QUESTIONS audit log, got %d", copyLogCount)
+	}
+
+	// Deep-copy independence: deleting bank item does NOT delete copied question in draft exam.
+	if wDelBank := do(t, srv, "DELETE", fmt.Sprintf("/api/teacher/question-bank/%d", bankItemID), teacherAToken, nil); wDelBank.Code != http.StatusOK {
+		t.Fatalf("delete bank item: want 200, got %d (%s)", wDelBank.Code, wDelBank.Body.String())
+	}
+	wGetDraft := do(t, srv, "GET", fmt.Sprintf("/api/teacher/exams/%d", draftExamID), teacherAToken, nil)
+	if len(parseJSON(t, wGetDraft)["exam"].(map[string]interface{})["questions"].([]interface{})) != 2 {
+		t.Fatalf("deleting bank item must not affect copied questions in exam")
+	}
+
+	// 3. Live/published exam MUST reject copying questions into it (409 EXAM_NOT_DRAFT).
+	wCopyLive := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions/copy", srcExamID), teacherAToken, gin.H{
+		"question_ids": []uint{srcQIDs[0]},
+	})
+	if wCopyLive.Code != http.StatusConflict || parseJSON(t, wCopyLive)["code"] != "EXAM_NOT_DRAFT" {
+		t.Fatalf("copy questions into live published exam: want 409 EXAM_NOT_DRAFT, got %d (%s)", wCopyLive.Code, wCopyLive.Body.String())
+	}
+
+	// 4. Horizontal Isolation (Rule 4B): Teacher B cannot view/copy/save/modify Teacher A's bank or questions.
+	wBList := do(t, srv, "GET", "/api/teacher/question-bank", teacherBToken, nil)
+	if len(parseJSON(t, wBList)["items"].([]interface{})) != 0 {
+		t.Fatalf("teacher B must not see Teacher A's bank items: %s", wBList.Body.String())
+	}
+	wBReuse := do(t, srv, "GET", "/api/teacher/questions", teacherBToken, nil)
+	if len(parseJSON(t, wBReuse)["questions"].([]interface{})) != 0 {
+		t.Fatalf("teacher B must not see Teacher A's exam questions: %s", wBReuse.Body.String())
+	}
+
+	wBDraft := do(t, srv, "POST", "/api/teacher/exams", teacherBToken, gin.H{
+		"title":      "Teacher B Draft",
+		"duration":   30,
+		"start_time": now.Add(1 * time.Hour),
+		"end_time":   now.Add(2 * time.Hour),
+	})
+	bDraftID := uint(parseJSON(t, wBDraft)["exam"].(map[string]interface{})["id"].(float64))
+
+	wBStealQ := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions/copy", bDraftID), teacherBToken, gin.H{
+		"question_ids": []uint{srcQIDs[0]},
+	})
+	if wBStealQ.Code != http.StatusNotFound {
+		t.Fatalf("teacher B copying Teacher A's exam question: want 404, got %d (%s)", wBStealQ.Code, wBStealQ.Body.String())
+	}
+
+	wBSaveForeign := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions/save-to-bank", srcExamID), teacherBToken, gin.H{})
+	if wBSaveForeign.Code != http.StatusNotFound {
+		t.Fatalf("teacher B saving Teacher A's exam to bank: want 404, got %d (%s)", wBSaveForeign.Code, wBSaveForeign.Body.String())
+	}
+
+	// Teacher B creates a bank item; Teacher A tries to delete it -> 403 PERMISSION_DENIED.
+	wBBank := do(t, srv, "POST", "/api/teacher/question-bank", teacherBToken, gin.H{
+		"prompt": "B private?", "option_a": "1", "option_b": "2", "option_c": "3", "option_d": "4", "correct_option": "A", "points": 1,
+	})
+	bBankID := uint(parseJSON(t, wBBank)["item"].(map[string]interface{})["id"].(float64))
+	wADelForeign := do(t, srv, "DELETE", fmt.Sprintf("/api/teacher/question-bank/%d", bBankID), teacherAToken, nil)
+	if wADelForeign.Code != http.StatusForbidden || parseJSON(t, wADelForeign)["code"] != "PERMISSION_DENIED" {
+		t.Fatalf("teacher A deleting Teacher B's bank item: want 403 PERMISSION_DENIED, got %d (%s)", wADelForeign.Code, wADelForeign.Body.String())
 	}
 }

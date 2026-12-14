@@ -19,10 +19,12 @@
 - **Danh bạ người dùng**: Tra cứu thông tin giảng viên và sinh viên toàn trường, tìm kiếm đa trường (tên, email, mã số, khoa bộ môn), lọc theo vai trò.
 - **Phân quyền người dùng (`is_admin`)**: Chỉ tài khoản giảng viên quản trị (`is_admin = true`, khởi tạo qua `PRIMARY_TEACHER_EMAIL`) mới có quyền chuyển đổi vai trò người dùng (Giảng viên <-> Sinh viên); cấm tự đổi vai trò chính mình và cấm hạ quyền tài khoản `is_admin`.
 
-### 3. Quản lý đề thi và câu hỏi (CRUD)
-- **Đề thi**: Tạo, sửa thông tin (tiêu đề, mô tả, thời lượng, khung giờ mở/đóng ca thi, lớp học phần phụ trách), xuất bản đề thi và xóa đề thi (khi chưa có sinh viên nào làm bài, kèm ghi nhật ký `DELETE_EXAM`). Khi đề đã có lượt thi `in_progress`/`completed` (quy tắc **1A**), hệ thống khóa sửa cấu trúc/thời gian/lớp/trạng thái (chỉ cho sửa tiêu đề và mô tả) và cấm xóa đề (`409 EXAM_HAS_ATTEMPTS_LOCKED`).
+### 3. Quản lý đề thi, Ngân hàng câu hỏi & Tái sử dụng (CRUD, Clone & Reuse)
+- **Đề thi**: Tạo, sửa thông tin (tiêu đề, mô tả, thời lượng, khung giờ mở/đóng ca thi, lớp học phần phụ trách), xuất bản đề thi (chặn xuất bản đề có `end_time` đã qua với `422 EXAM_END_TIME_IN_PAST`) và xóa đề thi (ghi nhật ký `DELETE_EXAM`). Khi đề **đang diễn ra** (`start_time <= now <= end_time`, `409 EXAM_IN_PROGRESS_LOCKED`), **đã có lượt thi** (`in_progress`/`completed`, `409 EXAM_HAS_ATTEMPTS_LOCKED`), hoặc **đã kết thúc** (`now > end_time`, `409 EXAM_ENDED_LOCKED`), hệ thống **khóa toàn bộ thông tin đề thi** (kể cả tiêu đề, mô tả, thời lượng, khung giờ, lớp, trạng thái) và cấm xóa khi đang thi/đã có lượt thi.
+- **Tạo bản sao đề thi (Clone Exam)**: API `POST /api/teacher/exams/:id/clone` và nút **Tạo bản sao** (trên danh sách đề, chi tiết đề, chi tiết lớp học, lịch thi và modal tạo đề mới) cho phép sao chép nguyên đề kèm toàn bộ câu hỏi sang một bản nháp (`draft`) mới với mã đề mới, tự động gợi ý khung giờ tương lai và ghi `CLONE_EXAM` vào `audit_logs`.
+- **Ngân hàng câu hỏi & Tái sử dụng câu hỏi**: Trang riêng `/teacher/question-bank` (`GET/POST/PUT/DELETE /api/teacher/question-bank`, `POST /api/teacher/question-bank/bulk`) hỗ trợ lưu trữ câu hỏi độc lập theo **chủ đề (`category`)** và **độ khó (`easy`/`medium`/`hard`)**, cách ly theo từng giảng viên (Rule 4B). Khi soạn đề nháp, giảng viên có thể mở **Chọn từ ngân hàng / đề cũ** (`GET /api/teacher/questions`, `POST /api/teacher/exams/:id/questions/copy`, ghi `COPY_QUESTIONS`) để chọn lọc câu hỏi từ ngân hàng hoặc từ các đề thi khác; đồng thời hỗ trợ **Lưu vào ngân hàng** (`POST /api/teacher/exams/:id/questions/save-to-bank`) và **Sao chép JSON** từ bất kỳ đề nào (kể cả đề đã xuất bản/kết thúc).
 - **Câu hỏi**: Thêm câu hỏi thủ công (nội dung, 4 đáp án A/B/C/D, đáp án đúng, điểm số), sửa câu hỏi, xóa câu hỏi khi đề còn ở trạng thái nháp (`draft`).
-- **Nhập câu hỏi hàng loạt (Bulk Import)**: Hỗ trợ copy/paste văn bản phân cách bằng dấu `---` hoặc mảng JSON để nhập nhiều câu hỏi cùng lúc qua API `POST /api/teacher/exams/:id/questions/bulk`.
+- **Nhập câu hỏi hàng loạt (Bulk Import)**: Hỗ trợ copy/paste văn bản phân cách bằng dấu `---` hoặc mảng JSON để nhập nhiều câu hỏi cùng lúc qua API `POST /api/teacher/exams/:id/questions/bulk` và `POST /api/teacher/question-bank/bulk`.
 
 ### 4. Quản lý điểm số và lượt làm bài
 - **Sửa điểm**: Giảng viên có thể điều chỉnh điểm của sinh viên kèm lý do vào trường `teacher_note`. Thao tác này chạy trong transaction `FOR UPDATE` kèm lưu vết `audit_logs` nguyên tử và gửi thông báo đến sinh viên.
@@ -61,7 +63,7 @@
 - **Xuất CSV UTF-8 BOM + chống CSV Formula Injection**: API `GET /api/teacher/exams/:id/results/export` xuất bảng điểm CSV gắn UTF-8 BOM (`\xef\xbb\xbf`) và tự động trung hòa (`sanitizeCSVCell`) các ô bắt đầu bằng `=`, `+`, `-`, `@`, `\t`, `\r` để tránh tấn công thực thi công thức Excel.
 - **Rate Limiting & Trusted Proxies**: Giới hạn 15 request/phút/IP trên `/api/auth/login` và `/api/student/exams/lookup` bằng sliding window in-memory; cấu hình `r.SetTrustedProxies` (mặc định `nil` qua `TRUSTED_PROXIES`) để ngăn giả mạo `X-Forwarded-For`.
 - **Single Active Session & Revocation (`2A`)**: Mỗi lần đăng nhập tạo `session_id` + `token_version` trong JWT và DB; đăng nhập ở thiết bị mới lập tức vô hiệu hóa phiên cũ (`401 AUTH_SESSION_REVOKED`); đổi mật khẩu hoặc bị GV đặt lại mật khẩu sẽ tăng `token_version` để thu hồi toàn bộ token cũ.
-- **Khóa đề khi đã có thí sinh (`1A`) & Bảo vệ lớp học (`6A`)**: Khi đề đã có sinh viên `in_progress`/`completed`, chỉ cho phép sửa tiêu đề/mô tả và cấm xóa (`409 EXAM_HAS_ATTEMPTS_LOCKED`); khi xóa đề hợp lệ sẽ ghi nhật ký `DELETE_EXAM`. Cấm xóa lớp học khi còn đề đã xuất bản hoặc đã có lượt làm bài (`409 CLASSROOM_HAS_ACTIVE_EXAMS`).
+- **Khóa đề khi đang thi / đã có thí sinh / đã kết thúc (`1A`) & Bảo vệ lớp học (`6A`)**: Khi đề đang diễn ra (`start_time <= now <= end_time`, `409 EXAM_IN_PROGRESS_LOCKED`), đã có sinh viên làm bài (`409 EXAM_HAS_ATTEMPTS_LOCKED`), hoặc đã kết thúc (`409 EXAM_ENDED_LOCKED`), hệ thống khóa **toàn bộ các trường** của đề thi (kể cả tiêu đề & mô tả) và khóa toàn bộ chỉnh sửa câu hỏi (`409 EXAM_NOT_DRAFT`); đồng thời chặn xuất bản đề có `end_time` đã qua (`422 EXAM_END_TIME_IN_PAST`). Giảng viên tái sử dụng đề bằng nút **Tạo bản sao** (`CLONE_EXAM`) và tái sử dụng câu hỏi qua **Ngân hàng câu hỏi** / **Copy câu hỏi** (`COPY_QUESTIONS`). Khi xóa đề hợp lệ sẽ ghi nhật ký `DELETE_EXAM`. Cấm xóa lớp học khi còn đề đã xuất bản hoặc đã có lượt làm bài (`409 CLASSROOM_HAS_ACTIVE_EXAMS`).
 - **Phân quyền ngang theo phạm vi GV (`4B`) & Quản trị (`is_admin`)**: Giảng viên chỉ xem/quản lý đề thi, lớp học, sinh viên và `AuditLog` trong phạm vi của mình; thao tác sửa/xóa tài khoản SV chỉ cho phép `is_admin` hoặc đúng GV tạo tài khoản đó; thao tác đổi vai trò (`PATCH /api/teacher/users/:id/role`) chỉ dành cho `is_admin`.
 - **Ẩn đáp án trước giờ đóng ca (`3B`) & Quy chế phúc khảo (`5A`)**: Trước `exam.end_time`, cả kết quả tức thì và lịch sử thi đều ẩn `correct_option`, `is_correct`, `points_awarded`; đơn phúc khảo chỉ được gửi sau `exam.end_time` (tối đa `APPEAL_WINDOW_DAYS`, mặc định 14 ngày) và tối đa **1 đơn / bài thi** (`UNIQUE (submission_id)`).
 - **HTTP Security Headers & Body Limit**: Middleware gắn `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, giới hạn body tối đa 2MB (vượt ngưỡng trả `413 PAYLOAD_TOO_LARGE`).
@@ -142,9 +144,9 @@ exam-system-mvp/
 │   │   ├── security.go               # Security headers & MaxBytesReader (413)
 │   │   └── middleware_test.go
 │   ├── models/
-│   │   ├── migrate.go                # AutoMigrate 10 bảng, tạo unique indexes (kể cả submission_id)
-│   │   ├── models.go                 # GORM Structs (Users, Exams, Questions, ExamAttempts, Appeals, Classrooms,...)
-│   │   └── seed.go                   # Dữ liệu mẫu (tài khoản demo, đề thi IT2026)
+│   │   ├── migrate.go                # AutoMigrate 11 bảng, tạo unique indexes (kể cả submission_id)
+│   │   ├── models.go                 # GORM Structs (Users, Exams, Questions, QuestionBankItems, ExamAttempts, Appeals, Classrooms,...)
+│   │   └── seed.go                   # Dữ liệu mẫu (tài khoản demo, đề thi IT2026, 5 câu ngân hàng mẫu)
 │   ├── repository/                   # Data Access Layer & Transaction nguyên tử (WithContext)
 │   ├── response/
 │   │   ├── response.go               # Envelope chuẩn, i18n & Error Catalog mapper (413/400/403/409/500)
@@ -176,6 +178,7 @@ exam-system-mvp/
     │   │   ├── NotificationDropdown.jsx # Menu thông báo (polling 5s, tải thêm theo trang, deep-link)
     │   │   ├── PaginationBar.jsx        # Thanh phân trang tái sử dụng
     │   │   ├── ProtectedRoute.jsx       # Bảo vệ route theo vai trò đăng nhập
+    │   │   ├── ReuseQuestionsModal.jsx  # Modal chọn lọc & sao chép câu hỏi từ Ngân hàng / đề khác
     │   │   ├── Spinner.jsx              # Loading spinner
     │   │   ├── StudentLayout.jsx        # Layout Sidebar sinh viên kèm theme toggle
     │   │   ├── TeacherLayout.jsx        # Layout Sidebar giảng viên kèm theme toggle
@@ -200,8 +203,9 @@ exam-system-mvp/
     │   │   │   └── StudentHomePage.jsx         # Đề thi đang mở có phân trang, vào thi bằng mã đề
     │   │   └── teacher/
     │   │       ├── ExamAppealsTab.jsx          # Xử lý đơn phúc khảo
-    │   │       ├── TeacherExamDetailPage.jsx   # Chi tiết đề thi, câu hỏi, bảng điểm
-    │   │       ├── TeacherExamsPage.jsx        # Danh sách đề thi có phân trang & sửa thông tin an toàn 1A
+    │   │       ├── TeacherExamDetailPage.jsx   # Chi tiết đề thi, câu hỏi, tái sử dụng câu hỏi, bảng điểm
+    │   │       ├── TeacherExamsPage.jsx        # Danh sách đề thi, Tạo bản sao (Clone) & khóa chỉnh sửa 1A
+    │   │       ├── TeacherQuestionBankPage.jsx # Ngân hàng câu hỏi độc lập (CRUD, lọc chủ đề/độ khó, Bulk Import)
     │   │       ├── TeacherResultsPage.jsx      # Bảng điểm, sửa điểm, reset bài, xuất CSV
     │   │       └── TeacherStudentsPage.jsx     # Quản lý sinh viên trong phạm vi GV (có phân trang)
     │   ├── App.jsx                   # Cấu hình routes và SharedRoleLayout

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Link } from 'react-router-dom';
-import { scheduleAPI } from '../api/endpoints';
+import { Link, useNavigate } from 'react-router-dom';
+import { scheduleAPI, teacherAPI } from '../api/endpoints';
 import { getServerNowMs } from '../api/axios';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -31,9 +31,11 @@ function formatDateTime(isoString) {
 
 export default function ExamSchedulePage() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [data, setData] = useState({ ongoing: [], upcoming: [], past: [], summary: {} });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [cloningExamId, setCloningExamId] = useState(null);
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [now, setNow] = useState(() => getServerNowMs());
@@ -65,6 +67,20 @@ export default function ExamSchedulePage() {
   }, []);
 
   const isTeacher = user?.role === 'teacher';
+
+  const handleQuickClone = async (examId) => {
+    if (cloningExamId) return;
+    setCloningExamId(examId);
+    setError('');
+    try {
+      const { data: resData } = await teacherAPI.cloneExam(examId, {});
+      navigate(`/teacher/exams/${resData.exam.id}`);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Không thể tạo bản sao đề thi.');
+    } finally {
+      setCloningExamId(null);
+    }
+  };
 
   const filterList = useCallback((list) => {
     if (!searchQuery.trim()) return list;
@@ -197,13 +213,21 @@ export default function ExamSchedulePage() {
 
         <div className="mt-4 pt-3 border-t border-slate-100">
           {isTeacher ? (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <Link
                 to={`/teacher/exams/${item.id}`}
-                className="flex-1 text-center text-xs font-semibold px-3 py-2 rounded bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors"
+                className="flex-1 text-center text-xs font-semibold px-3 py-2 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 transition-colors"
               >
-                Cấu hình đề
+                Chi tiết đề
               </Link>
+              <button
+                type="button"
+                onClick={() => handleQuickClone(item.id)}
+                disabled={cloningExamId === item.id}
+                className="text-center text-xs font-semibold px-3 py-2 rounded border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors disabled:opacity-50"
+              >
+                {cloningExamId === item.id ? 'Đang sao chép...' : 'Tạo bản sao'}
+              </button>
               <Link
                 to={`/teacher/exams/${item.id}/results`}
                 className="flex-1 text-center text-xs font-semibold px-3 py-2 rounded bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"

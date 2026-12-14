@@ -138,7 +138,15 @@ func (r *gormUserRepository) HasOwnedResources(ctx context.Context, userID uint)
 	if err := r.db.WithContext(ctx).Model(&models.Classroom{}).Where("teacher_id = ?", userID).Count(&classCount).Error; err != nil {
 		return false, err
 	}
-	return classCount > 0, nil
+	if classCount > 0 {
+		return true, nil
+	}
+
+	var bankCount int64
+	if err := r.db.WithContext(ctx).Model(&models.QuestionBankItem{}).Where("teacher_id = ?", userID).Count(&bankCount).Error; err != nil {
+		return false, err
+	}
+	return bankCount > 0, nil
 }
 
 func (r *gormUserRepository) CreateAuditLog(ctx context.Context, log *models.AuditLog) error {

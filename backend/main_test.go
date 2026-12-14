@@ -236,6 +236,7 @@ func setupTestServer(t *testing.T) *gin.Engine {
 		&models.ClassroomMember{},
 		&models.Exam{},
 		&models.Question{},
+		&models.QuestionBankItem{},
 		&models.ExamAttempt{},
 		&models.AttemptAnswer{},
 		&models.Appeal{},

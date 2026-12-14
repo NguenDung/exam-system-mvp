@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { classroomAPI } from '../api/endpoints';
+import { classroomAPI, teacherAPI } from '../api/endpoints';
 import { getServerNowMs } from '../api/axios';
 
 export default function ClassDetailPage() {
@@ -37,6 +37,7 @@ export default function ClassDetailPage() {
 
   // Copy code feedback
   const [copiedCode, setCopiedCode] = useState(false);
+  const [cloningExamId, setCloningExamId] = useState(null);
   const [nowMs, setNowMs] = useState(() => getServerNowMs());
 
   useEffect(() => {
@@ -151,6 +152,20 @@ export default function ClassDetailPage() {
     }
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2000);
+  };
+
+  const handleQuickCloneExam = async (exam) => {
+    if (cloningExamId) return;
+    setCloningExamId(exam.id);
+    setError('');
+    try {
+      const { data } = await teacherAPI.cloneExam(exam.id, {});
+      navigate(`/teacher/exams/${data.exam.id}`);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Không thể tạo bản sao đề thi');
+    } finally {
+      setCloningExamId(null);
+    }
   };
 
   const handleAddMember = async (e) => {
@@ -513,15 +528,25 @@ export default function ClassDetailPage() {
                     </div>
                   </div>
 
-                  <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end">
+                  <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
                     {isTeacher ? (
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/teacher/exams/${exam.id}`)}
-                        className="btn-primary text-xs font-semibold px-3 py-1.5 bg-indigo-600 text-white rounded hover:bg-indigo-700"
-                      >
-                        Xem chi tiết đề thi
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleQuickCloneExam(exam)}
+                          disabled={cloningExamId === exam.id}
+                          className="btn-secondary text-xs font-semibold px-3 py-1.5"
+                        >
+                          {cloningExamId === exam.id ? 'Đang sao chép...' : 'Tạo bản sao'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/teacher/exams/${exam.id}`)}
+                          className="btn-primary text-xs font-semibold px-3 py-1.5 bg-indigo-600 text-white rounded hover:bg-indigo-700"
+                        >
+                          Xem chi tiết đề thi
+                        </button>
+                      </>
                     ) : isExpired ? (
                       <button
                         type="button"

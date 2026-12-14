@@ -126,6 +126,17 @@ definitions:
       pagination:
         $ref: '#/definitions/dto.PaginationMeta'
     type: object
+  dto.BulkCreateQuestionBankRequest:
+    properties:
+      questions:
+        items:
+          $ref: '#/definitions/dto.QuestionBankItemDTO'
+        maxItems: 500
+        minItems: 1
+        type: array
+    required:
+    - questions
+    type: object
   dto.ClassDetailClass:
     properties:
       code:
@@ -308,6 +319,19 @@ definitions:
       title:
         maxLength: 200
         type: string
+    type: object
+  dto.CopyQuestionsRequest:
+    properties:
+      bank_item_ids:
+        items:
+          type: integer
+        maxItems: 500
+        type: array
+      question_ids:
+        items:
+          type: integer
+        maxItems: 500
+        type: array
     type: object
   dto.CreateAppealRequest:
     properties:
@@ -691,6 +715,89 @@ definitions:
       total_pages:
         type: integer
     type: object
+  dto.QuestionBankBulkResponse:
+    properties:
+      count:
+        type: integer
+      items:
+        items:
+          $ref: '#/definitions/models.QuestionBankItem'
+        type: array
+      message:
+        type: string
+    type: object
+  dto.QuestionBankItemDTO:
+    properties:
+      category:
+        maxLength: 120
+        type: string
+      correct_option:
+        enum:
+        - A
+        - B
+        - C
+        - D
+        - a
+        - b
+        - c
+        - d
+        type: string
+      difficulty:
+        enum:
+        - easy
+        - medium
+        - hard
+        - EASY
+        - MEDIUM
+        - HARD
+        type: string
+      option_a:
+        maxLength: 500
+        type: string
+      option_b:
+        maxLength: 500
+        type: string
+      option_c:
+        maxLength: 500
+        type: string
+      option_d:
+        maxLength: 500
+        type: string
+      points:
+        maximum: 100
+        minimum: 0
+        type: number
+      prompt:
+        maxLength: 2000
+        type: string
+    required:
+    - correct_option
+    - option_a
+    - option_b
+    - option_c
+    - option_d
+    - prompt
+    type: object
+  dto.QuestionBankItemEnvelope:
+    properties:
+      item:
+        $ref: '#/definitions/models.QuestionBankItem'
+      message:
+        type: string
+    type: object
+  dto.QuestionBankListResponse:
+    properties:
+      categories:
+        items:
+          type: string
+        type: array
+      items:
+        items:
+          $ref: '#/definitions/models.QuestionBankItem'
+        type: array
+      pagination:
+        $ref: '#/definitions/dto.PaginationMeta'
+    type: object
   dto.QuestionDTO:
     properties:
       correct_option:
@@ -794,6 +901,26 @@ definitions:
         type: string
       saved_at:
         type: string
+    type: object
+  dto.SaveExamQuestionsToBankRequest:
+    properties:
+      category:
+        maxLength: 120
+        type: string
+      difficulty:
+        enum:
+        - easy
+        - medium
+        - hard
+        - EASY
+        - MEDIUM
+        - HARD
+        type: string
+      question_ids:
+        items:
+          type: integer
+        maxItems: 500
+        type: array
     type: object
   dto.StartExamRequest:
     properties:
@@ -1170,6 +1297,46 @@ definitions:
         type: array
       pagination:
         $ref: '#/definitions/dto.PaginationMeta'
+    type: object
+  dto.TeacherQuestionsListResponse:
+    properties:
+      pagination:
+        $ref: '#/definitions/dto.PaginationMeta'
+      questions:
+        items:
+          $ref: '#/definitions/dto.TeacherReusableQuestionItem'
+        type: array
+    type: object
+  dto.TeacherReusableQuestionItem:
+    properties:
+      correct_option:
+        type: string
+      created_at:
+        type: string
+      exam_code:
+        type: string
+      exam_id:
+        type: integer
+      exam_status:
+        type: string
+      exam_title:
+        type: string
+      id:
+        type: integer
+      option_a:
+        type: string
+      option_b:
+        type: string
+      option_c:
+        type: string
+      option_d:
+        type: string
+      points:
+        type: number
+      prompt:
+        type: string
+      sort_order:
+        type: integer
     type: object
   dto.UpdateClassRequest:
     properties:
@@ -1555,6 +1722,35 @@ definitions:
       prompt:
         type: string
       sort_order:
+        type: integer
+      updated_at:
+        type: string
+    type: object
+  models.QuestionBankItem:
+    properties:
+      category:
+        type: string
+      correct_option:
+        type: string
+      created_at:
+        type: string
+      difficulty:
+        type: string
+      id:
+        type: integer
+      option_a:
+        type: string
+      option_b:
+        type: string
+      option_c:
+        type: string
+      option_d:
+        type: string
+      points:
+        type: number
+      prompt:
+        type: string
+      teacher_id:
         type: integer
       updated_at:
         type: string
@@ -3069,6 +3265,83 @@ paths:
       summary: Nhập câu hỏi hàng loạt trong một transaction
       tags:
       - Teacher Questions
+  /api/teacher/exams/{id}/questions/copy:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID đề thi đích (phải ở trạng thái nháp)
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Danh sách ID câu hỏi nguồn / ngân hàng
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CopyQuestionsRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dto.QuestionsListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Sao chép câu hỏi được chọn từ ngân hàng câu hỏi hoặc từ đề thi khác
+        vào đề nháp
+      tags:
+      - Teacher Questions
+  /api/teacher/exams/{id}/questions/save-to-bank:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID đề thi nguồn
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Tùy chọn chọn câu hỏi, chủ đề, độ khó
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/dto.SaveExamQuestionsToBankRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dto.QuestionBankBulkResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Lưu toàn bộ hoặc một số câu hỏi của đề thi vào ngân hàng câu hỏi cá
+        nhân
+      tags:
+      - Teacher Question Bank
   /api/teacher/exams/{id}/results:
     get:
       parameters:
@@ -3117,6 +3390,206 @@ paths:
       summary: Xuất bảng điểm đề thi ra file CSV UTF-8 BOM
       tags:
       - Teacher Results & Audit
+  /api/teacher/question-bank:
+    get:
+      parameters:
+      - description: Trang (mặc định 1)
+        in: query
+        name: page
+        type: integer
+      - description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+        in: query
+        name: page_size
+        type: integer
+      - description: Từ khóa tìm kiếm
+        in: query
+        name: q
+        type: string
+      - description: Lọc theo môn học / chủ đề
+        in: query
+        name: category
+        type: string
+      - description: Lọc theo độ khó (easy|medium|hard)
+        in: query
+        name: difficulty
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.QuestionBankListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Danh sách câu hỏi trong ngân hàng câu hỏi của giảng viên (tìm kiếm,
+        lọc chủ đề/độ khó, phân trang)
+      tags:
+      - Teacher Question Bank
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Thông tin câu hỏi
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.QuestionBankItemDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dto.QuestionBankItemEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Thêm một câu hỏi mới vào ngân hàng câu hỏi cá nhân
+      tags:
+      - Teacher Question Bank
+  /api/teacher/question-bank/{id}:
+    delete:
+      parameters:
+      - description: ID câu hỏi trong ngân hàng
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.MessageResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Xóa câu hỏi khỏi ngân hàng câu hỏi cá nhân
+      tags:
+      - Teacher Question Bank
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID câu hỏi trong ngân hàng
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Thông tin cập nhật
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.QuestionBankItemDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.QuestionBankItemEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Cập nhật câu hỏi trong ngân hàng câu hỏi cá nhân
+      tags:
+      - Teacher Question Bank
+  /api/teacher/question-bank/bulk:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Danh sách câu hỏi
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.BulkCreateQuestionBankRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dto.QuestionBankBulkResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Nhập hàng loạt câu hỏi vào ngân hàng câu hỏi cá nhân
+      tags:
+      - Teacher Question Bank
+  /api/teacher/questions:
+    get:
+      parameters:
+      - description: Trang (mặc định 1)
+        in: query
+        name: page
+        type: integer
+      - description: Số dòng mỗi trang (mặc định 20, tối đa 100)
+        in: query
+        name: page_size
+        type: integer
+      - description: Từ khóa tìm kiếm nội dung câu hỏi hoặc tên/mã đề
+        in: query
+        name: q
+        type: string
+      - description: Lọc theo ID đề thi nguồn
+        in: query
+        name: exam_id
+        type: integer
+      - description: Loại trừ câu hỏi đang thuộc ID đề thi này
+        in: query
+        name: exclude_exam_id
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.TeacherQuestionsListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Danh sách câu hỏi từ các đề thi của giảng viên để tái sử dụng (tìm
+        kiếm, lọc theo đề, phân trang)
+      tags:
+      - Teacher Questions
   /api/teacher/questions/{id}:
     put:
       consumes:

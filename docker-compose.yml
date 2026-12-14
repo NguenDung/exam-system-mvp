@@ -68,6 +68,12 @@ services:
         condition: service_healthy
     ports:
       - "3000:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --tries=1 -O - http://127.0.0.1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
     networks:
       - exam_network
 
