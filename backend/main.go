@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"exam-system-mvp/config"
@@ -61,6 +62,9 @@ func main() {
 		os.Exit(1)
 	}
 	models.SeedData(db, cfg.Security.PrimaryTeacherEmail)
+	if !strings.EqualFold(strings.TrimSpace(os.Getenv("SEED_DEMO_DATASET")), "false") {
+		models.SeedDemoShowcaseData(db, cfg.Security.PrimaryTeacherEmail)
+	}
 
 	srv := server.NewWithLogger(cfg, db, appLogger)
 
