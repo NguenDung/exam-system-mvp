@@ -146,7 +146,7 @@ exam-system-mvp/
 │   ├── models/
 │   │   ├── migrate.go                # AutoMigrate 11 bảng, tạo unique indexes (kể cả submission_id)
 │   │   ├── models.go                 # GORM Structs (Users, Exams, Questions, QuestionBankItems, ExamAttempts, Appeals, Classrooms,...)
-│   │   └── seed.go                   # Dữ liệu mẫu (tài khoản demo, đề thi IT2026, 5 câu ngân hàng mẫu)
+│   │   └── seed.go                   # Dữ liệu mẫu QA (8 tài khoản, 3 lớp, 7 đề đủ trạng thái, 22 câu kho, bài nộp & phúc khảo)
 │   ├── repository/                   # Data Access Layer & Transaction nguyên tử (WithContext)
 │   ├── response/
 │   │   ├── response.go               # Envelope chuẩn, i18n & Error Catalog mapper (413/400/403/409/500)
@@ -298,14 +298,20 @@ Truy cập giao diện tại: **`http://localhost:5173`**.
 
 Hệ thống có sẵn các tài khoản demo:
 
-| Vai trò | Email | Mật khẩu | Mô tả quyền hạn |
+| Vai trò | Email | Mật khẩu | Mô tả kịch bản kiểm thử |
 | :--- | :--- | :--- | :--- |
-| **Giảng viên (Admin)** | `teacher@test.com` | `123456` | Tài khoản quản trị (`is_admin=true`): toàn quyền quản lý đề thi, lớp học, sinh viên, phúc khảo và đổi vai trò trong danh bạ |
-| **Sinh viên 1** | `student@test.com` | `123456` | Làm bài thi, Question Palette, tự động lưu, tham gia lớp học, xem lịch sử và phúc khảo |
-| **Sinh viên 2** | `student2@test.com` | `123456` | Tài khoản sinh viên thử nghiệm |
-| **Sinh viên 3** | `student3@test.com` | `123456` | Tài khoản sinh viên thử nghiệm |
+| **Giảng viên 1 (Admin)** | `teacher@test.com` | `123456` | Quản trị gốc (`is_admin=true`): quản lý lớp `WEB2026`, `DB2026`, 6 đề đủ trạng thái, 18 câu trong Kho, phân quyền danh bạ |
+| **Giảng viên 2** | `teacher2@test.com` | `123456` | Giảng viên thường (`is_admin=false`): quản lý lớp `SEC2026`, đề `SEC-LIVE`, 4 câu kho — dùng test cô lập quyền (IDOR) |
+| **Sinh viên 1** | `student@test.com` | `123456` | Thuộc `WEB2026`, `DB2026`; có bài nộp + đơn phúc khảo `PENDING` ở đề `NET-DONE` |
+| **Sinh viên 2** | `student2@test.com` | `123456` | Thuộc cả 3 lớp; có bài nộp cảnh báo 2 lần vi phạm ở đề `NET-DONE` |
+| **Sinh viên 3** | `student3@test.com` | `123456` | Thuộc `WEB2026`, chưa vào `DB2026` (test chặn lớp & nhập mã `DB2026` tham gia lớp) |
+| **Sinh viên 4** | `student4@test.com` | `123456` | Thuộc `SEC2026`; có bài nộp bị đình chỉ 3 vi phạm ở đề `SEC-LIVE` |
+| **Sinh viên 5** | `student5@test.com` | `123456` | Tài khoản sạch (chưa vào lớp nào, chưa thi bài nào) — test trải nghiệm lần đầu |
+| **Sinh viên 6** | `student6@test.com` | `123456` | Thuộc `DB2026` — phục vụ sổ điểm tổng hợp lớp |
 
-Mã đề thi mẫu có sẵn: **`IT2026`** (Kiểm tra Lập trình Web & Mạng máy tính).
+- **Mã lớp mẫu:** `WEB2026`, `DB2026`, `SEC2026`.
+- **Mã đề mẫu phủ đủ trạng thái:** `IT2026` (đang mở công khai), `WEB-GK` (đang mở theo lớp), `DB-CK` (sắp mở), `SQL-DRAFT` (nháp có câu hỏi), `EMPTY-DRAFT` (nháp trống), `NET-DONE` (đã kết thúc có sẵn bài nộp & phúc khảo), `SEC-LIVE` (đề của GV2).
+- **File `.txt` mẫu để test tải file nhập nhanh:** [`docs/sample-questions-import.txt`](docs/sample-questions-import.txt).
 
 ---
 

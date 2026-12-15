@@ -1,0 +1,69 @@
+Câu: Trong mô hình TCP/IP, giao thức HTTP hoạt động ở tầng nào?
+A. Tầng Vật lý (Physical)
+B. Tầng Mạng (Internet)
+C. Tầng Giao vận (Transport)
+D. Tầng Ứng dụng (Application)
+Đáp án: D
+Điểm: 1
+Chủ đề: Mạng máy tính
+Độ khó: Dễ
+
+---
+
+Câu: Trong Git, lệnh nào dùng để gộp lịch sử một nhánh khác vào nhánh hiện tại mà giữ nguyên lịch sử chung?
+A. git merge
+B. git rm
+C. git init
+D. git clean
+Đáp án: A
+Điểm: 1
+Chủ đề: Công nghệ phần mềm
+Độ khó: Dễ
+
+---
+
+Câu: Trong Golang, từ khóa nào dùng để khởi chạy một goroutine thực thi đồng thời?
+A. async
+B. thread
+C. go
+D. spawn
+Đáp án: C
+Điểm: 1.5
+Chủ đề: Lập trình Backend
+Độ khó: Trung bình
+
+---
+
+Câu: Trong Gin Framework, phương thức nào dùng để dừng chuỗi middleware tiếp theo xử lý request?
+A. c.Stop()
+B. c.Abort()
+C. c.Exit()
+D. c.Cancel()
+Đáp án: B
+Điểm: 1.5
+Chủ đề: Lập trình Backend
+Độ khó: Trung bình
+
+---
+
+Câu: Khi nhiều thí sinh cùng bấm "Nộp bài" đồng thời, cơ chế nào ở PostgreSQL giúp tránh chấm trùng (double-submit)?
+A. Chạy truy vấn SELECT không có WHERE
+B. Khóa dòng bài làm bằng SELECT ... FOR UPDATE trong transaction và kiểm tra trạng thái
+C. Xóa toàn bộ bảng rồi tạo lại
+D. Tắt kết nối pooling
+Đáp án: B
+Điểm: 2
+Chủ đề: Cơ sở dữ liệu
+Độ khó: Khó
+
+---
+
+Câu: Docker Compose ánh xạ cổng "${FRONTEND_PORT:-5173}:80" có ý nghĩa gì?
+A. Mở cố định cổng 80 trên máy thật
+B. Mặc định dùng cổng 5173 trên máy thật nếu không đặt biến FRONTEND_PORT, chuyển tiếp vào cổng 80 của container
+C. Tắt toàn bộ mạng nội bộ Docker
+D. Chạy đồng thời 5173 container frontend
+Đáp án: B
+Điểm: 1.5
+Chủ đề: DevOps & Docker
+Độ khó: Trung bình

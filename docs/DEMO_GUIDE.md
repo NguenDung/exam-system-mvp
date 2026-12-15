@@ -83,29 +83,41 @@ npm run dev
 
 ---
 
-### Bảng tài khoản demo & đề thi mẫu (theo `backend/models/seed.go`)
+### Bảng tài khoản demo & bộ dữ liệu mẫu QA (theo `backend/models/seed.go`)
 
-Tất cả tài khoản seed đều dùng chung mật khẩu **`123456`**. Trên trang `/login` có sẵn 4 nút điền nhanh ở khung **Tài khoản thử nghiệm:**:
+Tất cả tài khoản seed đều dùng chung mật khẩu **`123456`**. Trên trang `/login` có sẵn nút điền nhanh cho **4 tài khoản chính** và mục mở rộng thêm **4 tài khoản phụ (`SV3–SV6`)**:
 
-| Nhãn trên Login | Email | Mật khẩu | Họ và tên | Role (`role`) | Quản trị gốc (`is_admin`) | Ghi chú |
+| Nhãn trên Login | Email | Mật khẩu | Họ và tên | Mã số | Role / Admin | Kịch bản test khuyến nghị |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Giảng viên** | `teacher@test.com` | `123456` | Nguyễn Văn Giáo | `teacher` | `true` | Admin gốc; có quyền phân quyền ở Danh bạ |
-| **Sinh viên 1** | `student@test.com` | `123456` | Trần Thị Học | `student` | `false` | `created_by_teacher_id` gắn với `teacher@test.com` |
-| **Sinh viên 2** | `student2@test.com` | `123456` | Lê Văn Minh | `student` | `false` | `created_by_teacher_id` gắn với `teacher@test.com` |
-| **Sinh viên 3** | `student3@test.com` | `123456` | Phạm Thị Lan | `student` | `false` | Dùng để demo nâng quyền lên Giảng viên (Luồng 5) |
+| **Giảng viên 1** | `teacher@test.com` | `123456` | Nguyễn Văn Giáo | `GV001` | `teacher` (`is_admin=true`) | Admin gốc; quản lý lớp `WEB2026`, `DB2026`, 6 đề đủ trạng thái, 18 câu kho |
+| **Giảng viên 2** | `teacher2@test.com` | `123456` | Đặng Thu Hương | `GV002` | `teacher` (`is_admin=false`) | Test cô lập dữ liệu (IDOR) với GV1; lớp `SEC2026`, đề `SEC-LIVE`, 4 câu kho |
+| **Sinh viên 1** | `student@test.com` | `123456` | Trần Thị Học | `SV2026001` | `student` | Thuộc `WEB2026`, `DB2026`; có bài nộp + đơn phúc khảo `PENDING` ở `NET-DONE` |
+| **Sinh viên 2** | `student2@test.com` | `123456` | Lê Văn Minh | `SV2026002` | `student` | Thuộc cả 3 lớp; có bài nộp cảnh báo **2 lần vi phạm** ở `NET-DONE` |
+| **Sinh viên 3** | `student3@test.com` | `123456` | Phạm Thị Lan | `SV2026003` | `student` | Thuộc `WEB2026`, **chưa vào `DB2026`** (test chặn lớp + tự nhập mã `DB2026`) |
+| **Sinh viên 4** | `student4@test.com` | `123456` | Hoàng Quốc Bảo | `SV2026004` | `student` | Thuộc `SEC2026`; có bài nộp **đình chỉ (3 vi phạm)** ở `SEC-LIVE` |
+| **Sinh viên 5** | `student5@test.com` | `123456` | Vũ Ngọc Mai | `SV2026005` | `student` | **Tài khoản sạch** (chưa vào lớp nào, chưa thi bài nào) — test luồng mới từ đầu |
+| **Sinh viên 6** | `student6@test.com` | `123456` | Nguyễn Đức Anh | `SV2026006` | `student` | Thuộc `DB2026` — test sổ điểm lớp và thêm/xóa thành viên |
 
-**Đề thi mẫu được seed sẵn (`IT2026`):**
-- **Mã đề (`exam_code`):** `IT2026`
-- **Tiêu đề:** `Kiểm tra Lập trình Web & Mạng máy tính`
-- **Trạng thái:** `published` | **Phạm vi:** Công khai cho tất cả sinh viên (`classroom_id = null`)
-- **Thời lượng:** `15` phút
-- **Cửa sổ thời gian:** `start_time = now - 1 giờ`, `end_time = now + 7 ngày`
-- **Số câu hỏi:** `5` câu trắc nghiệm (`1.0` điểm/câu, tổng `5.0` điểm):
-  1. Câu 1 (HTTPS) → Đáp án đúng: **`C`**
-  2. Câu 2 (Thẻ `<video>` HTML5) → Đáp án đúng: **`B`**
-  3. Câu 3 (Mô hình OSI 7 tầng) → Đáp án đúng: **`D`**
-  4. Câu 4 (`background-color` CSS) → Đáp án đúng: **`B`**
-  5. Câu 5 (Chức năng DNS) → Đáp án đúng: **`C`**
+**3 Lớp học phần mẫu:**
+- `WEB2026` — *Lập trình Web & Mạng máy tính (K68)* (`teacher@test.com`) — SV1, SV2, SV3
+- `DB2026` — *Cơ sở dữ liệu & SQL Nâng cao* (`teacher@test.com`) — SV1, SV2, SV6
+- `SEC2026` — *An toàn thông tin cơ bản* (`teacher2@test.com`) — SV4, SV2
+
+**7 Đề thi mẫu phủ đủ mọi trạng thái & tình huống kiểm thử:**
+
+| Mã đề | Giảng viên | Lớp | Trạng thái | Thời lượng / Số câu | Mục đích demo / test bug |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`IT2026`** | GV1 | Công khai | **Đang mở** | 15p · 5 câu | Đề công khai vào thi ngay (đáp án: `C, B, D, B, C`) |
+| **`WEB-GK`** | GV1 | `WEB2026` | **Đang mở** | 30p · 8 câu | Test phân quyền lớp (SV5 bị chặn) & khóa sửa khi ca thi đang mở |
+| **`DB-CK`** | GV1 | `DB2026` | **Sắp mở** (+2 ngày) | 45p · 6 câu | Test lịch thi sắp tới, chặn thi sớm, GV vẫn sửa được trước giờ mở |
+| **`SQL-DRAFT`** | GV1 | `DB2026` | **Bản nháp** | 30p · 4 câu | Test soạn câu, ngăn kéo lấy từ Kho, Dán nhanh Live Preview & Xuất bản |
+| **`EMPTY-DRAFT`** | GV1 | Công khai | **Bản nháp trống** | 20p · 0 câu | Test 3 thẻ bắt đầu, chặn Xuất bản đề 0 câu, nhận câu từ Kho câu hỏi |
+| **`NET-DONE`** | GV1 | `WEB2026` | **Đã kết thúc** | 20p · 6 câu | Có sẵn 3 bài nộp + 2 phúc khảo (`PENDING`/`RESOLVED`), test khóa sửa, bảng điểm, CSV, Dùng lại đề |
+| **`SEC-LIVE`** | GV2 | `SEC2026` | **Đang mở** | 25p · 5 câu | Test cô lập quyền giữa GV1/GV2 và bài nộp bị đình chỉ 3 vi phạm (SV4) |
+
+**Kho câu hỏi & Tệp mẫu tải lên:**
+- **22 câu hỏi mẫu** (18 câu của GV1 thuộc 6 chủ đề: *Mạng máy tính, Lập trình Web, Cơ sở dữ liệu, Cấu trúc dữ liệu, Hệ điều hành, An toàn thông tin*; 4 câu của GV2 thuộc *An toàn thông tin, Mật mã học*) đủ 3 mức độ *Dễ / Trung bình / Khó*.
+- Tệp văn bản mẫu sẵn để test nút **Tải file `.txt`** trong modal Dán nhanh: [`docs/sample-questions-import.txt`](sample-questions-import.txt).
 
 ---
 
