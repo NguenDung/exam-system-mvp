@@ -1,27 +1,34 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useLanguage } from '../../contexts/useLanguage';
 import { studentAPI, fetchAllPages } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 import { PageBannerHeader } from '../../components/CmcBrand';
 
 // Map 10-point score to Vietnamese university credit letter grade and 4.0 GPA scale.
-function calculateScale(score10) {
+function calculateScale(score10, tr) {
   if (score10 === null || score10 === undefined || isNaN(score10)) {
-    return { letter: '—', scale4: null, status: 'Chưa có điểm', badge: 'bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700' };
+    return {
+      letter: '—',
+      scale4: null,
+      status: tr('Chưa có điểm', 'Not graded'),
+      badge: 'bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+    };
   }
   const s = Number(score10);
-  if (s >= 8.5) return { letter: 'A', scale4: 4.0, status: 'Đạt (Xuất sắc)', badge: 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800' };
-  if (s >= 8.0) return { letter: 'B+', scale4: 3.5, status: 'Đạt (Giỏi)', badge: 'bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800' };
-  if (s >= 7.0) return { letter: 'B', scale4: 3.0, status: 'Đạt (Khá)', badge: 'bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800' };
-  if (s >= 6.5) return { letter: 'C+', scale4: 2.5, status: 'Đạt (Trung bình khá)', badge: 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800' };
-  if (s >= 5.5) return { letter: 'C', scale4: 2.0, status: 'Đạt (Trung bình)', badge: 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800' };
-  if (s >= 5.0) return { letter: 'D+', scale4: 1.5, status: 'Đạt (Trung bình yếu)', badge: 'bg-orange-50 text-orange-700 border border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-800' };
-  if (s >= 4.0) return { letter: 'D', scale4: 1.0, status: 'Đạt (Yếu)', badge: 'bg-orange-50 text-orange-700 border border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-800' };
-  return { letter: 'F', scale4: 0.0, status: 'Không đạt (Thi lại)', badge: 'bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800' };
+  if (s >= 8.5) return { letter: 'A', scale4: 4.0, status: tr('Đạt (Xuất sắc)', 'Pass (Excellent)'), badge: 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800' };
+  if (s >= 8.0) return { letter: 'B+', scale4: 3.5, status: tr('Đạt (Giỏi)', 'Pass (Very Good)'), badge: 'bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800' };
+  if (s >= 7.0) return { letter: 'B', scale4: 3.0, status: tr('Đạt (Khá)', 'Pass (Good)'), badge: 'bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800' };
+  if (s >= 6.5) return { letter: 'C+', scale4: 2.5, status: tr('Đạt (Trung bình khá)', 'Pass (Fair)'), badge: 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800' };
+  if (s >= 5.5) return { letter: 'C', scale4: 2.0, status: tr('Đạt (Trung bình)', 'Pass (Average)'), badge: 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800' };
+  if (s >= 5.0) return { letter: 'D+', scale4: 1.5, status: tr('Đạt (Trung bình yếu)', 'Pass (Below Average)'), badge: 'bg-orange-50 text-orange-700 border border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-800' };
+  if (s >= 4.0) return { letter: 'D', scale4: 1.0, status: tr('Đạt (Yếu)', 'Pass (Weak)'), badge: 'bg-orange-50 text-orange-700 border border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-800' };
+  return { letter: 'F', scale4: 0.0, status: tr('Không đạt (Thi lại)', 'Fail (Retake)'), badge: 'bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800' };
 }
 
 export default function StudentGradesPage() {
   const navigate = useNavigate();
+  const { tr } = useLanguage();
   const [loading, setLoading] = useState(true);
   const [attempts, setAttempts] = useState([]);
   const [availableExams, setAvailableExams] = useState([]);
@@ -98,7 +105,7 @@ export default function StudentGradesPage() {
       const existing = map.get(att.exam_id) || {
         examId: att.exam_id,
         code: att.exam_code || `EX-${att.exam_id}`,
-        title: att.exam_title || `Đề thi #${att.exam_id}`,
+        title: att.exam_title || tr(`Đề thi #${att.exam_id}`, `Exam #${att.exam_id}`),
         credits: 3,
         duration: att.exam_duration || 45,
         totalPoints: Number(att.total_points) || 0,
@@ -127,17 +134,17 @@ export default function StudentGradesPage() {
         ? {
           letter: '—',
           scale4: null,
-          status: 'Đã đóng (Chưa dự thi)',
+          status: tr('Đã đóng (Chưa dự thi)', 'Closed (Not Attempted)'),
           badge: 'bg-slate-100 text-slate-500 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700',
         }
         : course.isInProgress
           ? {
             letter: '—',
             scale4: null,
-            status: 'Đang làm bài',
+            status: tr('Đang làm bài', 'In Progress'),
             badge: 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800',
           }
-          : calculateScale(finalScore);
+          : calculateScale(finalScore, tr);
       const isFailed = finalScore !== null && finalScore < 4.0;
 
       return {
@@ -148,7 +155,7 @@ export default function StudentGradesPage() {
         isFailed,
       };
     });
-  }, [availableExams, attempts, loadedAt]);
+  }, [availableExams, attempts, loadedAt, tr]);
 
   const stats = useMemo(() => {
     const evaluatedCourses = processedCourses.filter((c) => c.isCompleted && c.finalScore !== null);
@@ -164,56 +171,65 @@ export default function StudentGradesPage() {
     const totalWeightedPoints10 = evaluatedCourses.reduce((acc, c) => acc + ((c.finalScore ?? 0) * c.credits), 0);
     const cpa10 = totalCredits > 0 ? (totalWeightedPoints10 / totalCredits).toFixed(2) : '0.00';
 
-    let graduationRank = 'Chưa đủ điều kiện';
+    let graduationRank = tr('Chưa đủ điều kiện', 'Not Yet Eligible');
     let rankBadge = 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
     const cpaNum = Number(cpa4);
 
     if (totalCredits > 0) {
       if (cpaNum >= 3.6) {
-        graduationRank = 'Bằng Xuất sắc';
+        graduationRank = tr('Bằng Xuất sắc', 'Excellent Degree');
         rankBadge = 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800';
       } else if (cpaNum >= 3.2) {
-        graduationRank = 'Bằng Giỏi';
+        graduationRank = tr('Bằng Giỏi', 'Very Good Degree');
         rankBadge = 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800';
       } else if (cpaNum >= 2.5) {
-        graduationRank = 'Bằng Khá';
+        graduationRank = tr('Bằng Khá', 'Good Degree');
         rankBadge = 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800';
       } else if (cpaNum >= 2.0) {
-        graduationRank = 'Bằng Trung bình';
+        graduationRank = tr('Bằng Trung bình', 'Average Degree');
         rankBadge = 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800';
       } else {
-        graduationRank = 'Cảnh báo: Dưới chuẩn 2.0';
+        graduationRank = tr('Cảnh báo: Dưới chuẩn 2.0', 'Warning: Below 2.0');
         rankBadge = 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800';
       }
     }
 
     let warningLevel = 0;
-    let warningText = 'Tình trạng học vụ: Bình thường';
+    let warningText = tr('Tình trạng học vụ: Bình thường', 'Academic Standing: Good Standing');
 
     const failCount = failedCourses.length;
 
     if (totalCredits > 0) {
       if (failCount >= 3 || cpaNum < 1.2) {
         warningLevel = 3;
-        warningText = 'CẢNH BÁO HỌC VỤ MỨC 3 (Nguy cơ buộc thôi học)';
+        warningText = tr(
+          'CẢNH BÁO HỌC VỤ MỨC 3 (Nguy cơ buộc thôi học)',
+          'ACADEMIC WARNING LEVEL 3 (Risk of Academic Dismissal)'
+        );
       } else if (failCount === 2 || cpaNum < 1.6) {
         warningLevel = 2;
-        warningText = 'Cảnh báo học vụ Mức 2 (Nguy cơ đình chỉ học phần)';
+        warningText = tr(
+          'Cảnh báo học vụ Mức 2 (Nguy cơ đình chỉ học phần)',
+          'Academic Warning Level 2 (Risk of Course Suspension)'
+        );
       } else if (failCount === 1 || cpaNum < 2.0) {
         warningLevel = 1;
-        warningText = 'Cảnh báo học vụ Mức 1 (Cần cải thiện điểm)';
+        warningText = tr(
+          'Cảnh báo học vụ Mức 1 (Cần cải thiện điểm)',
+          'Academic Warning Level 1 (Grade Improvement Needed)'
+        );
       }
     }
 
     const distribution = [
-      { tier: 'Xuất sắc (A)', letter: 'A', scale4: '4.0', count: processedCourses.filter((c) => c.letter === 'A').length, color: 'bg-emerald-500' },
-      { tier: 'Giỏi (B+)', letter: 'B+', scale4: '3.5', count: processedCourses.filter((c) => c.letter === 'B+').length, color: 'bg-blue-500' },
-      { tier: 'Khá (B)', letter: 'B', scale4: '3.0', count: processedCourses.filter((c) => c.letter === 'B').length, color: 'bg-indigo-500' },
-      { tier: 'TB Khá (C+)', letter: 'C+', scale4: '2.5', count: processedCourses.filter((c) => c.letter === 'C+').length, color: 'bg-amber-500' },
-      { tier: 'Trung bình (C)', letter: 'C', scale4: '2.0', count: processedCourses.filter((c) => c.letter === 'C').length, color: 'bg-amber-600' },
-      { tier: 'Yếu (D/D+)', letter: 'D/D+', scale4: '1.0-1.5', count: processedCourses.filter((c) => c.letter === 'D' || c.letter === 'D+').length, color: 'bg-orange-500' },
-      { tier: 'Không đạt / Bỏ lỡ (F)', letter: 'F', scale4: '0.0', count: failedCourses.length, color: 'bg-rose-500' },
-      { tier: 'Chưa có điểm / Đang học', letter: '—', scale4: '—', count: processedCourses.filter((c) => c.finalScore === null).length, color: 'bg-slate-400' },
+      { key: 'A', tier: tr('Xuất sắc (A)', 'Excellent (A)'), letter: 'A', scale4: '4.0', count: processedCourses.filter((c) => c.letter === 'A').length, color: 'bg-emerald-500' },
+      { key: 'B+', tier: tr('Giỏi (B+)', 'Very Good (B+)'), letter: 'B+', scale4: '3.5', count: processedCourses.filter((c) => c.letter === 'B+').length, color: 'bg-blue-500' },
+      { key: 'B', tier: tr('Khá (B)', 'Good (B)'), letter: 'B', scale4: '3.0', count: processedCourses.filter((c) => c.letter === 'B').length, color: 'bg-indigo-500' },
+      { key: 'C+', tier: tr('TB Khá (C+)', 'Fair (C+)'), letter: 'C+', scale4: '2.5', count: processedCourses.filter((c) => c.letter === 'C+').length, color: 'bg-amber-500' },
+      { key: 'C', tier: tr('Trung bình (C)', 'Average (C)'), letter: 'C', scale4: '2.0', count: processedCourses.filter((c) => c.letter === 'C').length, color: 'bg-amber-600' },
+      { key: 'D', tier: tr('Yếu (D/D+)', 'Weak (D/D+)'), letter: 'D/D+', scale4: '1.0-1.5', count: processedCourses.filter((c) => c.letter === 'D' || c.letter === 'D+').length, color: 'bg-orange-500' },
+      { key: 'F', tier: tr('Không đạt / Bỏ lỡ (F)', 'Fail / Missed (F)'), letter: 'F', scale4: '0.0', count: failedCourses.length, color: 'bg-rose-500' },
+      { key: 'pending', tier: tr('Chưa có điểm / Đang học', 'Ungraded / In Progress'), letter: '—', scale4: '—', count: processedCourses.filter((c) => c.finalScore === null).length, color: 'bg-slate-400' },
     ];
 
     return {
@@ -231,7 +247,7 @@ export default function StudentGradesPage() {
       evaluatedCourses,
       distribution,
     };
-  }, [processedCourses]);
+  }, [processedCourses, tr]);
 
   const simulatedCPA = useMemo(() => {
     const currentCredits = stats.totalCredits;
@@ -253,9 +269,12 @@ export default function StudentGradesPage() {
     <div className="space-y-6">
       {/* CMC Branded Page Banner Header */}
       <PageBannerHeader
-        eyebrow="CMC UNIVERSITY · HỌC BẠ & TÍCH LŨY"
-        title="Bảng Điểm & Học Bạ Sinh Viên"
-        description="Dữ liệu kết quả khảo thí thực tế từ cơ sở dữ liệu hệ thống · Quy đổi tự động thang điểm 4 và thang điểm 10."
+        eyebrow={tr('CMC UNIVERSITY · HỌC BẠ & TÍCH LŨY', 'CMC UNIVERSITY · TRANSCRIPT & GPA')}
+        title={tr('Bảng Điểm & Học Bạ Sinh Viên', 'Student Grades & Academic Transcript')}
+        description={tr(
+          'Dữ liệu kết quả khảo thí thực tế từ cơ sở dữ liệu hệ thống · Quy đổi tự động thang điểm 4 và thang điểm 10.',
+          'Live exam records from the university database · Automatically converted between 4.0 GPA and 10-point scales.'
+        )}
         icon={
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.85}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
@@ -265,12 +284,12 @@ export default function StudentGradesPage() {
           <button
             onClick={handlePrint}
             className="btn-secondary btn-sm flex items-center gap-1.5"
-            title="In bảng điểm học vụ"
+            title={tr('In bảng điểm học vụ', 'Print academic transcript')}
           >
             <svg className="w-4 h-4 text-slate-500 dark:text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0110.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0l.229 2.523a1.125 1.125 0 01-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0021 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 00-1.913-.247M6.34 18H5.25A2.25 2.25 0 013 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 011.913-.247m10.5 0a48.536 48.536 0 00-10.5 0m10.5 0V3.375c0-.621-.504-1.125-1.125-1.125h-8.25c-.621 0-1.125.504-1.125 1.125v3.659M18 10.5h.008v.008H18V10.5zm-3 0h.008v.008H15V10.5z" />
             </svg>
-            <span>In bảng điểm</span>
+            <span>{tr('In bảng điểm', 'Print Transcript')}</span>
           </button>
         }
       />
@@ -294,8 +313,14 @@ export default function StudentGradesPage() {
                 <div>
                   <h4 className="font-bold text-sm">{stats.warningText}</h4>
                   <p className="text-xs mt-1 leading-relaxed opacity-90">
-                    Bạn hiện có <strong>{stats.failCount} bài thi</strong> chưa đạt (&lt; 4.0 điểm hoặc đã bỏ lỡ kỳ thi).
-                    Theo quy chế đào tạo tín chỉ, sinh viên cần sớm đăng ký thi lại hoặc liên hệ giảng viên học phần để gỡ điểm.
+                    {tr('Bạn hiện có', 'You currently have')}{' '}
+                    <strong>
+                      {stats.failCount} {tr('bài thi', stats.failCount === 1 ? 'exam' : 'exams')}
+                    </strong>{' '}
+                    {tr(
+                      'chưa đạt (< 4.0 điểm hoặc đã bỏ lỡ kỳ thi). Theo quy chế đào tạo tín chỉ, sinh viên cần sớm đăng ký thi lại hoặc liên hệ giảng viên học phần để gỡ điểm.',
+                      'not passed (< 4.0 points or missed). Under credit-based academic regulations, please register for a retake or contact your instructor promptly to improve your grade.'
+                    )}
                   </p>
                 </div>
               </div>
@@ -306,8 +331,10 @@ export default function StudentGradesPage() {
                 <svg className="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
-                <span className="font-semibold">Tình trạng học vụ: Bình thường</span>
-                <span className="text-emerald-600 dark:text-emerald-400">&mdash; Bạn đang duy trì tiến độ học tập tốt và không nợ môn thi nào.</span>
+                <span className="font-semibold">{tr('Tình trạng học vụ: Bình thường', 'Academic Standing: Good Standing')}</span>
+                <span className="text-emerald-600 dark:text-emerald-400">
+                  &mdash; {tr('Bạn đang duy trì tiến độ học tập tốt và không nợ môn thi nào.', 'You are maintaining strong academic progress with no failed exams.')}
+                </span>
               </div>
             </div>
           )}
@@ -317,7 +344,7 @@ export default function StudentGradesPage() {
             {/* Card 1: CPA */}
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
               <div className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                Điểm tích lũy (CPA)
+                {tr('Điểm tích lũy (CPA)', 'Cumulative GPA (CPA)')}
               </div>
               <div className="mt-2 flex items-baseline gap-2">
                 <span className="text-3xl font-extrabold text-blue-600 dark:text-blue-400">
@@ -329,14 +356,18 @@ export default function StudentGradesPage() {
                 </span>
               </div>
               <div className="mt-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                Dựa trên <strong className="text-slate-800 dark:text-slate-200">{stats.evaluatedCount} môn thi</strong> trong hệ thống
+                {tr('Dựa trên', 'Based on')}{' '}
+                <strong className="text-slate-800 dark:text-slate-200">
+                  {stats.evaluatedCount} {tr('môn thi', stats.evaluatedCount === 1 ? 'exam' : 'exams')}
+                </strong>{' '}
+                {tr('trong hệ thống', 'in the system')}
               </div>
             </div>
 
             {/* Card 2: Tự động Xếp loại Học Lực */}
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
               <div className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                Xếp loại học lực dự kiến
+                {tr('Xếp loại học lực dự kiến', 'Projected Classification')}
               </div>
               <div className="mt-2">
                 <span className={`inline-flex px-2.5 py-1 rounded-md text-xs font-bold border ${stats.rankBadge}`}>
@@ -344,39 +375,46 @@ export default function StudentGradesPage() {
                 </span>
               </div>
               <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
-                Xếp hạng tự động theo Quy chế tín chỉ Bộ GD&amp;ĐT
+                {tr('Xếp hạng tự động theo Quy chế tín chỉ Bộ GD&ĐT', 'Automatically calculated under MOET credit regulations')}
               </p>
             </div>
 
             {/* Card 3: Tín chỉ tích lũy */}
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
               <div className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                Tín chỉ tích lũy (Đạt)
+                {tr('Tín chỉ tích lũy (Đạt)', 'Credits Earned (Passed)')}
               </div>
               <div className="mt-2 flex items-baseline gap-2">
                 <span className="text-3xl font-extrabold text-slate-900 dark:text-slate-100">
                   {stats.earnedCredits}
                 </span>
-                <span className="text-xs text-slate-400 font-medium">/ {stats.totalCredits || 120} TC</span>
+                <span className="text-xs text-slate-400 font-medium">/ {stats.totalCredits || 120} {tr('TC', 'cr')}</span>
               </div>
               <div className="mt-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                Môn đạt: <strong className="text-slate-800 dark:text-slate-200">{stats.totalCredits > 0 ? Math.round((stats.earnedCredits / stats.totalCredits) * 100) : 100}%</strong>
+                {tr('Môn đạt:', 'Pass rate:')}{' '}
+                <strong className="text-slate-800 dark:text-slate-200">
+                  {stats.totalCredits > 0 ? Math.round((stats.earnedCredits / stats.totalCredits) * 100) : 100}%
+                </strong>
               </div>
             </div>
 
             {/* Card 4: Số môn trượt / cần thi lại */}
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
               <div className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                Môn nợ / Cần thi lại
+                {tr('Môn nợ / Cần thi lại', 'Failed / Retake Needed')}
               </div>
               <div className="mt-2 flex items-baseline gap-2">
                 <span className={`text-3xl font-extrabold ${stats.failCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                   {stats.failCount}
                 </span>
-                <span className="text-xs text-slate-400 font-medium">học phần</span>
+                <span className="text-xs text-slate-400 font-medium">
+                  {tr('học phần', stats.failCount === 1 ? 'course' : 'courses')}
+                </span>
               </div>
               <div className="mt-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                {stats.failCount > 0 ? 'Cần cải thiện / thi lại' : 'Không có môn nào trượt'}
+                {stats.failCount > 0
+                  ? tr('Cần cải thiện / thi lại', 'Retake / improvement needed')
+                  : tr('Không có môn nào trượt', 'No failed courses')}
               </div>
             </div>
           </div>
@@ -385,14 +423,17 @@ export default function StudentGradesPage() {
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
               <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                  <span>Biểu Đồ Xu Hướng Điểm &amp; Học Lực Khảo Thí</span>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 flex-wrap">
+                  <span>{tr('Biểu Đồ Xu Hướng Điểm & Học Lực Khảo Thí', 'Score Trend & Academic Performance Chart')}</span>
                   <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                    Thang 4.0 &amp; Hệ 10
+                    {tr('Thang 4.0 & Hệ 10', '4.0 & 10-Point Scales')}
                   </span>
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Dữ liệu trực tiếp từ cơ sở dữ liệu các bài thi đã làm và bài thi được phân quyền
+                  {tr(
+                    'Dữ liệu trực tiếp từ cơ sở dữ liệu các bài thi đã làm và bài thi được phân quyền',
+                    'Live data from completed and assigned exams in the database'
+                  )}
                 </p>
               </div>
 
@@ -406,7 +447,7 @@ export default function StudentGradesPage() {
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                 >
-                  Từng môn học
+                  {tr('Từng môn học', 'By Course')}
                 </button>
                 <button
                   type="button"
@@ -416,7 +457,7 @@ export default function StudentGradesPage() {
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                 >
-                  Phân bố học lực
+                  {tr('Phân bố học lực', 'Grade Distribution')}
                 </button>
               </div>
             </div>
@@ -426,19 +467,19 @@ export default function StudentGradesPage() {
                 <div className="flex items-center gap-4 text-xs font-medium flex-wrap mb-3 pb-3 border-b border-slate-100 dark:border-slate-800">
                   <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
                     <span className="w-3 h-3 rounded bg-emerald-500 inline-block"></span>
-                    <span>Đạt Giỏi/Xuất sắc (&ge; 3.5)</span>
+                    <span>{tr('Đạt Giỏi/Xuất sắc', 'Very Good / Excellent')} (&ge; 3.5)</span>
                   </div>
                   <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
                     <span className="w-3 h-3 rounded bg-blue-500 inline-block"></span>
-                    <span>Đạt Khá/TB (&ge; 2.0)</span>
+                    <span>{tr('Đạt Khá/TB', 'Good / Average')} (&ge; 2.0)</span>
                   </div>
                   <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
                     <span className="w-3 h-3 rounded bg-rose-500 inline-block"></span>
-                    <span>Không đạt / Bỏ lỡ (&lt; 1.0)</span>
+                    <span>{tr('Không đạt / Bỏ lỡ', 'Fail / Missed')} (&lt; 1.0)</span>
                   </div>
                   <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
                     <span className="w-3 h-3 rounded border border-dashed border-slate-400 bg-slate-200/50 dark:bg-slate-800 inline-block"></span>
-                    <span>Chưa có điểm / Chờ thi</span>
+                    <span>{tr('Chưa có điểm / Chờ thi', 'Ungraded / Pending')}</span>
                   </div>
                 </div>
 
@@ -468,7 +509,9 @@ export default function StudentGradesPage() {
 
                       {/* Render Columns for Processed Courses */}
                       {processedCourses.length === 0 ? (
-                        <text x="320" y="100" textAnchor="middle" className="fill-slate-400 text-xs">Chưa có bài thi nào</text>
+                        <text x="320" y="100" textAnchor="middle" className="fill-slate-400 text-xs">
+                          {tr('Chưa có bài thi nào', 'No exams available yet')}
+                        </text>
                       ) : (
                         processedCourses.map((c, idx) => {
                           const totalItems = processedCourses.length;
@@ -483,6 +526,7 @@ export default function StudentGradesPage() {
                             const phHeight = 170 - phY;
                             return (
                               <g key={c.examId} className="group">
+                                <title>{`${c.title} — ${c.status}`}</title>
                                 <rect
                                   x={x - 24}
                                   y={phY}
@@ -501,7 +545,7 @@ export default function StudentGradesPage() {
                                   textAnchor="middle"
                                   className="fill-slate-400 dark:fill-slate-500"
                                 >
-                                  Chờ điểm
+                                  {tr('Chờ điểm', 'Pending')}
                                 </text>
                                 <text
                                   x={x}
@@ -510,7 +554,7 @@ export default function StudentGradesPage() {
                                   textAnchor="middle"
                                   className="fill-slate-400 dark:fill-slate-500 font-medium"
                                 >
-                                  Đang học
+                                  {tr('Đang học', 'In progress')}
                                 </text>
                                 <text
                                   x={x}
@@ -554,6 +598,9 @@ export default function StudentGradesPage() {
                               }}
                               className={c.isCompleted && c.attemptId ? 'cursor-pointer group' : 'group'}
                             >
+                              <title>
+                                {`${c.title}: ${Number(c.finalScore).toFixed(2)}/10 · ${val.toFixed(1)}/4.0 (${c.letter})`}
+                              </title>
                               <rect
                                 x={x - 22}
                                 y={y}
@@ -578,7 +625,7 @@ export default function StudentGradesPage() {
                                 textAnchor="middle"
                                 className="fill-slate-900 dark:fill-slate-100"
                               >
-                                {c.isMissed ? '0.0 (Bỏ lỡ)' : `${val.toFixed(1)} (${c.letter})`}
+                                {c.isMissed ? tr('0.0 (Bỏ lỡ)', '0.0 (Missed)') : `${val.toFixed(1)} (${c.letter})`}
                               </text>
                               <text
                                 x={x}
@@ -610,7 +657,7 @@ export default function StudentGradesPage() {
 
                     return (
                       <div
-                        key={tier.tier}
+                        key={tier.key}
                         className="p-3 rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 flex items-center justify-between"
                       >
                         <div>
@@ -621,7 +668,7 @@ export default function StudentGradesPage() {
                             </span>
                           </div>
                           <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 block">
-                            Hệ 4: {tier.scale4}
+                            {tr('Hệ 4:', '4.0 scale:')} {tier.scale4}
                           </span>
                         </div>
                         <div className="text-right">
@@ -648,18 +695,18 @@ export default function StudentGradesPage() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                 </svg>
                 <h3 className="text-sm font-bold text-rose-700 dark:text-rose-400">
-                  Danh Sách Môn Thi Cần Đăng Ký Thi Lại Hoặc Phúc Khảo
+                  {tr('Danh Sách Môn Thi Cần Đăng Ký Thi Lại Hoặc Phúc Khảo', 'Exams Requiring Retake or Grade Appeal')}
                 </h3>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-rose-100 dark:border-rose-900/40 text-left font-semibold text-rose-800 dark:text-rose-300">
-                      <th className="py-2 px-3 whitespace-nowrap">Mã đề</th>
-                      <th className="py-2 px-3">Tên môn thi</th>
-                      <th className="py-2 px-3 text-center whitespace-nowrap">Tình trạng</th>
-                      <th className="py-2 px-3 text-center whitespace-nowrap">Điểm số</th>
-                      <th className="py-2 px-3 text-right whitespace-nowrap">Thao tác</th>
+                      <th className="py-2 px-3 whitespace-nowrap">{tr('Mã đề', 'Exam Code')}</th>
+                      <th className="py-2 px-3">{tr('Tên môn thi', 'Exam Title')}</th>
+                      <th className="py-2 px-3 text-center whitespace-nowrap">{tr('Tình trạng', 'Status')}</th>
+                      <th className="py-2 px-3 text-center whitespace-nowrap">{tr('Điểm số', 'Score')}</th>
+                      <th className="py-2 px-3 text-right whitespace-nowrap">{tr('Thao tác', 'Action')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-rose-50 dark:divide-rose-950/60">
@@ -670,11 +717,11 @@ export default function StudentGradesPage() {
                         <td className="py-2.5 px-3 text-center whitespace-nowrap">
                           {c.isMissed ? (
                             <span className="inline-block px-2.5 py-0.5 rounded text-[11px] font-semibold bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 whitespace-nowrap">
-                              Bỏ lỡ kỳ thi (Quá hạn)
+                              {tr('Bỏ lỡ kỳ thi (Quá hạn)', 'Missed Exam (Expired)')}
                             </span>
                           ) : (
                             <span className="inline-block px-2.5 py-0.5 rounded text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800 whitespace-nowrap">
-                              Không đạt (&lt; 4.0 điểm)
+                              {tr('Không đạt (< 4.0 điểm)', 'Failed (< 4.0 pts)')}
                             </span>
                           )}
                         </td>
@@ -687,10 +734,10 @@ export default function StudentGradesPage() {
                               to={`/student/attempts/${c.attemptId}/result`}
                               className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
                             >
-                              Xem bài làm &amp; Phúc khảo &rarr;
+                              {tr('Xem bài làm & Phúc khảo', 'Review & Appeal')} &rarr;
                             </Link>
                           ) : (
-                            <span className="text-slate-400 text-xs">Liên hệ phòng Đào tạo</span>
+                            <span className="text-slate-400 text-xs">{tr('Liên hệ phòng Đào tạo', 'Contact Academic Affairs')}</span>
                           )}
                         </td>
                       </tr>
@@ -706,14 +753,17 @@ export default function StudentGradesPage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Công Cụ Dự Báo Kéo Điểm &amp; Nâng Hạng Tốt Nghiệp (GPA Simulator)
+                  {tr('Công Cụ Dự Báo Kéo Điểm & Nâng Hạng Tốt Nghiệp (GPA Simulator)', 'GPA Projection & Graduation Rank Simulator')}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Thử tính xem nếu kỳ tới bạn đạt mức điểm mục tiêu thì CPA tích lũy sẽ tăng lên bao nhiêu
+                  {tr(
+                    'Thử tính xem nếu kỳ tới bạn đạt mức điểm mục tiêu thì CPA tích lũy sẽ tăng lên bao nhiêu',
+                    'Estimate how your cumulative CPA will improve if you reach your target grade next semester'
+                  )}
                 </p>
               </div>
               <div className="p-2.5 rounded-lg bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 text-center">
-                <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">CPA Dự kiến: </span>
+                <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">{tr('CPA Dự kiến:', 'Projected CPA:')} </span>
                 <span className="text-base font-extrabold text-blue-700 dark:text-blue-300 ml-1">
                   {simulatedCPA} / 4.0
                 </span>
@@ -722,7 +772,7 @@ export default function StudentGradesPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 dark:bg-slate-800/40 p-4 rounded-lg border border-slate-100 dark:border-slate-800">
               <div>
-                <label className="label">Số tín chỉ dự kiến học kỳ tới</label>
+                <label className="label">{tr('Số tín chỉ dự kiến học kỳ tới', 'Planned Credits Next Semester')}</label>
                 <input
                   type="number"
                   min="3"
@@ -733,17 +783,17 @@ export default function StudentGradesPage() {
                 />
               </div>
               <div>
-                <label className="label">Điểm trung bình kỳ vọng kỳ tới</label>
+                <label className="label">{tr('Điểm trung bình kỳ vọng kỳ tới', 'Target Average Grade Next Semester')}</label>
                 <select
                   value={simTargetGrade}
                   onChange={(e) => setSimTargetGrade(e.target.value)}
                   className="input h-9 text-xs"
                 >
-                  <option value="4.0">Điểm A (4.0 - Xuất sắc / 8.5 - 10)</option>
-                  <option value="3.5">Điểm B+ (3.5 - Giỏi / 8.0 - 8.4)</option>
-                  <option value="3.0">Điểm B (3.0 - Khá / 7.0 - 7.9)</option>
-                  <option value="2.5">Điểm C+ (2.5 - Trung bình khá / 6.5 - 6.9)</option>
-                  <option value="2.0">Điểm C (2.0 - Trung bình / 5.5 - 6.4)</option>
+                  <option value="4.0">{tr('Điểm A (4.0 - Xuất sắc / 8.5 - 10)', 'Grade A (4.0 - Excellent / 8.5 - 10)')}</option>
+                  <option value="3.5">{tr('Điểm B+ (3.5 - Giỏi / 8.0 - 8.4)', 'Grade B+ (3.5 - Very Good / 8.0 - 8.4)')}</option>
+                  <option value="3.0">{tr('Điểm B (3.0 - Khá / 7.0 - 7.9)', 'Grade B (3.0 - Good / 7.0 - 7.9)')}</option>
+                  <option value="2.5">{tr('Điểm C+ (2.5 - Trung bình khá / 6.5 - 6.9)', 'Grade C+ (2.5 - Fair / 6.5 - 6.9)')}</option>
+                  <option value="2.0">{tr('Điểm C (2.0 - Trung bình / 5.5 - 6.4)', 'Grade C (2.0 - Average / 5.5 - 6.4)')}</option>
                 </select>
               </div>
             </div>
@@ -754,14 +804,20 @@ export default function StudentGradesPage() {
             <div className="px-5 py-3.5 bg-slate-50/80 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Bảng Điểm Chi Tiết Tất Cả Các Môn Khảo Thí
+                  {tr('Bảng Điểm Chi Tiết Tất Cả Các Môn Khảo Thí', 'Detailed Academic Transcript')}
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Tổng hợp từ cơ sở dữ liệu các bài thi đã làm và bài thi được phân quyền
+                  {tr(
+                    'Tổng hợp từ cơ sở dữ liệu các bài thi đã làm và bài thi được phân quyền',
+                    'Compiled from completed and assigned exams in the database'
+                  )}
                 </p>
               </div>
               <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                Tổng cộng: <strong className="text-slate-800 dark:text-slate-200">{processedCourses.length} môn</strong>
+                {tr('Tổng cộng:', 'Total:')}{' '}
+                <strong className="text-slate-800 dark:text-slate-200">
+                  {processedCourses.length} {tr('môn', processedCourses.length === 1 ? 'exam' : 'exams')}
+                </strong>
               </span>
             </div>
 
@@ -769,22 +825,22 @@ export default function StudentGradesPage() {
               <table className="w-full text-xs">
                 <thead>
                   <tr className="bg-slate-100/60 dark:bg-slate-800/30 text-left text-slate-600 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-800">
-                    <th className="px-4 py-2.5 whitespace-nowrap">Mã đề</th>
-                    <th className="px-4 py-2.5">Tên môn học / kỳ thi</th>
-                    <th className="px-4 py-2.5 text-center whitespace-nowrap">Số TC</th>
-                    <th className="px-4 py-2.5 text-center whitespace-nowrap">Thời lượng</th>
-                    <th className="px-4 py-2.5 text-center whitespace-nowrap">Điểm hệ 10</th>
-                    <th className="px-4 py-2.5 text-center whitespace-nowrap">Điểm chữ</th>
-                    <th className="px-4 py-2.5 text-center whitespace-nowrap">Hệ 4</th>
-                    <th className="px-4 py-2.5 text-center whitespace-nowrap min-w-[160px]">Trạng thái</th>
-                    <th className="px-4 py-2.5 text-right whitespace-nowrap">Chi tiết</th>
+                    <th className="px-4 py-2.5 whitespace-nowrap">{tr('Mã đề', 'Exam Code')}</th>
+                    <th className="px-4 py-2.5">{tr('Tên môn học / kỳ thi', 'Course / Exam Title')}</th>
+                    <th className="px-4 py-2.5 text-center whitespace-nowrap">{tr('Số TC', 'Credits')}</th>
+                    <th className="px-4 py-2.5 text-center whitespace-nowrap">{tr('Thời lượng', 'Duration')}</th>
+                    <th className="px-4 py-2.5 text-center whitespace-nowrap">{tr('Điểm hệ 10', '10-Pt Score')}</th>
+                    <th className="px-4 py-2.5 text-center whitespace-nowrap">{tr('Điểm chữ', 'Letter')}</th>
+                    <th className="px-4 py-2.5 text-center whitespace-nowrap">{tr('Hệ 4', '4.0 Scale')}</th>
+                    <th className="px-4 py-2.5 text-center whitespace-nowrap min-w-[160px]">{tr('Trạng thái', 'Status')}</th>
+                    <th className="px-4 py-2.5 text-right whitespace-nowrap">{tr('Chi tiết', 'Details')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {processedCourses.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="text-center py-8 text-slate-500">
-                        Chưa có dữ liệu bài thi nào trên tài khoản này.
+                        {tr('Chưa có dữ liệu bài thi nào trên tài khoản này.', 'No exam records found for this account.')}
                       </td>
                     </tr>
                   ) : (
@@ -800,7 +856,7 @@ export default function StudentGradesPage() {
                           {c.credits}
                         </td>
                         <td className="px-4 py-3 text-center text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                          {c.duration} phút
+                          {c.duration} {tr('phút', 'min')}
                         </td>
                         <td className="px-4 py-3 text-center font-mono font-bold text-blue-700 dark:text-blue-400 whitespace-nowrap">
                           {c.finalScore !== null ? Number(c.finalScore).toFixed(2) : '—'}
@@ -813,7 +869,7 @@ export default function StudentGradesPage() {
                         </td>
                         <td className="px-4 py-3 text-center whitespace-nowrap min-w-[160px]">
                           <span className={`inline-flex items-center justify-center px-3 py-1 rounded-md text-xs font-semibold whitespace-nowrap leading-none ${c.badge}`}>
-                            {c.isMissed ? 'Bỏ lỡ kỳ thi' : c.status}
+                            {c.isMissed ? tr('Bỏ lỡ kỳ thi', 'Missed Exam') : c.status}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -822,14 +878,14 @@ export default function StudentGradesPage() {
                               to={`/student/attempts/${c.attemptId}/result`}
                               className="text-blue-600 dark:text-blue-400 hover:underline font-semibold"
                             >
-                              Xem điểm
+                              {tr('Xem điểm', 'View Score')}
                             </Link>
                           ) : c.isInProgress ? (
                             <Link
                               to={`/student/exam/${c.examId}/take`}
                               className="text-amber-600 dark:text-amber-400 hover:underline font-semibold"
                             >
-                              Làm tiếp
+                              {tr('Làm tiếp', 'Resume')}
                             </Link>
                           ) : (
                             <span className="text-slate-400">—</span>

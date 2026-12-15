@@ -3,6 +3,8 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import { useAuth } from './contexts/useAuth';
 import { ThemeProvider } from './contexts/ThemeContext';
+import { LanguageProvider } from './contexts/LanguageContext';
+import { useLanguage } from './contexts/useLanguage';
 import ProtectedRoute from './components/ProtectedRoute';
 import TeacherLayout from './components/TeacherLayout';
 import StudentLayout from './components/StudentLayout';
@@ -28,10 +30,13 @@ const ClassDetailPage = lazy(() => import('./pages/ClassDetailPage'));
 const ExamSchedulePage = lazy(() => import('./pages/ExamSchedulePage'));
 
 function RouteLoadingFallback() {
+  const { tr } = useLanguage();
   return (
     <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3">
       <Spinner size="lg" />
-      <p className="text-xs text-slate-500 dark:text-slate-400">Đang tải trang...</p>
+      <p className="text-xs text-slate-500 dark:text-slate-400">
+        {tr('Đang tải trang...', 'Loading page...')}
+      </p>
     </div>
   );
 }
@@ -49,57 +54,59 @@ function HomeRedirect() {
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <BrowserRouter>
-          <Suspense fallback={<RouteLoadingFallback />}>
-            <Routes>
-              {/* Public */}
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<RegisterPage />} />
+    <LanguageProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <Suspense fallback={<RouteLoadingFallback />}>
+              <Routes>
+                {/* Public */}
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/register" element={<RegisterPage />} />
 
-              {/* Teacher Dedicated */}
-              <Route element={<ProtectedRoute role="teacher" />}>
-                <Route element={<TeacherLayout />}>
-                  <Route path="/teacher" element={<TeacherExamsPage />} />
-                  <Route path="/teacher/question-bank" element={<TeacherQuestionBankPage />} />
-                  <Route path="/teacher/exams/:id" element={<TeacherExamDetailPage />} />
-                  <Route path="/teacher/exams/:id/results" element={<TeacherResultsPage />} />
-                  <Route path="/teacher/students" element={<TeacherStudentsPage />} />
+                {/* Teacher Dedicated */}
+                <Route element={<ProtectedRoute role="teacher" />}>
+                  <Route element={<TeacherLayout />}>
+                    <Route path="/teacher" element={<TeacherExamsPage />} />
+                    <Route path="/teacher/question-bank" element={<TeacherQuestionBankPage />} />
+                    <Route path="/teacher/exams/:id" element={<TeacherExamDetailPage />} />
+                    <Route path="/teacher/exams/:id/results" element={<TeacherResultsPage />} />
+                    <Route path="/teacher/students" element={<TeacherStudentsPage />} />
+                  </Route>
                 </Route>
-              </Route>
 
-              {/* Student Dedicated */}
-              <Route element={<ProtectedRoute role="student" />}>
-                {/* ExamTakingPage is full-screen, no layout wrapper */}
-                <Route path="/student/exam/:exam_id/take" element={<ExamTakingPage />} />
-                <Route element={<StudentLayout />}>
-                  <Route path="/student" element={<StudentHomePage />} />
-                  <Route path="/student/grades" element={<StudentGradesPage />} />
-                  <Route path="/student/history" element={<StudentHistoryPage />} />
-                  <Route path="/student/history/:submissionId" element={<StudentHistoryDetailPage />} />
-                  <Route path="/student/attempts/:attempt_id/result" element={<ExamResultPage />} />
+                {/* Student Dedicated */}
+                <Route element={<ProtectedRoute role="student" />}>
+                  {/* ExamTakingPage is full-screen, no layout wrapper */}
+                  <Route path="/student/exam/:exam_id/take" element={<ExamTakingPage />} />
+                  <Route element={<StudentLayout />}>
+                    <Route path="/student" element={<StudentHomePage />} />
+                    <Route path="/student/grades" element={<StudentGradesPage />} />
+                    <Route path="/student/history" element={<StudentHistoryPage />} />
+                    <Route path="/student/history/:submissionId" element={<StudentHistoryDetailPage />} />
+                    <Route path="/student/attempts/:attempt_id/result" element={<ExamResultPage />} />
+                  </Route>
                 </Route>
-              </Route>
 
-              {/* Shared Authenticated Routes */}
-              <Route element={<ProtectedRoute />}>
-                <Route element={<SharedRoleLayout />}>
-                  <Route path="/schedule" element={<ExamSchedulePage />} />
-                  <Route path="/classes" element={<ClassroomsPage />} />
-                  <Route path="/classes/:id" element={<ClassDetailPage />} />
-                  <Route path="/directory" element={<DirectoryPage />} />
-                  <Route path="/profile" element={<ProfilePage />} />
+                {/* Shared Authenticated Routes */}
+                <Route element={<ProtectedRoute />}>
+                  <Route element={<SharedRoleLayout />}>
+                    <Route path="/schedule" element={<ExamSchedulePage />} />
+                    <Route path="/classes" element={<ClassroomsPage />} />
+                    <Route path="/classes/:id" element={<ClassDetailPage />} />
+                    <Route path="/directory" element={<DirectoryPage />} />
+                    <Route path="/profile" element={<ProfilePage />} />
+                  </Route>
                 </Route>
-              </Route>
 
-              {/* Fallback */}
-              <Route path="/" element={<HomeRedirect />} />
-              <Route path="*" element={<HomeRedirect />} />
-            </Routes>
-          </Suspense>
-        </BrowserRouter>
-      </AuthProvider>
-    </ThemeProvider>
+                {/* Fallback */}
+                <Route path="/" element={<HomeRedirect />} />
+                <Route path="*" element={<HomeRedirect />} />
+              </Routes>
+            </Suspense>
+          </BrowserRouter>
+        </AuthProvider>
+      </ThemeProvider>
+    </LanguageProvider>
   );
 }

@@ -1,18 +1,9 @@
 import { useState, useEffect } from 'react';
-import {
-  CMC_CAMPUSES,
-  CMC_DEPARTMENTS,
-  CMC_ADMISSIONS_LINKS,
-  CMC_ACADEMIC_LINKS,
-  CMC_SOCIAL_LINKS,
-  CMC_ECOSYSTEM_LINKS,
-  CMC_STUDENT_QUOTES,
-} from '../data/cmcUniversityInfo';
+import { getCmcUniversityData } from '../data/cmcUniversityInfo';
+import { useLanguage } from '../contexts/useLanguage';
 import { CmcLogoMark, CmcFullLogo } from './CmcBrand';
 import CmcConstellationCanvas from './CmcConstellationCanvas';
-
-const HANOI_CAMPUSES = CMC_CAMPUSES.filter((c) => c.region === 'Hà Nội');
-const HCMC_CAMPUS = CMC_CAMPUSES.find((c) => c.id === 'tan-thuan') || CMC_CAMPUSES[CMC_CAMPUSES.length - 1];
+import LanguageToggle from './LanguageToggle';
 
 function SocialBrandIcon({ id }) {
   if (id === 'facebook') {
@@ -42,7 +33,9 @@ function SocialBrandIcon({ id }) {
  * Full-screen interactive 5-campus map & official contacts modal.
  */
 export function CmcCampusMapModal({ open, onClose, initialCampusId = null }) {
-  const [selectedCampusId, setSelectedCampusId] = useState(initialCampusId || CMC_CAMPUSES[0].id);
+  const { lang, tr } = useLanguage();
+  const { campuses, departments, ecosystemLinks } = getCmcUniversityData(lang);
+  const [selectedCampusId, setSelectedCampusId] = useState(initialCampusId || campuses[0]?.id || 'duy-tan');
   const [copiedText, setCopiedText] = useState('');
 
   useEffect(() => {
@@ -56,7 +49,7 @@ export function CmcCampusMapModal({ open, onClose, initialCampusId = null }) {
 
   if (!open) return null;
 
-  const activeCampus = CMC_CAMPUSES.find((c) => c.id === selectedCampusId) || CMC_CAMPUSES[0];
+  const activeCampus = campuses.find((c) => c.id === selectedCampusId) || campuses[0];
   const encodedQuery = encodeURIComponent(activeCampus.mapQuery);
   const embedUrl = `https://maps.google.com/maps?q=${encodedQuery}&t=&z=16&ie=UTF8&iwloc=&output=embed`;
   const externalMapUrl = `https://www.google.com/maps/search/?api=1&query=${encodedQuery}`;
@@ -82,17 +75,17 @@ export function CmcCampusMapModal({ open, onClose, initialCampusId = null }) {
             <CmcLogoMark size="md" variant="glass" />
             <div className="min-w-0">
               <div className="text-[10px] font-bold uppercase tracking-wider text-sky-200">
-                CMC UNIVERSITY · HỆ THỐNG CƠ SỞ &amp; HỖ TRỢ
+                {tr('CMC UNIVERSITY · HỆ THỐNG CƠ SỞ & HỖ TRỢ', 'CMC UNIVERSITY · CAMPUSES & SUPPORT')}
               </div>
               <h3 className="text-base sm:text-lg font-bold leading-tight truncate">
-                Bản đồ 5 cơ sở &amp; Kênh liên hệ Trường Đại học CMC
+                {tr('Bản đồ 5 cơ sở & Kênh liên hệ Trường Đại học CMC', '5-Campus Map & Official CMC University Contacts')}
               </h3>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng bản đồ"
+            aria-label={tr('Đóng bản đồ', 'Close map')}
             className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 flex items-center justify-center text-white text-lg leading-none flex-shrink-0 transition-colors"
           >
             &times;
@@ -103,7 +96,7 @@ export function CmcCampusMapModal({ open, onClose, initialCampusId = null }) {
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">
-                Chọn cơ sở để xem vị trí trên bản đồ
+                {tr('Chọn cơ sở để xem vị trí trên bản đồ', 'Select a campus to view on the map')}
               </span>
               <a
                 href={externalMapUrl}
@@ -111,13 +104,13 @@ export function CmcCampusMapModal({ open, onClose, initialCampusId = null }) {
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-xs font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline"
               >
-                <span>Open in Maps</span>
+                <span>{tr('Mở trên Google Maps', 'Open in Maps')}</span>
                 <span>&#8599;</span>
               </a>
             </div>
 
             <div className="flex items-center gap-1.5 flex-wrap">
-              {CMC_CAMPUSES.map((campus) => {
+              {campuses.map((campus) => {
                 const selected = campus.id === activeCampus.id;
                 return (
                   <button
@@ -161,13 +154,15 @@ export function CmcCampusMapModal({ open, onClose, initialCampusId = null }) {
                     onClick={() => handleCopy(activeCampus.address)}
                     className="btn-secondary btn-sm whitespace-nowrap"
                   >
-                    {copiedText === activeCampus.address ? '✓ Đã chép địa chỉ' : 'Chép địa chỉ'}
+                    {copiedText === activeCampus.address
+                      ? tr('✓ Đã chép địa chỉ', '✓ Address copied')
+                      : tr('Chép địa chỉ', 'Copy address')}
                   </button>
                   <a
                     href={`tel:${activeCampus.hotline.replace(/\s+/g, '')}`}
                     className="btn-primary btn-sm whitespace-nowrap"
                   >
-                    Gọi {activeCampus.hotline}
+                    {tr('Gọi', 'Call')} {activeCampus.hotline}
                   </a>
                 </div>
               </div>
@@ -175,7 +170,7 @@ export function CmcCampusMapModal({ open, onClose, initialCampusId = null }) {
               <div className="relative h-64 sm:h-72 w-full bg-slate-100 dark:bg-[#091529]">
                 <iframe
                   key={activeCampus.id}
-                  title={`Bản đồ ${activeCampus.name}`}
+                  title={tr(`Bản đồ ${activeCampus.name}`, `Map of ${activeCampus.name}`)}
                   src={embedUrl}
                   className="w-full h-full border-0"
                   loading="lazy"
@@ -187,10 +182,10 @@ export function CmcCampusMapModal({ open, onClose, initialCampusId = null }) {
 
           <div>
             <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2.5">
-              Đầu mối hỗ trợ sinh viên &amp; giảng viên
+              {tr('Đầu mối hỗ trợ sinh viên & giảng viên', 'Student & Faculty Support Desks')}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {CMC_DEPARTMENTS.map((dept) => (
+              {departments.map((dept) => (
                 <div
                   key={dept.id}
                   className="rounded-xl border border-slate-200/90 dark:border-[#182A46] bg-slate-50/70 dark:bg-[#0D1B33] p-3.5 space-y-2"
@@ -231,9 +226,9 @@ export function CmcCampusMapModal({ open, onClose, initialCampusId = null }) {
           <div className="pt-3 border-t border-slate-100 dark:border-[#182A46] flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                Hệ sinh thái CMCU:
+                {tr('Hệ sinh thái CMCU:', 'CMCU Ecosystem:')}
               </span>
-              {CMC_ECOSYSTEM_LINKS.map((link) => (
+              {ecosystemLinks.map((link) => (
                 <a
                   key={link.href}
                   href={link.href}
@@ -260,12 +255,13 @@ export function CmcCampusMapModal({ open, onClose, initialCampusId = null }) {
  * Iconic cmcu.edu.vn Top Blue Utility Ribbon sitting above the main navbar.
  */
 export function CmcTopUtilityBar({ clockText = '' }) {
+  const { tr } = useLanguage();
   const [mapOpen, setMapOpen] = useState(false);
 
   return (
     <>
       <div className="bg-[#0082C8] dark:bg-[#071C42] text-white text-[11px] border-b border-white/15">
-        <div className="px-4 sm:px-6 h-8 flex items-center justify-between gap-3">
+        <div className="px-3 sm:px-6 h-8 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2.5 sm:gap-3.5 overflow-x-auto no-scrollbar">
             <a
               href="https://ilib.cmcu.edu.vn/"
@@ -282,7 +278,7 @@ export function CmcTopUtilityBar({ clockText = '' }) {
               rel="noreferrer"
               className="hover:text-[#FFE84D] transition-colors font-medium whitespace-nowrap"
             >
-              Student Intranet (IU)
+              {tr('Cổng Đào tạo IU', 'Student Intranet (IU)')}
             </a>
             <span className="text-white/30 hidden sm:inline">|</span>
             <a
@@ -295,17 +291,18 @@ export function CmcTopUtilityBar({ clockText = '' }) {
             </a>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3.5 flex-shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
             <button
               type="button"
               onClick={() => setMapOpen(true)}
+              title={tr('Xem bản đồ 5 cơ sở CMC', 'View 5 CMC campuses map')}
               className="inline-flex items-center gap-1 hover:text-[#FFE84D] transition-colors font-semibold whitespace-nowrap"
             >
               <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
                 <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
               </svg>
-              <span>Campus</span>
+              <span>{tr('Cơ sở', 'Campus')}</span>
             </button>
             <span className="text-white/30 hidden md:inline">|</span>
             <a
@@ -322,6 +319,8 @@ export function CmcTopUtilityBar({ clockText = '' }) {
                 </span>
               </>
             )}
+            <span className="text-white/30">|</span>
+            <LanguageToggle variant="topbar" />
           </div>
         </div>
       </div>
@@ -335,9 +334,11 @@ export function CmcTopUtilityBar({ clockText = '' }) {
  * Bright CMC Blue 5-Star Student Testimonial Carousel (direct match to cmcu.edu.vn bottom band).
  */
 export function CmcTestimonialSlider() {
+  const { lang, tr } = useLanguage();
+  const { studentQuotes } = getCmcUniversityData(lang);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
-  const count = CMC_STUDENT_QUOTES.length;
+  const count = studentQuotes.length;
 
   useEffect(() => {
     if (count <= 1 || paused) return undefined;
@@ -349,7 +350,7 @@ export function CmcTestimonialSlider() {
 
   if (count === 0) return null;
 
-  const current = CMC_STUDENT_QUOTES[index % count];
+  const current = studentQuotes[index % count];
   const goPrev = () => setIndex((prev) => (prev - 1 + count) % count);
   const goNext = () => setIndex((prev) => (prev + 1) % count);
 
@@ -363,7 +364,7 @@ export function CmcTestimonialSlider() {
         <button
           type="button"
           onClick={goPrev}
-          aria-label="Cảm nhận trước"
+          aria-label={tr('Cảm nhận trước', 'Previous testimonial')}
           className="w-10 h-10 rounded-full bg-white hover:bg-sky-50 text-[#0083C8] shadow-md flex items-center justify-center flex-shrink-0 transition-transform hover:scale-105"
         >
           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -373,7 +374,10 @@ export function CmcTestimonialSlider() {
 
         <div className="flex-1 text-center space-y-4 max-w-3xl mx-auto">
           {/* 5 Gold Stars */}
-          <div className="flex items-center justify-center gap-1 text-[#FBBF24]" aria-label="5 sao">
+          <div
+            className="flex items-center justify-center gap-1 text-[#FBBF24]"
+            aria-label={tr(`${current.stars || 5} sao`, `${current.stars || 5} stars`)}
+          >
             {Array.from({ length: current.stars || 5 }).map((_, starIdx) => (
               <svg key={starIdx} className="w-4 h-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                 <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
@@ -409,12 +413,12 @@ export function CmcTestimonialSlider() {
 
           {count > 1 && (
             <div className="flex items-center justify-center gap-1.5 pt-1">
-              {CMC_STUDENT_QUOTES.map((item, idx) => (
+              {studentQuotes.map((item, idx) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setIndex(idx)}
-                  aria-label={`Xem cảm nhận ${idx + 1}`}
+                  aria-label={tr(`Xem cảm nhận ${idx + 1}`, `View testimonial ${idx + 1}`)}
                   className={`h-1.5 rounded-full transition-all ${
                     idx === index % count ? 'w-6 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/70'
                   }`}
@@ -427,7 +431,7 @@ export function CmcTestimonialSlider() {
         <button
           type="button"
           onClick={goNext}
-          aria-label="Cảm nhận tiếp theo"
+          aria-label={tr('Cảm nhận tiếp theo', 'Next testimonial')}
           className="w-10 h-10 rounded-full bg-white hover:bg-sky-50 text-[#0083C8] shadow-md flex items-center justify-center flex-shrink-0 transition-transform hover:scale-105"
         >
           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -444,8 +448,20 @@ export function CmcTestimonialSlider() {
  * and Compact 1-Tier Constellation Footer (`variant="compact"`, used inside Teacher/Student portals).
  */
 export function CmcUniversityFooter({ variant = 'full' }) {
+  const { lang, tr } = useLanguage();
+  const {
+    campuses,
+    admissionsLinks,
+    academicLinks,
+    socialLinks,
+    ecosystemLinks,
+  } = getCmcUniversityData(lang);
   const [hanoiCampusId, setHanoiCampusId] = useState('van-phuc-1');
   const [mapModalOpen, setMapModalOpen] = useState(false);
+
+  const hanoiCampuses = campuses.filter((c) => c.id !== 'tan-thuan');
+  const hcmcCampus = campuses.find((c) => c.id === 'tan-thuan') || campuses[campuses.length - 1];
+  const hqCampus = campuses.find((c) => c.id === 'duy-tan') || campuses[0];
 
   if (variant === 'compact') {
     return (
@@ -470,7 +486,7 @@ export function CmcUniversityFooter({ variant = 'full' }) {
                 <div className="space-y-1.5">
                   <CmcFullLogo white className="h-9" />
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-300">
-                    <span>CMC Tower, 11 Duy Tân, Cầu Giấy, HN</span>
+                    <span>{hqCampus.address}</span>
                     <span className="text-slate-600">·</span>
                     <span>
                       Hotline:{' '}
@@ -480,7 +496,7 @@ export function CmcUniversityFooter({ variant = 'full' }) {
                     </span>
                     <span className="text-slate-600">·</span>
                     <span>
-                      CTSV:{' '}
+                      {tr('CTSV:', 'OSA:')}{' '}
                       <a href="mailto:osa@cmcu.edu.vn" className="font-mono font-semibold text-[#7CD4FF] hover:underline">
                         osa@cmcu.edu.vn
                       </a>
@@ -490,7 +506,7 @@ export function CmcUniversityFooter({ variant = 'full' }) {
 
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                    {CMC_ECOSYSTEM_LINKS.map((link) => (
+                    {ecosystemLinks.map((link) => (
                       <a
                         key={link.href}
                         href={link.href}
@@ -507,7 +523,7 @@ export function CmcUniversityFooter({ variant = 'full' }) {
                   <span className="hidden sm:inline-block h-4 w-px bg-white/15" aria-hidden="true" />
 
                   <div className="flex items-center gap-3">
-                    {CMC_SOCIAL_LINKS.map((social) => (
+                    {socialLinks.map((social) => (
                       <a
                         key={social.id}
                         href={social.href}
@@ -527,7 +543,7 @@ export function CmcUniversityFooter({ variant = 'full' }) {
                     onClick={() => setMapModalOpen(true)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00C4B4] hover:bg-[#00A89A] text-[#041C2C] font-bold text-xs shadow transition-colors whitespace-nowrap"
                   >
-                    <span>Bản đồ 5 cơ sở</span>
+                    <span>{tr('Bản đồ 5 cơ sở', '5-Campus Map')}</span>
                     <span>&#8599;</span>
                   </button>
                 </div>
@@ -535,7 +551,12 @@ export function CmcUniversityFooter({ variant = 'full' }) {
 
               <div className="mt-4 pt-3 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[11px] text-slate-400">
                 <span>@2026 CMC University. All Rights Reserved</span>
-                <span>CUni Exam · Hệ thống Khảo thí Trực tuyến Trường Đại học CMC</span>
+                <span>
+                  {tr(
+                    'CUni Exam · Hệ thống Khảo thí Trực tuyến Trường Đại học CMC',
+                    'CUni Exam · Online Examination System, CMC University'
+                  )}
+                </span>
               </div>
             </div>
           </div>
@@ -551,12 +572,12 @@ export function CmcUniversityFooter({ variant = 'full' }) {
     );
   }
 
-  const activeHanoi = HANOI_CAMPUSES.find((c) => c.id === hanoiCampusId) || HANOI_CAMPUSES[0];
+  const activeHanoi = hanoiCampuses.find((c) => c.id === hanoiCampusId) || hanoiCampuses[0];
   const hanoiQuery = encodeURIComponent(activeHanoi.mapQuery);
   const hanoiEmbedUrl = `https://maps.google.com/maps?q=${hanoiQuery}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
   const hanoiExternalUrl = `https://www.google.com/maps/search/?api=1&query=${hanoiQuery}`;
 
-  const hcmcQuery = encodeURIComponent(HCMC_CAMPUS.mapQuery);
+  const hcmcQuery = encodeURIComponent(hcmcCampus.mapQuery);
   const hcmcEmbedUrl = `https://maps.google.com/maps?q=${hcmcQuery}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
   const hcmcExternalUrl = `https://www.google.com/maps/search/?api=1&query=${hcmcQuery}`;
 
@@ -567,14 +588,16 @@ export function CmcUniversityFooter({ variant = 'full' }) {
         <div className="bg-white dark:bg-[#0B1628] text-slate-700 dark:text-slate-200 border-b border-slate-200/80 dark:border-[#182A46]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
             <div className="md:col-span-4 space-y-1.5 text-xs">
-              <div className="text-sm font-bold text-[#002B5C] dark:text-white">Tuyển sinh</div>
+              <div className="text-sm font-bold text-[#002B5C] dark:text-white">
+                {tr('Tuyển sinh', 'Admissions')}
+              </div>
               <div>
-                Hà Nội:{' '}
+                {tr('Hà Nội:', 'Hanoi:')}{' '}
                 <a href="tel:02471029999" className="font-mono font-bold text-[#0072CE] dark:text-[#56C8FF] hover:underline">
                   024 7102 9999
                 </a>
                 <span className="mx-2 text-slate-300 dark:text-slate-700">|</span>
-                TP. HCM:{' '}
+                {tr('TP. HCM:', 'HCMC:')}{' '}
                 <a href="tel:02871039999" className="font-mono font-bold text-[#0072CE] dark:text-[#56C8FF] hover:underline">
                   028 7103 9999
                 </a>
@@ -588,9 +611,11 @@ export function CmcUniversityFooter({ variant = 'full' }) {
             </div>
 
             <div className="md:col-span-4 space-y-1.5 text-xs">
-              <div className="text-sm font-bold text-[#002B5C] dark:text-white">Văn phòng &amp; Công tác Sinh viên</div>
+              <div className="text-sm font-bold text-[#002B5C] dark:text-white">
+                {tr('Văn phòng & Công tác Sinh viên', 'Administration & Student Affairs')}
+              </div>
               <div>
-                Tổng đài Trường:{' '}
+                {tr('Tổng đài Trường:', 'University Hotline:')}{' '}
                 <a href="tel:02471019999" className="font-mono font-bold text-[#0072CE] dark:text-[#56C8FF] hover:underline">
                   024 7101 9999
                 </a>
@@ -607,9 +632,11 @@ export function CmcUniversityFooter({ variant = 'full' }) {
             </div>
 
             <div className="md:col-span-4 space-y-2">
-              <div className="text-sm font-bold text-[#002B5C] dark:text-white">Mạng xã hội</div>
+              <div className="text-sm font-bold text-[#002B5C] dark:text-white">
+                {tr('Mạng xã hội', 'Social Media')}
+              </div>
               <div className="flex items-center gap-5">
-                {CMC_SOCIAL_LINKS.map((social) => (
+                {socialLinks.map((social) => (
                   <a
                     key={social.id}
                     href={social.href}
@@ -653,7 +680,7 @@ export function CmcUniversityFooter({ variant = 'full' }) {
                 onClick={() => setMapModalOpen(true)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00C4B4] hover:bg-[#00A89A] text-[#041C2C] font-bold text-xs shadow transition-colors"
               >
-                <span>Phóng to Bản đồ 5 cơ sở</span>
+                <span>{tr('Phóng to Bản đồ 5 cơ sở', 'Expand 5-Campus Map')}</span>
                 <span>&#8599;</span>
               </button>
             </div>
@@ -661,12 +688,12 @@ export function CmcUniversityFooter({ variant = 'full' }) {
             {/* 3 Columns: Địa chỉ | Tuyển sinh | Đào tạo (exact match to cmcu.edu.vn) */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 text-xs">
               <div className="lg:col-span-6 space-y-2.5">
-                <h3 className="text-sm font-bold text-white">Địa chỉ</h3>
+                <h3 className="text-sm font-bold text-white">{tr('Địa chỉ', 'Addresses')}</h3>
                 <div className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
-                  CƠ SỞ HÀ NỘI
+                  {tr('CƠ SỞ HÀ NỘI', 'HANOI CAMPUSES')}
                 </div>
                 <ul className="space-y-1.5 text-slate-300 leading-relaxed">
-                  {HANOI_CAMPUSES.map((campus) => {
+                  {hanoiCampuses.map((campus) => {
                     const active = campus.id === activeHanoi.id;
                     return (
                       <li key={campus.id}>
@@ -676,7 +703,10 @@ export function CmcUniversityFooter({ variant = 'full' }) {
                           className={`text-left transition-colors hover:text-[#7CD4FF] ${
                             active ? 'text-white font-semibold' : 'text-slate-300'
                           }`}
-                          title="Bấm để xem cơ sở này trên bản đồ Hà Nội bên dưới"
+                          title={tr(
+                            'Bấm để xem cơ sở này trên bản đồ Hà Nội bên dưới',
+                            'Click to view this campus on the Hanoi map below'
+                          )}
                         >
                           <strong className="text-white">{campus.name}:</strong> {campus.address}
                         </button>
@@ -686,18 +716,18 @@ export function CmcUniversityFooter({ variant = 'full' }) {
                 </ul>
 
                 <div className="pt-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-300">
-                  CƠ SỞ TP. HỒ CHÍ MINH
+                  {tr('CƠ SỞ TP. HỒ CHÍ MINH', 'HO CHI MINH CITY CAMPUS')}
                 </div>
                 <p className="text-slate-300 leading-relaxed">
-                  <strong className="text-white">{HCMC_CAMPUS.name}:</strong> {HCMC_CAMPUS.address}
+                  <strong className="text-white">{hcmcCampus.name}:</strong> {hcmcCampus.address}
                 </p>
               </div>
 
               <div className="lg:col-span-3 space-y-2.5">
-                <h3 className="text-sm font-bold text-white">Tuyển sinh</h3>
+                <h3 className="text-sm font-bold text-white">{tr('Tuyển sinh', 'Admissions')}</h3>
                 <ul className="space-y-2">
-                  {CMC_ADMISSIONS_LINKS.map((link) => (
-                    <li key={link.label}>
+                  {admissionsLinks.map((link) => (
+                    <li key={link.href}>
                       <a
                         href={link.href}
                         target="_blank"
@@ -713,10 +743,10 @@ export function CmcUniversityFooter({ variant = 'full' }) {
               </div>
 
               <div className="lg:col-span-3 space-y-2.5">
-                <h3 className="text-sm font-bold text-white">Đào tạo</h3>
+                <h3 className="text-sm font-bold text-white">{tr('Đào tạo', 'Academics')}</h3>
                 <ul className="space-y-2">
-                  {CMC_ACADEMIC_LINKS.map((link) => (
-                    <li key={link.label}>
+                  {academicLinks.map((link) => (
+                    <li key={link.href}>
                       <a
                         href={link.href}
                         target="_blank"
@@ -738,7 +768,7 @@ export function CmcUniversityFooter({ variant = 'full' }) {
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    {HANOI_CAMPUSES.map((c) => (
+                    {hanoiCampuses.map((c) => (
                       <button
                         key={c.id}
                         type="button"
@@ -749,7 +779,7 @@ export function CmcUniversityFooter({ variant = 'full' }) {
                             : 'bg-white/10 text-slate-300 hover:bg-white/20 hover:text-white'
                         }`}
                       >
-                        {c.shortName.replace(' (Trụ sở chính)', '')}
+                        {c.shortName.replace(/\s*\(.*?\)$/, '')}
                       </button>
                     ))}
                   </div>
@@ -759,13 +789,13 @@ export function CmcUniversityFooter({ variant = 'full' }) {
                     rel="noreferrer"
                     className="text-[11px] font-semibold text-[#7CD4FF] hover:underline whitespace-nowrap"
                   >
-                    Open in Maps &#8599;
+                    {tr('Mở trên Google Maps', 'Open in Maps')} &#8599;
                   </a>
                 </div>
                 <div className="h-52 rounded-lg overflow-hidden border border-white/15 bg-[#0F1722] shadow-lg">
                   <iframe
                     key={activeHanoi.id}
-                    title={`Bản đồ ${activeHanoi.name}`}
+                    title={tr(`Bản đồ ${activeHanoi.name}`, `Map of ${activeHanoi.name}`)}
                     src={hanoiEmbedUrl}
                     className="w-full h-full border-0"
                     loading="lazy"
@@ -778,7 +808,7 @@ export function CmcUniversityFooter({ variant = 'full' }) {
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="px-2 py-0.5 rounded bg-[#0082C8] text-white text-[11px] font-semibold">
-                    Cơ sở Tân Thuận (TP. HCM)
+                    {tr('Cơ sở Tân Thuận (TP. HCM)', 'Tan Thuan Campus (HCMC)')}
                   </span>
                   <a
                     href={hcmcExternalUrl}
@@ -786,12 +816,12 @@ export function CmcUniversityFooter({ variant = 'full' }) {
                     rel="noreferrer"
                     className="text-[11px] font-semibold text-[#7CD4FF] hover:underline whitespace-nowrap"
                   >
-                    Open in Maps &#8599;
+                    {tr('Mở trên Google Maps', 'Open in Maps')} &#8599;
                   </a>
                 </div>
                 <div className="h-52 rounded-lg overflow-hidden border border-white/15 bg-[#0F1722] shadow-lg">
                   <iframe
-                    title="Bản đồ Trường Đại học CMC - Cơ sở Tân Thuận"
+                    title={tr(`Bản đồ ${hcmcCampus.name}`, `Map of ${hcmcCampus.name}`)}
                     src={hcmcEmbedUrl}
                     className="w-full h-full border-0"
                     loading="lazy"
@@ -804,7 +834,12 @@ export function CmcUniversityFooter({ variant = 'full' }) {
             {/* Bottom Copyright Bar */}
             <div className="pt-4 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-400">
               <span>@2026 CMC University. All Rights Reserved</span>
-              <span className="text-slate-400">CUni Exam · Hệ thống Khảo thí Trực tuyến Trường Đại học CMC</span>
+              <span className="text-slate-400">
+                {tr(
+                  'CUni Exam · Hệ thống Khảo thí Trực tuyến Trường Đại học CMC',
+                  'CUni Exam · Online Examination System, CMC University'
+                )}
+              </span>
             </div>
           </div>
         </div>
@@ -824,8 +859,15 @@ export function CmcUniversityFooter({ variant = 'full' }) {
  * Clean cmcu.edu.vn-style Cyan Online Support Widget (bottom-right corner, no AI ping clutter).
  */
 export function CmcFloatingSupportWidget() {
+  const { lang, tr } = useLanguage();
+  const { departments } = getCmcUniversityData(lang);
   const [open, setOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
+
+  const officeDept = departments.find((d) => d.id === 'office') || departments[0];
+  const osaDept = departments.find((d) => d.id === 'student-affairs') || departments[1];
+  const hotline = officeDept?.phones?.[0]?.number || '024 7101 9999';
+  const osaEmail = osaDept?.email || 'osa@cmcu.edu.vn';
 
   return (
     <>
@@ -839,21 +881,21 @@ export function CmcFloatingSupportWidget() {
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-bold truncate flex items-center gap-1.5">
-                    <span>Trường Đại học CMC</span>
+                    <span>{tr('Trường Đại học CMC', 'CMC University')}</span>
                     <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full bg-emerald-500/25 border border-emerald-300/40 text-[9px] font-bold text-emerald-100">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
                       ONLINE
                     </span>
                   </div>
                   <div className="text-[10px] text-sky-100/90 truncate">
-                    Kênh hỗ trợ khảo thí &amp; CTSV trực tuyến
+                    {tr('Kênh hỗ trợ khảo thí & CTSV trực tuyến', 'Online Exam & Student Affairs Support')}
                   </div>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                aria-label="Đóng hộp hỗ trợ"
+                aria-label={tr('Đóng hộp hỗ trợ', 'Close support box')}
                 className="text-white/80 hover:text-white text-lg leading-none px-1"
               >
                 &times;
@@ -862,23 +904,30 @@ export function CmcFloatingSupportWidget() {
 
             <div className="p-3.5 space-y-2.5 text-xs">
               <div className="rounded-lg bg-[#F0F8FF] dark:bg-[#0F2342] border border-[#CBE6FF] dark:border-[#1E3F73] p-3 text-slate-700 dark:text-slate-200 leading-relaxed">
-                Chào mừng bạn đến với Trường Đại học CMC! Cần hỗ trợ ca thi, mã lớp hay phúc khảo? Chọn kênh bên dưới:
+                {tr(
+                  'Chào mừng bạn đến với Trường Đại học CMC! Cần hỗ trợ ca thi, mã lớp hay phúc khảo? Chọn kênh bên dưới:',
+                  'Welcome to CMC University! Need help with an exam session, class code, or score appeal? Choose a channel below:'
+                )}
               </div>
 
               <div className="space-y-1.5">
                 <a
-                  href="tel:02471019999"
+                  href={`tel:${hotline.replace(/\s+/g, '')}`}
                   className="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-[#182A46] hover:border-[#009FE3] hover:bg-[#F0F8FF] dark:hover:bg-[#102038] transition-colors"
                 >
-                  <span className="font-semibold text-slate-700 dark:text-slate-200">Tổng đài Trường ĐH CMC</span>
-                  <span className="font-mono font-bold text-[#0055B8] dark:text-[#56C8FF]">024 7101 9999</span>
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">
+                    {tr('Tổng đài Trường ĐH CMC', 'CMC University Hotline')}
+                  </span>
+                  <span className="font-mono font-bold text-[#0055B8] dark:text-[#56C8FF]">{hotline}</span>
                 </a>
                 <a
-                  href="mailto:osa@cmcu.edu.vn"
+                  href={`mailto:${osaEmail}`}
                   className="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-[#182A46] hover:border-[#009FE3] hover:bg-[#F0F8FF] dark:hover:bg-[#102038] transition-colors"
                 >
-                  <span className="font-semibold text-slate-700 dark:text-slate-200">Phòng Công tác SV</span>
-                  <span className="font-mono font-semibold text-[#0055B8] dark:text-[#56C8FF]">osa@cmcu.edu.vn</span>
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">
+                    {tr('Phòng Công tác SV', 'Student Affairs (OSA)')}
+                  </span>
+                  <span className="font-mono font-semibold text-[#0055B8] dark:text-[#56C8FF]">{osaEmail}</span>
                 </a>
                 <button
                   type="button"
@@ -888,7 +937,9 @@ export function CmcFloatingSupportWidget() {
                   }}
                   className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-[#182A46] hover:border-[#009FE3] hover:bg-[#F0F8FF] dark:hover:bg-[#102038] transition-colors text-left"
                 >
-                  <span className="font-semibold text-slate-700 dark:text-slate-200">Xem bản đồ 5 cơ sở CMC</span>
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">
+                    {tr('Xem bản đồ 5 cơ sở CMC', 'View 5-Campus Map')}
+                  </span>
                   <span className="text-[#0055B8] dark:text-[#56C8FF] font-bold">&rarr;</span>
                 </button>
                 <a
@@ -897,7 +948,9 @@ export function CmcFloatingSupportWidget() {
                   rel="noreferrer"
                   className="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-[#182A46] hover:border-[#009FE3] hover:bg-[#F0F8FF] dark:hover:bg-[#102038] transition-colors"
                 >
-                  <span className="font-semibold text-slate-700 dark:text-slate-200">Mở Cổng Đào tạo IU</span>
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">
+                    {tr('Mở Cổng Đào tạo IU', 'Open IU Academic Portal')}
+                  </span>
                   <span className="text-[#0055B8] dark:text-[#56C8FF] font-bold">&#8599;</span>
                 </a>
               </div>
@@ -908,13 +961,13 @@ export function CmcFloatingSupportWidget() {
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          aria-label="Hỗ trợ trực tuyến Trường Đại học CMC"
+          aria-label={tr('Hỗ trợ trực tuyến Trường Đại học CMC', 'CMC University Online Support')}
           className="flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-[#00B5C8] hover:bg-[#0099B8] text-white font-semibold text-xs shadow-lg border border-white/25 transition-all hover:-translate-y-0.5 active:scale-95"
         >
           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
           </svg>
-          <span className="hidden sm:inline">Hỗ trợ CMCU</span>
+          <span className="hidden sm:inline">{tr('Hỗ trợ CMCU', 'CMCU Support')}</span>
         </button>
       </div>
 

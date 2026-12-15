@@ -160,3 +160,151 @@ export const IU_TRUST_BADGES = [
   { label: 'Hỗ trợ 024 7101 9999', icon: 'phone' },
   { label: 'Chuẩn AI University', icon: 'spark' },
 ];
+
+const CMC_CAMPUSES_EN = [
+  {
+    ...CMC_CAMPUSES[0],
+    shortName: 'Duy Tan (Headquarters)',
+    region: 'Hanoi',
+    name: 'Headquarters - Duy Tan',
+    address: 'CMC Tower, 11 Duy Tan Street, Cau Giay District, Hanoi',
+  },
+  {
+    ...CMC_CAMPUSES[1],
+    shortName: 'Van Phuc 1',
+    region: 'Hanoi',
+    name: 'Hanoi Campus - Van Phuc 1',
+    address: '84C Nguyen Thanh Binh Street, Ha Dong District, Hanoi',
+  },
+  {
+    ...CMC_CAMPUSES[2],
+    shortName: 'Van Phuc 2',
+    region: 'Hanoi',
+    name: 'Hanoi Campus - Van Phuc 2',
+    address: 'Van Phuc Building, To Huu Street, Ha Dong District, Hanoi',
+  },
+  {
+    ...CMC_CAMPUSES[3],
+    shortName: 'Xuan Phuong',
+    region: 'Hanoi',
+    name: 'Hanoi Campus - Xuan Phuong',
+    address: 'Tay Mo, Xuan Phuong, Nam Tu Liem District, Hanoi',
+  },
+  {
+    ...CMC_CAMPUSES[4],
+    shortName: 'Tan Thuan (HCMC)',
+    region: 'HCMC',
+    name: 'Ho Chi Minh City Campus - Tan Thuan',
+    address: 'CMC Creative Space Building, Street 19, Tan Thuan EPZ, Ho Chi Minh City',
+  },
+];
+
+const CMC_DEPARTMENTS_EN = [
+  {
+    ...CMC_DEPARTMENTS[0],
+    title: 'University Administration Office',
+    note: 'General inquiries & administrative support',
+  },
+  {
+    ...CMC_DEPARTMENTS[1],
+    title: 'Office of Student Affairs (OSA)',
+    note: 'Student support, exam schedules, appeals & academic advising',
+  },
+  {
+    ...CMC_DEPARTMENTS[2],
+    title: 'Admissions Office',
+    phones: [
+      { label: 'Hanoi', number: '024 7102 9999' },
+      { label: 'HCMC', number: '028 7103 9999' },
+    ],
+    note: 'Admissions counseling & degree programs',
+  },
+];
+
+const CMC_ADMISSIONS_LINKS_EN = [
+  { label: 'Admissions Information', href: CMC_ADMISSIONS_LINKS[0].href },
+  { label: 'CMC-TEST Assessment', href: CMC_ADMISSIONS_LINKS[1].href },
+  { label: 'Tuition Fees', href: CMC_ADMISSIONS_LINKS[2].href },
+  { label: 'Scholarships & Financial Aid', href: CMC_ADMISSIONS_LINKS[3].href },
+  { label: 'IU Student Portal', href: CMC_ADMISSIONS_LINKS[4].href },
+  { label: 'Contact Information', href: CMC_ADMISSIONS_LINKS[5].href },
+];
+
+const CMC_ACADEMIC_LINKS_EN = [
+  { label: 'Academic Programs', href: CMC_ACADEMIC_LINKS[0].href },
+  { label: 'English Programs', href: CMC_ACADEMIC_LINKS[1].href },
+  { label: 'Faculty & Lecturers', href: CMC_ACADEMIC_LINKS[2].href },
+  { label: 'Humans of CMCU', href: CMC_ACADEMIC_LINKS[3].href },
+  { label: 'Global Partnerships', href: CMC_ACADEMIC_LINKS[4].href },
+  { label: 'Campus', href: CMC_ACADEMIC_LINKS[5].href },
+  { label: 'I-Library Digital Library', href: CMC_ACADEMIC_LINKS[6].href },
+];
+
+const CMC_ECOSYSTEM_LINKS_EN = [
+  { label: 'CMCU Website', href: CMC_ECOSYSTEM_LINKS[0].href, short: 'cmcu.edu.vn' },
+  { label: 'IU Academic Portal', href: CMC_ECOSYSTEM_LINKS[1].href, short: 'iu.cmcu.edu.vn' },
+  { label: 'I-Library Digital', href: CMC_ECOSYSTEM_LINKS[2].href, short: 'ilib.cmcu.edu.vn' },
+  { label: 'CMCU Events', href: CMC_ECOSYSTEM_LINKS[3].href, short: 'Events' },
+  { label: 'Contact CMCU', href: CMC_ECOSYSTEM_LINKS[4].href, short: 'Contact' },
+];
+
+const CMC_STUDENT_QUOTES_EN = [
+  {
+    ...CMC_STUDENT_QUOTES[0],
+    quote:
+      '“Receiving the 100% CMC Liberal Scholarship is a tremendous honor and pride for me. My program is designed around modern industry trends, helping students nurture creativity and strong professional expertise. Campus life is vibrant with academic, cultural, sports, and international exchange clubs.”',
+    role: 'Alumnus, Hoang Van Thu High School - Nam Dinh · 100% CMC Scholarship',
+  },
+  {
+    ...CMC_STUDENT_QUOTES[1],
+    quote:
+      '“Studying at the Faculty of Information Technology & Communications at CMC University gives me early access to AI University infrastructure, transparent online assessments, and enterprise OJT semesters directly at CMC Technology Group.”',
+    role: 'Student, Faculty of IT & Communications · CMC University',
+  },
+  {
+    ...CMC_STUDENT_QUOTES[2],
+    quote:
+      '“The digital examination platform makes midterms, finals, attempt reviews, and GPA tracking clear and effortless. Students can follow every course milestone in one unified academic portal.”',
+    role: 'Cohort K68 Student · CMC University',
+  },
+];
+
+const IU_LOGIN_STEPS_EN = [
+  { num: '1', title: 'Sign In', desc: 'Lecturer or Student account' },
+  { num: '2', title: 'Join Exam', desc: 'Select your course or enter exam code' },
+  { num: '3', title: 'Instant Grading', desc: 'Auto-saved answers & immediate scores' },
+];
+
+const IU_TRUST_BADGES_EN = [
+  { label: 'Secure Exam Session', icon: 'shield' },
+  { label: 'Auto-Save Answers', icon: 'cloud' },
+  { label: 'Support 024 7101 9999', icon: 'phone' },
+  { label: 'AI University Standard', icon: 'spark' },
+];
+
+export function getCmcUniversityData(lang = 'vi') {
+  if (lang === 'en') {
+    return {
+      campuses: CMC_CAMPUSES_EN,
+      departments: CMC_DEPARTMENTS_EN,
+      admissionsLinks: CMC_ADMISSIONS_LINKS_EN,
+      academicLinks: CMC_ACADEMIC_LINKS_EN,
+      socialLinks: CMC_SOCIAL_LINKS,
+      ecosystemLinks: CMC_ECOSYSTEM_LINKS_EN,
+      studentQuotes: CMC_STUDENT_QUOTES_EN,
+      loginSteps: IU_LOGIN_STEPS_EN,
+      trustBadges: IU_TRUST_BADGES_EN,
+    };
+  }
+  return {
+    campuses: CMC_CAMPUSES,
+    departments: CMC_DEPARTMENTS,
+    admissionsLinks: CMC_ADMISSIONS_LINKS,
+    academicLinks: CMC_ACADEMIC_LINKS,
+    socialLinks: CMC_SOCIAL_LINKS,
+    ecosystemLinks: CMC_ECOSYSTEM_LINKS,
+    studentQuotes: CMC_STUDENT_QUOTES,
+    loginSteps: IU_LOGIN_STEPS,
+    trustBadges: IU_TRUST_BADGES,
+  };
+}

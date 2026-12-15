@@ -1,10 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { teacherAPI } from '../../api/endpoints';
+import { useLanguage } from '../../contexts/useLanguage';
 import Spinner from '../../components/Spinner';
 import PaginationBar from '../../components/PaginationBar';
 import { PageBannerHeader } from '../../components/CmcBrand';
 
 export default function TeacherStudentsPage() {
+  const { isEn, locale, tr } = useLanguage();
   const [students, setStudents] = useState([]);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, page_size: 20, total: 0, total_pages: 1 });
@@ -38,11 +40,11 @@ export default function TeacherStudentsPage() {
       setStudents(list);
       setPagination(res.data.pagination || { page: targetPage, page_size: 20, total: list.length, total_pages: 1 });
     } catch (err) {
-      setError(err.response?.data?.error || 'Không thể tải danh sách sinh viên');
+      setError(err.response?.data?.error || tr('Không thể tải danh sách sinh viên', 'Unable to load students list'));
     } finally {
       setLoading(false);
     }
-  }, [activeQuery, page]);
+  }, [activeQuery, page, tr]);
 
   useEffect(() => {
     let active = true;
@@ -77,7 +79,7 @@ export default function TeacherStudentsPage() {
       setShowCreateModal(false);
       fetchStudents(activeQuery, page);
     } catch (err) {
-      setModalError(err.response?.data?.error || 'Lỗi khi tạo tài khoản sinh viên');
+      setModalError(err.response?.data?.error || tr('Lỗi khi tạo tài khoản sinh viên', 'Failed to create student account'));
     } finally {
       setActionLoading(false);
     }
@@ -110,7 +112,7 @@ export default function TeacherStudentsPage() {
       setEditingStudent(null);
       fetchStudents(activeQuery, page);
     } catch (err) {
-      setModalError(err.response?.data?.error || 'Lỗi khi cập nhật thông tin sinh viên');
+      setModalError(err.response?.data?.error || tr('Lỗi khi cập nhật thông tin sinh viên', 'Failed to update student information'));
     } finally {
       setActionLoading(false);
     }
@@ -125,7 +127,7 @@ export default function TeacherStudentsPage() {
       setDeletingStudent(null);
       fetchStudents(activeQuery, page);
     } catch (err) {
-      setModalError(err.response?.data?.error || 'Lỗi khi xóa tài khoản sinh viên');
+      setModalError(err.response?.data?.error || tr('Lỗi khi xóa tài khoản sinh viên', 'Failed to delete student account'));
     } finally {
       setActionLoading(false);
     }
@@ -135,9 +137,12 @@ export default function TeacherStudentsPage() {
     <div className="space-y-6">
       {/* CMC Page Banner Header */}
       <PageBannerHeader
-        eyebrow="CMC UNIVERSITY · HỌC VIÊN"
-        title="Quản lý sinh viên"
-        description="Tạo tài khoản sinh viên, cập nhật thông tin học viên và theo dõi số lượt tham gia thi trực tuyến."
+        eyebrow={tr('CMC UNIVERSITY · HỌC VIÊN', 'CMC UNIVERSITY · STUDENTS')}
+        title={tr('Quản lý sinh viên', 'Student Management')}
+        description={tr(
+          'Tạo tài khoản sinh viên, cập nhật thông tin học viên và theo dõi số lượt tham gia thi trực tuyến.',
+          'Create student accounts, update student profiles, and monitor online exam participation.'
+        )}
         icon={
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.85}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.999-3.199a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" />
@@ -145,7 +150,7 @@ export default function TeacherStudentsPage() {
         }
         actions={
           <button onClick={openCreateModal} className="btn-primary">
-            + Thêm sinh viên
+            {tr('+ Thêm sinh viên', '+ Add Student')}
           </button>
         }
       />
@@ -167,7 +172,7 @@ export default function TeacherStudentsPage() {
           </svg>
           <input
             type="text"
-            placeholder="Tìm nhanh theo họ tên, email hoặc mã sinh viên..."
+            placeholder={tr('Tìm nhanh theo họ tên, email hoặc mã sinh viên...', 'Search by name, email, or student ID...')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="input pl-9 text-sm"
@@ -175,7 +180,7 @@ export default function TeacherStudentsPage() {
         </div>
         <div className="flex gap-2">
           <button type="submit" className="btn-primary btn-sm px-4">
-            Tìm kiếm
+            {tr('Tìm kiếm', 'Search')}
           </button>
           {searchQuery && (
             <button
@@ -187,7 +192,7 @@ export default function TeacherStudentsPage() {
               }}
               className="btn-secondary btn-sm"
             >
-              Đặt lại
+              {tr('Đặt lại', 'Reset')}
             </button>
           )}
         </div>
@@ -207,7 +212,7 @@ export default function TeacherStudentsPage() {
         </div>
       ) : students.length === 0 ? (
         <div className="text-center py-12 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-sm shadow-sm">
-          Chưa có sinh viên nào hoặc không tìm thấy kết quả phù hợp.
+          {tr('Chưa có sinh viên nào hoặc không tìm thấy kết quả phù hợp.', 'No students yet or no matching results found.')}
         </div>
       ) : (
         <div className="bg-white dark:bg-[#0B1628] border border-slate-200/90 dark:border-[#182A46] rounded-2xl shadow-sm overflow-hidden">
@@ -215,11 +220,11 @@ export default function TeacherStudentsPage() {
             <table className="min-w-full divide-y divide-slate-200 dark:divide-[#182A46] text-sm">
               <thead className="bg-[#F0F8FF] dark:bg-[#0E1D34]">
                 <tr>
-                  <th className="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">Mã SV / ID</th>
-                  <th className="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">Sinh viên</th>
-                  <th className="px-6 py-3.5 text-center text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">Lượt thi</th>
-                  <th className="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">Ngày tạo</th>
-                  <th className="px-6 py-3.5 text-right text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">Thao tác</th>
+                  <th className="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">{tr('Mã SV / ID', 'Student ID')}</th>
+                  <th className="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">{tr('Sinh viên', 'Student')}</th>
+                  <th className="px-6 py-3.5 text-center text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">{tr('Lượt thi', 'Attempts')}</th>
+                  <th className="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">{tr('Ngày tạo', 'Created')}</th>
+                  <th className="px-6 py-3.5 text-right text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">{tr('Thao tác', 'Actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-[#182A46]">
@@ -243,18 +248,18 @@ export default function TeacherStudentsPage() {
                       </td>
                       <td className="px-6 py-4 text-center">
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#EBF5FF] text-[#0055B8] border border-[#CBE6FF] dark:bg-[#0055B8]/25 dark:text-[#7CC9FF] dark:border-[#0072CE]/40">
-                          {student.exams_taken ?? 0} bài thi
+                          {tr(`${student.exams_taken ?? 0} bài thi`, `${student.exams_taken ?? 0} exams`)}
                         </span>
                       </td>
                       <td className="px-6 py-4 text-slate-500 dark:text-slate-400 text-xs">
-                        {student.created_at ? new Date(student.created_at).toLocaleDateString('vi-VN') : '—'}
+                        {student.created_at ? new Date(student.created_at).toLocaleDateString(locale) : '—'}
                       </td>
                       <td className="px-6 py-4 text-right space-x-2 whitespace-nowrap">
                         <button
                           onClick={() => openEditModal(student)}
                           className="btn-secondary btn-sm"
                         >
-                          Sửa
+                          {tr('Sửa', 'Edit')}
                         </button>
                         <button
                           onClick={() => {
@@ -263,7 +268,7 @@ export default function TeacherStudentsPage() {
                           }}
                           className="btn-danger-outline btn-sm"
                         >
-                          Xóa
+                          {tr('Xóa', 'Delete')}
                         </button>
                       </td>
                     </tr>
@@ -272,7 +277,7 @@ export default function TeacherStudentsPage() {
               </tbody>
             </table>
           </div>
-          <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel="sinh viên" loading={loading} />
+          <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel={tr('sinh viên', 'students')} loading={loading} />
         </div>
       )}
 
@@ -280,7 +285,7 @@ export default function TeacherStudentsPage() {
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-md w-full p-6 space-y-4 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
-            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">Thêm tài khoản sinh viên</h3>
+            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">{tr('Thêm tài khoản sinh viên', 'Add Student Account')}</h3>
             {modalError && (
               <div className="rounded bg-red-50 dark:bg-rose-950/40 p-3 text-xs text-red-700 dark:text-rose-300 border border-red-200 dark:border-rose-800">
                 {modalError}
@@ -288,13 +293,13 @@ export default function TeacherStudentsPage() {
             )}
             <form onSubmit={handleCreateStudent} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">Họ và tên</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">{tr('Họ và tên', 'Full Name')}</label>
                 <input
                   type="text"
                   required
                   value={formData.full_name}
                   onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
-                  placeholder="Ví dụ: Nguyễn Văn A"
+                  placeholder={tr('Ví dụ: Nguyễn Văn A', 'e.g. John Doe')}
                   className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
                 />
               </div>
@@ -310,14 +315,14 @@ export default function TeacherStudentsPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">Mật khẩu ban đầu</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">{tr('Mật khẩu ban đầu', 'Initial Password')}</label>
                 <input
                   type="password"
                   required
                   minLength={6}
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  placeholder="Tối thiểu 6 ký tự"
+                  placeholder={tr('Tối thiểu 6 ký tự', 'Minimum 6 characters')}
                   className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
                 />
               </div>
@@ -328,14 +333,14 @@ export default function TeacherStudentsPage() {
                   disabled={actionLoading}
                   className="px-4 py-2 border border-slate-300 dark:border-slate-700 rounded-md text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                 >
-                  Hủy
+                  {tr('Hủy', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={actionLoading}
                   className="px-4 py-2 bg-slate-900 dark:bg-blue-600 text-white rounded-md text-sm font-medium hover:bg-slate-800 dark:hover:bg-blue-700 transition-colors disabled:opacity-50"
                 >
-                  {actionLoading ? 'Đang tạo...' : 'Tạo tài khoản'}
+                  {actionLoading ? tr('Đang tạo...', 'Creating...') : tr('Tạo tài khoản', 'Create Account')}
                 </button>
               </div>
             </form>
@@ -347,7 +352,9 @@ export default function TeacherStudentsPage() {
       {editingStudent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-md w-full p-6 space-y-4 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
-            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">Sửa thông tin sinh viên #{editingStudent.id}</h3>
+            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              {tr(`Sửa thông tin sinh viên #${editingStudent.id}`, `Edit Student #${editingStudent.id}`)}
+            </h3>
             {modalError && (
               <div className="rounded bg-red-50 dark:bg-rose-950/40 p-3 text-xs text-red-700 dark:text-rose-300 border border-red-200 dark:border-rose-800">
                 {modalError}
@@ -355,7 +362,7 @@ export default function TeacherStudentsPage() {
             )}
             <form onSubmit={handleUpdateStudent} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">Họ và tên</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">{tr('Họ và tên', 'Full Name')}</label>
                 <input
                   type="text"
                   required
@@ -376,14 +383,17 @@ export default function TeacherStudentsPage() {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
-                  Đổi mật khẩu mới <span className="text-slate-400 dark:text-slate-500 font-normal lowercase">(để trống nếu không đổi)</span>
+                  {tr('Đổi mật khẩu mới', 'New Password')}{' '}
+                  <span className="text-slate-400 dark:text-slate-500 font-normal lowercase">
+                    {tr('(để trống nếu không đổi)', '(leave blank to keep current)')}
+                  </span>
                 </label>
                 <input
                   type="password"
                   minLength={6}
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  placeholder="Để trống nếu giữ nguyên mật khẩu cũ"
+                  placeholder={tr('Để trống nếu giữ nguyên mật khẩu cũ', 'Leave blank to keep existing password')}
                   className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-slate-900 dark:focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-slate-900 dark:focus:ring-blue-500"
                 />
               </div>
@@ -394,14 +404,14 @@ export default function TeacherStudentsPage() {
                   disabled={actionLoading}
                   className="px-4 py-2 border border-slate-300 dark:border-slate-700 rounded-md text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                 >
-                  Hủy
+                  {tr('Hủy', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={actionLoading}
                   className="px-4 py-2 bg-slate-900 dark:bg-blue-600 text-white rounded-md text-sm font-medium hover:bg-slate-800 dark:hover:bg-blue-700 transition-colors disabled:opacity-50"
                 >
-                  {actionLoading ? 'Đang lưu...' : 'Lưu thay đổi'}
+                  {actionLoading ? tr('Đang lưu...', 'Saving...') : tr('Lưu thay đổi', 'Save Changes')}
                 </button>
               </div>
             </form>
@@ -413,13 +423,25 @@ export default function TeacherStudentsPage() {
       {deletingStudent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-md w-full p-6 space-y-4 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
-            <h3 className="text-lg font-bold text-red-600 dark:text-rose-400">Xác nhận xóa tài khoản sinh viên</h3>
+            <h3 className="text-lg font-bold text-red-600 dark:text-rose-400">{tr('Xác nhận xóa tài khoản sinh viên', 'Confirm Delete Student Account')}</h3>
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              Bạn có chắc chắn muốn xóa sinh viên{' '}
-              <span className="font-semibold text-slate-900 dark:text-slate-100">{deletingStudent.full_name}</span> ({deletingStudent.email})?
+              {isEn ? (
+                <>
+                  Are you sure you want to delete student{' '}
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">{deletingStudent.full_name}</span> ({deletingStudent.email})?
+                </>
+              ) : (
+                <>
+                  Bạn có chắc chắn muốn xóa sinh viên{' '}
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">{deletingStudent.full_name}</span> ({deletingStudent.email})?
+                </>
+              )}
             </p>
             <p className="text-xs text-red-600 dark:text-rose-300 bg-red-50 dark:bg-rose-950/40 p-2.5 rounded border border-red-200 dark:border-rose-800">
-              Lưu ý: Toàn bộ lượt thi, câu trả lời và khiếu nại của sinh viên này sẽ bị xóa vĩnh viễn theo cơ chế toàn vẹn dữ liệu.
+              {tr(
+                'Lưu ý: Toàn bộ lượt thi, câu trả lời và khiếu nại của sinh viên này sẽ bị xóa vĩnh viễn theo cơ chế toàn vẹn dữ liệu.',
+                'Warning: All exam attempts, answers, and grade appeals of this student will be permanently deleted.'
+              )}
             </p>
             {modalError && (
               <div className="rounded bg-red-50 dark:bg-rose-950/40 p-3 text-xs text-red-700 dark:text-rose-300 border border-red-200 dark:border-rose-800">
@@ -433,7 +455,7 @@ export default function TeacherStudentsPage() {
                 disabled={actionLoading}
                 className="px-4 py-2 border border-slate-300 dark:border-slate-700 rounded-md text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
               >
-                Hủy bỏ
+                {tr('Hủy bỏ', 'Cancel')}
               </button>
               <button
                 type="button"
@@ -441,7 +463,7 @@ export default function TeacherStudentsPage() {
                 disabled={actionLoading}
                 className="px-4 py-2 bg-red-600 dark:bg-rose-600 text-white rounded-md text-sm font-medium hover:bg-red-700 dark:hover:bg-rose-700 transition-colors disabled:opacity-50"
               >
-                {actionLoading ? 'Đang xóa...' : 'Xóa tài khoản'}
+                {actionLoading ? tr('Đang xóa...', 'Deleting...') : tr('Xóa tài khoản', 'Delete Account')}
               </button>
             </div>
           </div>

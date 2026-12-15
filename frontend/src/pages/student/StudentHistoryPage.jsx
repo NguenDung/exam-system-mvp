@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useLanguage } from '../../contexts/useLanguage';
 import { studentAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 import { PageBannerHeader } from '../../components/CmcBrand';
@@ -7,27 +8,33 @@ import { PageBannerHeader } from '../../components/CmcBrand';
 const PAGE_SIZE = 10;
 
 const APPEAL_STATUS = {
-  PENDING: 'Chờ xử lý',
-  REPLIED: 'Đã phản hồi',
-  REJECTED: 'Đã từ chối',
-  RESOLVED: 'Đã xử lý',
+  PENDING: { vi: 'Chờ xử lý', en: 'Pending' },
+  REPLIED: { vi: 'Đã phản hồi', en: 'Replied' },
+  REJECTED: { vi: 'Đã từ chối', en: 'Rejected' },
+  RESOLVED: { vi: 'Đã xử lý', en: 'Resolved' },
 };
 
-function formatDate(value) {
-  return value ? new Date(value).toLocaleString('vi-VN') : '-';
+function formatDate(value, locale) {
+  return value ? new Date(value).toLocaleString(locale) : '-';
 }
 
 function AppealModal({ submission, onClose, onSuccess }) {
+  const { tr } = useLanguage();
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const resolveMessage = (msg) => (msg && typeof msg === 'object' ? tr(msg.vi, msg.en) : msg);
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     const trimmed = content.trim();
     if (trimmed.length < 10 || trimmed.length > 1000) {
-      setError('Nội dung phúc khảo phải từ 10 đến 1000 ký tự.');
+      setError({
+        vi: 'Nội dung phúc khảo phải từ 10 đến 1000 ký tự.',
+        en: 'Appeal details must be between 10 and 1000 characters.',
+      });
       return;
     }
 
@@ -41,7 +48,12 @@ function AppealModal({ submission, onClose, onSuccess }) {
       });
       onSuccess();
     } catch (requestError) {
-      setError(requestError.response?.data?.error || 'Gửi đơn phúc khảo không thành công. Vui lòng thử lại.');
+      setError(
+        requestError.response?.data?.error || {
+          vi: 'Gửi đơn phúc khảo không thành công. Vui lòng thử lại.',
+          en: 'Failed to submit grade appeal. Please try again.',
+        }
+      );
     } finally {
       setSubmitting(false);
     }
@@ -57,22 +69,30 @@ function AppealModal({ submission, onClose, onSuccess }) {
         className="w-full max-w-lg space-y-4 rounded-xl bg-white dark:bg-slate-900 p-6 shadow-xl border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100"
       >
         <div>
-          <h2 id="appeal-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">Gửi đơn phúc khảo</h2>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Môn thi: {submission.exam_title}</p>
+          <h2 id="appeal-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">
+            {tr('Gửi đơn phúc khảo', 'Submit Grade Appeal')}
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            {tr('Môn thi:', 'Exam:')} {submission.exam_title}
+          </p>
         </div>
         <div>
-          <label htmlFor="appeal-subject" className="label">Tiêu đề (tùy chọn)</label>
+          <label htmlFor="appeal-subject" className="label">
+            {tr('Tiêu đề (tùy chọn)', 'Subject (optional)')}
+          </label>
           <input
             id="appeal-subject"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             maxLength={255}
             className="input"
-            placeholder="Ví dụ: Xin xem xét lại câu hỏi số 3"
+            placeholder={tr('Ví dụ: Xin xem xét lại câu hỏi số 3', 'e.g., Request to review Question 3')}
           />
         </div>
         <div>
-          <label htmlFor="appeal-content" className="label">Nội dung giải trình *</label>
+          <label htmlFor="appeal-content" className="label">
+            {tr('Nội dung giải trình *', 'Appeal Explanation *')}
+          </label>
           <textarea
             id="appeal-content"
             value={content}
@@ -82,17 +102,26 @@ function AppealModal({ submission, onClose, onSuccess }) {
             maxLength={1000}
             rows={5}
             className="input resize-y"
-            placeholder="Nêu rõ lý do hoặc nội dung câu hỏi cần phúc khảo..."
+            placeholder={tr(
+              'Nêu rõ lý do hoặc nội dung câu hỏi cần phúc khảo...',
+              'Explain clearly why you are requesting a grade review and which question(s) are affected...'
+            )}
           />
-          <p className="mt-1 text-right text-xs text-slate-400">{content.trim().length}/1000 ký tự (tối thiểu 10)</p>
+          <p className="mt-1 text-right text-xs text-slate-400">
+            {content.trim().length}/1000 {tr('ký tự (tối thiểu 10)', 'characters (minimum 10)')}
+          </p>
         </div>
-        {error && <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-700 border border-red-200">{error}</p>}
+        {error && (
+          <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-700 border border-red-200">
+            {resolveMessage(error)}
+          </p>
+        )}
         <div className="flex justify-end gap-3 pt-1">
           <button type="button" onClick={onClose} disabled={submitting} className="btn-secondary">
-            Hủy bỏ
+            {tr('Hủy bỏ', 'Cancel')}
           </button>
           <button type="submit" disabled={submitting || content.trim().length < 10} className="btn-primary">
-            {submitting ? <Spinner size="sm" /> : 'Gửi đơn phúc khảo'}
+            {submitting ? <Spinner size="sm" /> : tr('Gửi đơn phúc khảo', 'Submit Appeal')}
           </button>
         </div>
       </form>
@@ -102,6 +131,7 @@ function AppealModal({ submission, onClose, onSuccess }) {
 
 export default function StudentHistoryPage() {
   const navigate = useNavigate();
+  const { locale, tr } = useLanguage();
   const [items, setItems] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, page_size: PAGE_SIZE, total: 0 });
   const [page, setPage] = useState(1);
@@ -113,6 +143,8 @@ export default function StudentHistoryPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
+
+  const resolveMessage = (msg) => (msg && typeof msg === 'object' ? tr(msg.vi, msg.en) : msg);
 
   const fetchHistory = useCallback(async () => {
     setLoading(true);
@@ -127,7 +159,12 @@ export default function StudentHistoryPage() {
       setItems(data.items || []);
       setPagination(data.pagination || { page, page_size: PAGE_SIZE, total: 0 });
     } catch (requestError) {
-      setError(requestError.response?.data?.error || 'Không thể tải danh sách bài làm.');
+      setError(
+        requestError.response?.data?.error || {
+          vi: 'Không thể tải danh sách bài làm.',
+          en: 'Unable to load exam history.',
+        }
+      );
     } finally {
       setLoading(false);
     }
@@ -156,9 +193,12 @@ export default function StudentHistoryPage() {
   return (
     <div className="space-y-6">
       <PageBannerHeader
-        eyebrow="CMC UNIVERSITY · LỊCH SỬ KHẢO THÍ"
-        title="Lịch sử bài làm"
-        description="Tra cứu toàn bộ các bài thi đã nộp, xem lại đáp án chi tiết và gửi yêu cầu phúc khảo trực tuyến."
+        eyebrow={tr('CMC UNIVERSITY · LỊCH SỬ KHẢO THÍ', 'CMC UNIVERSITY · EXAM HISTORY')}
+        title={tr('Lịch sử bài làm', 'Exam History')}
+        description={tr(
+          'Tra cứu toàn bộ các bài thi đã nộp, xem lại đáp án chi tiết và gửi yêu cầu phúc khảo trực tuyến.',
+          'Review all submitted exams, inspect detailed answers, and submit online grade appeals.'
+        )}
         icon={
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.85}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -171,8 +211,8 @@ export default function StudentHistoryPage() {
           value={searchInput}
           onChange={(event) => setSearchInput(event.target.value)}
           className="input flex-1"
-          placeholder="Tìm theo tên bài thi..."
-          aria-label="Tìm theo tên bài thi"
+          placeholder={tr('Tìm theo tên bài thi...', 'Search by exam title...')}
+          aria-label={tr('Tìm theo tên bài thi', 'Search by exam title')}
         />
         <select
           value={status}
@@ -181,24 +221,24 @@ export default function StudentHistoryPage() {
             setPage(1);
           }}
           className="input sm:w-64"
-          aria-label="Lọc theo trạng thái phúc khảo"
+          aria-label={tr('Lọc theo trạng thái phúc khảo', 'Filter by appeal status')}
         >
-          <option value="">Tất cả trạng thái phúc khảo</option>
+          <option value="">{tr('Tất cả trạng thái phúc khảo', 'All appeal statuses')}</option>
           {Object.entries(APPEAL_STATUS).map(([value, label]) => (
-            <option key={value} value={value}>{label}</option>
+            <option key={value} value={value}>{tr(label.vi, label.en)}</option>
           ))}
         </select>
-        <button type="submit" className="btn-primary whitespace-nowrap">Tìm kiếm</button>
+        <button type="submit" className="btn-primary whitespace-nowrap">{tr('Tìm kiếm', 'Search')}</button>
       </form>
 
       {notice && (
         <div role="status" className="rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm text-emerald-800 dark:text-emerald-300">
-          {notice}
+          {resolveMessage(notice)}
         </div>
       )}
       {error && (
         <div role="alert" className="rounded-lg border border-red-300 dark:border-rose-800 bg-red-50 dark:bg-rose-950/40 p-4 text-sm text-red-700 dark:text-rose-300">
-          {error}
+          {resolveMessage(error)}
         </div>
       )}
 
@@ -207,19 +247,23 @@ export default function StudentHistoryPage() {
           <div className="flex justify-center py-16"><Spinner size="lg" /></div>
         ) : items.length === 0 ? (
           <div className="px-6 py-16 text-center text-slate-500">
-            <p>{search || status ? 'Không tìm thấy bài làm phù hợp với tiêu chí lọc.' : 'Bạn chưa có bài thi nào đã hoàn thành.'}</p>
+            <p>
+              {search || status
+                ? tr('Không tìm thấy bài làm phù hợp với tiêu chí lọc.', 'No submissions match your search or filter criteria.')
+                : tr('Bạn chưa có bài thi nào đã hoàn thành.', 'You have not completed any exams yet.')}
+            </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 text-left text-slate-600 dark:text-slate-400 text-xs uppercase tracking-wider">
-                  <th className="px-3 py-3 font-semibold whitespace-nowrap w-10 text-center">STT</th>
-                  <th className="px-3 py-3 font-semibold">Tên bài thi</th>
-                  <th className="px-3 py-3 font-semibold whitespace-nowrap">Thời gian làm bài</th>
-                  <th className="px-3 py-3 text-center font-semibold whitespace-nowrap">Điểm số</th>
-                  <th className="px-3 py-3 font-semibold whitespace-nowrap">Phúc khảo</th>
-                  <th className="px-3 py-3 font-semibold text-right whitespace-nowrap">Thao tác</th>
+                  <th className="px-3 py-3 font-semibold whitespace-nowrap w-10 text-center">{tr('STT', '#')}</th>
+                  <th className="px-3 py-3 font-semibold">{tr('Tên bài thi', 'Exam Title')}</th>
+                  <th className="px-3 py-3 font-semibold whitespace-nowrap">{tr('Thời gian làm bài', 'Exam Time')}</th>
+                  <th className="px-3 py-3 text-center font-semibold whitespace-nowrap">{tr('Điểm số', 'Score')}</th>
+                  <th className="px-3 py-3 font-semibold whitespace-nowrap">{tr('Phúc khảo', 'Appeal')}</th>
+                  <th className="px-3 py-3 font-semibold text-right whitespace-nowrap">{tr('Thao tác', 'Actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -228,8 +272,8 @@ export default function StudentHistoryPage() {
                     <td className="px-3 py-3.5 text-center text-slate-400 font-mono text-xs">{(page - 1) * PAGE_SIZE + index + 1}</td>
                     <td className="px-3 py-3.5 font-semibold text-slate-900 dark:text-slate-100 min-w-[180px] leading-snug">{item.exam_title}</td>
                     <td className="px-3 py-3.5 text-slate-500 dark:text-slate-400 text-xs whitespace-nowrap tabular-nums space-y-0.5">
-                      <div><span className="text-slate-400 dark:text-slate-500">Bắt đầu:</span> {formatDate(item.started_at)}</div>
-                      <div><span className="text-slate-400 dark:text-slate-500">Nộp bài:</span> {formatDate(item.submitted_at)}</div>
+                      <div><span className="text-slate-400 dark:text-slate-500">{tr('Bắt đầu:', 'Started:')}</span> {formatDate(item.started_at, locale)}</div>
+                      <div><span className="text-slate-400 dark:text-slate-500">{tr('Nộp bài:', 'Submitted:')}</span> {formatDate(item.submitted_at, locale)}</div>
                     </td>
                     <td className="px-3 py-3.5 text-center font-extrabold text-slate-900 dark:text-slate-100 whitespace-nowrap tabular-nums">
                       {Number(item.score).toFixed(2)} / {Number(item.max_score).toFixed(2)}
@@ -237,10 +281,12 @@ export default function StudentHistoryPage() {
                     <td className="px-3 py-3.5 whitespace-nowrap">
                       {item.appeal_status && item.appeal_status !== 'NOT_SUBMITTED' ? (
                         <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800 whitespace-nowrap">
-                          {APPEAL_STATUS[item.appeal_status] || item.appeal_status}
+                          {APPEAL_STATUS[item.appeal_status]
+                            ? tr(APPEAL_STATUS[item.appeal_status].vi, APPEAL_STATUS[item.appeal_status].en)
+                            : item.appeal_status}
                         </span>
                       ) : (
-                        <span className="text-slate-400 text-xs whitespace-nowrap">Chưa gửi</span>
+                        <span className="text-slate-400 text-xs whitespace-nowrap">{tr('Chưa gửi', 'Not submitted')}</span>
                       )}
                     </td>
                     <td className="px-3 py-3.5 text-right whitespace-nowrap">
@@ -249,14 +295,14 @@ export default function StudentHistoryPage() {
                           onClick={() => navigate(`/student/history/${item.submission_id}`)}
                           className="btn-secondary btn-sm whitespace-nowrap px-2.5"
                         >
-                          Chi tiết
+                          {tr('Chi tiết', 'Details')}
                         </button>
                         <button
                           disabled={item.appeal_count >= 1 || (item.appeal_status && item.appeal_status !== 'NOT_SUBMITTED')}
                           title={
                             item.appeal_count >= 1 || (item.appeal_status && item.appeal_status !== 'NOT_SUBMITTED')
-                              ? 'Mỗi bài thi chỉ được gửi tối đa 1 đơn phúc khảo'
-                              : 'Gửi đơn phúc khảo (sau khi kết thúc thời gian thi)'
+                              ? tr('Mỗi bài thi chỉ được gửi tối đa 1 đơn phúc khảo', 'Each exam allows at most 1 grade appeal')
+                              : tr('Gửi đơn phúc khảo (sau khi kết thúc thời gian thi)', 'Submit a grade appeal (available after the exam closes)')
                           }
                           onClick={() => {
                             setNotice('');
@@ -265,10 +311,10 @@ export default function StudentHistoryPage() {
                           className="btn-secondary btn-sm whitespace-nowrap px-2.5 disabled:opacity-55 disabled:cursor-not-allowed"
                         >
                           {item.appeal_status === 'PENDING'
-                            ? 'Đang phúc khảo'
+                            ? tr('Đang phúc khảo', 'Under Review')
                             : item.appeal_count >= 1 || (item.appeal_status && item.appeal_status !== 'NOT_SUBMITTED')
-                            ? 'Đã phúc khảo'
-                            : 'Phúc khảo'}
+                            ? tr('Đã phúc khảo', 'Appealed')
+                            : tr('Phúc khảo', 'Appeal')}
                         </button>
                       </div>
                     </td>
@@ -282,21 +328,26 @@ export default function StudentHistoryPage() {
 
       {!loading && pagination.total > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600 dark:text-slate-400">
-          <span>Tổng số: {pagination.total} bài làm · Trang {page}/{pageCount}</span>
+          <span>
+            {tr(
+              `Tổng số: ${pagination.total} bài làm · Trang ${page}/${pageCount}`,
+              `Total: ${pagination.total} ${pagination.total === 1 ? 'submission' : 'submissions'} · Page ${page}/${pageCount}`
+            )}
+          </span>
           <div className="flex gap-2">
             <button
               disabled={page <= 1}
               onClick={() => setPage((current) => current - 1)}
               className="btn-secondary btn-sm disabled:opacity-60"
             >
-              Trước
+              {tr('Trước', 'Previous')}
             </button>
             <button
               disabled={page >= pageCount}
               onClick={() => setPage((current) => current + 1)}
               className="btn-secondary btn-sm disabled:opacity-60"
             >
-              Sau
+              {tr('Sau', 'Next')}
             </button>
           </div>
         </div>
@@ -308,7 +359,10 @@ export default function StudentHistoryPage() {
           onClose={() => setSelectedSubmission(null)}
           onSuccess={() => {
             setSelectedSubmission(null);
-            setNotice('Gửi đơn phúc khảo thành công.');
+            setNotice({
+              vi: 'Gửi đơn phúc khảo thành công.',
+              en: 'Grade appeal submitted successfully.',
+            });
             setRefreshKey((key) => key + 1);
           }}
         />

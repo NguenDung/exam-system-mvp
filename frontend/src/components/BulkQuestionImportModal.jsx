@@ -1,13 +1,14 @@
 import { useState, useMemo, useRef } from 'react';
+import { useLanguage } from '../contexts/useLanguage';
 import Spinner from './Spinner';
 import {
   OPTION_LABELS,
-  DIFFICULTY_OPTIONS,
+  getDifficultyOptions,
   getDifficultyMeta,
   previewBulkQuestionsText,
 } from '../utils/questionParser';
 
-const EXAM_SAMPLE = `Câu: Thủ đô của Việt Nam là gì?
+const EXAM_SAMPLE_VI = `Câu: Thủ đô của Việt Nam là gì?
 A. Hà Nội
 B. TP. Hồ Chí Minh
 C. Đà Nẵng
@@ -25,7 +26,25 @@ D. Telnet
 Đáp án: B
 Điểm: 1`;
 
-const BANK_SAMPLE = `Câu: Cổng mặc định của giao thức SSH là bao nhiêu?
+const EXAM_SAMPLE_EN = `Question: What is the capital of Vietnam?
+A. Hanoi
+B. Ho Chi Minh City
+C. Da Nang
+D. Can Tho
+Answer: A
+Points: 1
+
+---
+
+Question: Which network protocol securely transfers web pages using encryption?
+A. FTP
+B. HTTPS
+C. SMTP
+D. Telnet
+Answer: B
+Points: 1`;
+
+const BANK_SAMPLE_VI = `Câu: Cổng mặc định của giao thức SSH là bao nhiêu?
 A. 21
 B. 22
 C. 23
@@ -47,30 +66,66 @@ D. Hash Table
 Chủ đề: Cấu trúc dữ liệu
 Độ khó: Trung bình`;
 
+const BANK_SAMPLE_EN = `Question: What is the default port for the SSH protocol?
+A. 21
+B. 22
+C. 23
+D. 25
+Answer: B
+Points: 1
+Category: Computer Networks
+Difficulty: Easy
+
+---
+
+Question: Which data structure operates on the LIFO principle?
+A. Queue
+B. Stack
+C. Heap
+D. Hash Table
+Answer: B
+Points: 1
+Category: Data Structures
+Difficulty: Medium`;
+
 export default function BulkQuestionImportModal({
-  title = 'Dán nhanh nhiều câu hỏi',
-  submitLabel = 'Nhập câu hỏi',
+  title,
+  submitLabel,
   showBankMeta = false,
   categories = [],
   onImport,
   onClose,
   importing = false,
 }) {
+  const { lang, isEn, tr } = useLanguage();
   const [content, setContent] = useState('');
   const [defaultCategory, setDefaultCategory] = useState('');
   const [defaultDifficulty, setDefaultDifficulty] = useState('medium');
   const [submitError, setSubmitError] = useState('');
   const fileInputRef = useRef(null);
 
-  const sampleText = showBankMeta ? BANK_SAMPLE : EXAM_SAMPLE;
+  const modalTitle = title || tr('Dán nhanh nhiều câu hỏi', 'Bulk Import Questions');
+  const resolvedSubmitLabel = submitLabel || tr('Nhập câu hỏi', 'Import Questions');
+  const difficultyOptions = useMemo(() => getDifficultyOptions(lang), [lang]);
+  const sampleText = showBankMeta
+    ? isEn
+      ? BANK_SAMPLE_EN
+      : BANK_SAMPLE_VI
+    : isEn
+      ? EXAM_SAMPLE_EN
+      : EXAM_SAMPLE_VI;
 
   const preview = useMemo(
     () =>
-      previewBulkQuestionsText(content, {
-        category: defaultCategory,
-        difficulty: defaultDifficulty,
-      }),
-    [content, defaultCategory, defaultDifficulty]
+      previewBulkQuestionsText(
+        content,
+        {
+          category: defaultCategory,
+          difficulty: defaultDifficulty,
+        },
+        lang
+      ),
+    [content, defaultCategory, defaultDifficulty, lang]
   );
 
   const validCount = preview.validQuestions.length;
@@ -83,7 +138,7 @@ export default function BulkQuestionImportModal({
     if (!file) return;
     setSubmitError('');
     if (file.size > 1024 * 1024) {
-      setSubmitError('Tệp tải lên không được vượt quá 1 MB.');
+      setSubmitError(tr('Tệp tải lên không được vượt quá 1 MB.', 'Uploaded file must not exceed 1 MB.'));
       e.target.value = '';
       return;
     }
@@ -92,7 +147,7 @@ export default function BulkQuestionImportModal({
       setContent(String(reader.result || ''));
     };
     reader.onerror = () => {
-      setSubmitError('Không thể đọc nội dung tệp đã chọn.');
+      setSubmitError(tr('Không thể đọc nội dung tệp đã chọn.', 'Unable to read the selected file.'));
     };
     reader.readAsText(file, 'utf-8');
     e.target.value = '';
@@ -105,7 +160,7 @@ export default function BulkQuestionImportModal({
     try {
       await onImport(preview.validQuestions);
     } catch (err) {
-      setSubmitError(err.response?.data?.error || err.message || 'Nhập câu hỏi không thành công');
+      setSubmitError(err.response?.data?.error || err.message || tr('Nhập câu hỏi không thành công', 'Failed to import questions'));
     }
   };
 
@@ -115,16 +170,24 @@ export default function BulkQuestionImportModal({
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex-shrink-0">
           <div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{title}</h3>
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{modalTitle}</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Dán văn bản ở khung bên trái hoặc tải tệp <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">.txt</code> — hệ thống tự động nhận diện và hiển thị xem trước ngay bên phải.
+              {isEn ? (
+                <>
+                  Paste text on the left or upload a <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">.txt</code> file — questions are automatically parsed and previewed on the right.
+                </>
+              ) : (
+                <>
+                  Dán văn bản ở khung bên trái hoặc tải tệp <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">.txt</code> — hệ thống tự động nhận diện và hiển thị xem trước ngay bên phải.
+                </>
+              )}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            aria-label="Đóng"
+            aria-label={tr('Đóng', 'Close')}
           >
             &times;
           </button>
@@ -134,13 +197,13 @@ export default function BulkQuestionImportModal({
         {showBankMeta && (
           <div className="px-6 py-3 bg-slate-50/70 dark:bg-slate-950/40 border-b border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-3 flex-shrink-0">
             <div>
-              <label className="label mb-1">Chủ đề mặc định (nếu câu chưa ghi)</label>
+              <label className="label mb-1">{tr('Chủ đề mặc định (nếu câu chưa ghi)', 'Default category (if unspecified)')}</label>
               <input
                 list="live-bulk-bank-categories"
                 value={defaultCategory}
                 onChange={(e) => setDefaultCategory(e.target.value)}
                 className="input py-1.5 text-xs"
-                placeholder="VD: Mạng máy tính, Lập trình Web..."
+                placeholder={tr('VD: Mạng máy tính, Lập trình Web...', 'e.g. Computer Networks, Web Development...')}
               />
               <datalist id="live-bulk-bank-categories">
                 {categories.map((cat) => (
@@ -149,13 +212,13 @@ export default function BulkQuestionImportModal({
               </datalist>
             </div>
             <div>
-              <label className="label mb-1">Độ khó mặc định</label>
+              <label className="label mb-1">{tr('Độ khó mặc định', 'Default difficulty')}</label>
               <select
                 value={defaultDifficulty}
                 onChange={(e) => setDefaultDifficulty(e.target.value)}
                 className="input py-1.5 text-xs"
               >
-                {DIFFICULTY_OPTIONS.map((opt) => (
+                {difficultyOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -172,7 +235,7 @@ export default function BulkQuestionImportModal({
             <div className="p-5 flex flex-col min-h-[260px] lg:min-h-0 overflow-hidden">
               <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
                 <label className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                  1. Nhập / Dán nội dung
+                  {tr('1. Nhập / Dán nội dung', '1. Enter / Paste Content')}
                 </label>
                 <div className="flex items-center gap-2">
                   <input
@@ -187,7 +250,7 @@ export default function BulkQuestionImportModal({
                     onClick={() => fileInputRef.current?.click()}
                     className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 hover:border-indigo-300 transition-colors"
                   >
-                    Tải file .txt
+                    {tr('Tải file .txt', 'Upload .txt')}
                   </button>
                   <button
                     type="button"
@@ -197,7 +260,7 @@ export default function BulkQuestionImportModal({
                     }}
                     className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline px-1.5 py-1"
                   >
-                    Điền mẫu sẵn
+                    {tr('Điền mẫu sẵn', 'Load sample')}
                   </button>
                   {content && (
                     <button
@@ -208,7 +271,7 @@ export default function BulkQuestionImportModal({
                       }}
                       className="text-xs text-slate-400 hover:text-rose-600 px-1 py-1"
                     >
-                      Xóa
+                      {tr('Xóa', 'Clear')}
                     </button>
                   )}
                 </div>
@@ -225,7 +288,15 @@ export default function BulkQuestionImportModal({
               />
 
               <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-2">
-                Mẹo: Ngăn cách các câu bằng dòng trống hoặc <code className="px-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">---</code>. Hỗ trợ cả văn bản từ Word lẫn dữ liệu JSON.
+                {isEn ? (
+                  <>
+                    Tip: Separate questions with a blank line or <code className="px-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">---</code>. Supports plain text from Word as well as JSON.
+                  </>
+                ) : (
+                  <>
+                    Mẹo: Ngăn cách các câu bằng dòng trống hoặc <code className="px-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">---</code>. Hỗ trợ cả văn bản từ Word lẫn dữ liệu JSON.
+                  </>
+                )}
               </p>
             </div>
 
@@ -233,17 +304,17 @@ export default function BulkQuestionImportModal({
             <div className="p-5 flex flex-col min-h-[240px] lg:min-h-0 bg-slate-50/50 dark:bg-slate-950/30 overflow-hidden">
               <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                  2. Xem trước trực tiếp
+                  {tr('2. Xem trước trực tiếp', '2. Live Preview')}
                 </span>
                 <div className="flex items-center gap-1.5">
                   {validCount > 0 && (
                     <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
-                      ✓ {validCount} câu hợp lệ
+                      {tr(`✓ ${validCount} câu hợp lệ`, `✓ ${validCount} valid`)}
                     </span>
                   )}
                   {(invalidCount > 0 || preview.fatalError) && (
                     <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800">
-                      ! {preview.fatalError ? 'Lỗi cú pháp' : `${invalidCount} câu cần sửa`}
+                      ! {preview.fatalError ? tr('Lỗi cú pháp', 'Syntax error') : tr(`${invalidCount} câu cần sửa`, `${invalidCount} need fixing`)}
                     </span>
                   )}
                 </div>
@@ -260,24 +331,32 @@ export default function BulkQuestionImportModal({
                     </div>
                     <div>
                       <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                        Chưa có nội dung để xem trước
+                        {tr('Chưa có nội dung để xem trước', 'Nothing to preview yet')}
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-xs">
-                        Dán câu hỏi vào ô bên trái hoặc bấm <strong>&ldquo;Điền mẫu sẵn&rdquo;</strong> để xem cách hệ thống tách câu tự động.
+                        {isEn ? (
+                          <>
+                            Paste questions on the left or click <strong>&ldquo;Load sample&rdquo;</strong> to see automatic parsing in action.
+                          </>
+                        ) : (
+                          <>
+                            Dán câu hỏi vào ô bên trái hoặc bấm <strong>&ldquo;Điền mẫu sẵn&rdquo;</strong> để xem cách hệ thống tách câu tự động.
+                          </>
+                        )}
                       </p>
                     </div>
                     <div className="text-left text-[11px] font-mono bg-slate-100/90 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 rounded-lg p-3 border border-slate-200 dark:border-slate-700 w-full max-w-xs leading-relaxed">
-                      <div>Câu: Nội dung câu hỏi...</div>
-                      <div>A. Đáp án 1</div>
-                      <div>B. Đáp án 2</div>
-                      <div>C. Đáp án 3</div>
-                      <div>D. Đáp án 4</div>
-                      <div className="text-emerald-700 dark:text-emerald-400 font-semibold">Đáp án: A</div>
+                      <div>{tr('Câu: Nội dung câu hỏi...', 'Question: Question prompt...')}</div>
+                      <div>{tr('A. Đáp án 1', 'A. Option 1')}</div>
+                      <div>{tr('B. Đáp án 2', 'B. Option 2')}</div>
+                      <div>{tr('C. Đáp án 3', 'C. Option 3')}</div>
+                      <div>{tr('D. Đáp án 4', 'D. Option 4')}</div>
+                      <div className="text-emerald-700 dark:text-emerald-400 font-semibold">{tr('Đáp án: A', 'Answer: A')}</div>
                     </div>
                   </div>
                 ) : preview.fatalError ? (
                   <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-4 text-xs text-rose-800 dark:text-rose-200 space-y-1">
-                    <div className="font-bold">Không thể đọc dữ liệu</div>
+                    <div className="font-bold">{tr('Không thể đọc dữ liệu', 'Unable to parse input')}</div>
                     <p>{preview.fatalError}</p>
                   </div>
                 ) : (
@@ -304,7 +383,7 @@ export default function BulkQuestionImportModal({
                     }
 
                     const q = item.question;
-                    const diffMeta = getDifficultyMeta(q.difficulty);
+                    const diffMeta = getDifficultyMeta(q.difficulty, lang);
                     return (
                       <div
                         key={`ok-${item.index}`}
@@ -327,7 +406,7 @@ export default function BulkQuestionImportModal({
                                 </span>
                               )}
                               <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                                {q.points} điểm
+                                {tr(`${q.points} điểm`, `${q.points} pts`)}
                               </span>
                             </div>
                             <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 whitespace-pre-wrap leading-snug">
@@ -368,25 +447,40 @@ export default function BulkQuestionImportModal({
                 <span className="text-rose-600 dark:text-rose-400 font-medium">{submitError}</span>
               ) : hasErrors ? (
                 <span className="text-amber-700 dark:text-amber-300 font-medium">
-                  Vui lòng chỉnh sửa {preview.fatalError ? 'lỗi cú pháp' : `${invalidCount} câu báo đỏ`} trước khi nhập.
+                  {preview.fatalError
+                    ? tr('Vui lòng chỉnh sửa lỗi cú pháp trước khi nhập.', 'Please fix the syntax error before importing.')
+                    : tr(
+                        `Vui lòng chỉnh sửa ${invalidCount} câu báo đỏ trước khi nhập.`,
+                        `Please fix ${invalidCount} highlighted question(s) before importing.`
+                      )}
                 </span>
               ) : validCount > 0 ? (
                 <span className="text-emerald-700 dark:text-emerald-300 font-medium">
-                  Sẵn sàng nhập <strong>{validCount} câu hỏi</strong> hợp lệ.
+                  {isEn ? (
+                    <>
+                      Ready to import <strong>{validCount}</strong> valid question(s).
+                    </>
+                  ) : (
+                    <>
+                      Sẵn sàng nhập <strong>{validCount} câu hỏi</strong> hợp lệ.
+                    </>
+                  )}
                 </span>
               ) : (
                 <span className="text-slate-500 dark:text-slate-400">
-                  Dán nội dung câu hỏi để kích hoạt nút nhập.
+                  {tr('Dán nội dung câu hỏi để kích hoạt nút nhập.', 'Paste question content to enable import.')}
                 </span>
               )}
             </div>
             <div className="flex items-center gap-2">
               <button type="button" onClick={onClose} disabled={importing} className="btn-secondary btn-sm">
-                Hủy
+                {tr('Hủy', 'Cancel')}
               </button>
               <button type="submit" disabled={!canSubmit} className="btn-primary btn-sm">
                 {importing ? <Spinner size="sm" /> : null}
-                {validCount > 0 ? `${submitLabel} (${validCount} câu)` : submitLabel}
+                {validCount > 0
+                  ? tr(`${resolvedSubmitLabel} (${validCount} câu)`, `${resolvedSubmitLabel} (${validCount})`)
+                  : resolvedSubmitLabel}
               </button>
             </div>
           </div>

@@ -1,27 +1,34 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
+import { useLanguage } from '../contexts/useLanguage';
 import { AUTH_NOTICE_KEY } from '../api/axios';
 import { profileAPI } from '../api/endpoints';
 import { CmcLogoMark, CmcAmbientEffects, CmcBannerPattern } from '../components/CmcBrand';
-import { CMC_PROFILE_COVERS } from '../utils/classTheme';
+import { getCmcProfileCovers } from '../utils/classTheme';
 
 const PROFILE_COVER_STORAGE_KEY = 'cuni_profile_cover_id';
 
 function readSavedCoverId() {
+  const defaultCovers = getCmcProfileCovers();
   try {
     const saved = localStorage.getItem(PROFILE_COVER_STORAGE_KEY);
-    if (saved && CMC_PROFILE_COVERS.some((c) => c.id === saved)) {
+    if (saved && defaultCovers.some((c) => c.id === saved)) {
       return saved;
     }
   } catch {
     // Ignore storage errors
   }
-  return CMC_PROFILE_COVERS[0].id;
+  return defaultCovers[0].id;
 }
 
 export default function ProfilePage() {
   const { user, updateUser, logout } = useAuth();
+  const { lang, tr } = useLanguage();
+  const trRef = useRef(tr);
+  useEffect(() => {
+    trRef.current = tr;
+  }, [tr]);
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -44,7 +51,8 @@ export default function ProfilePage() {
   const [coverId, setCoverId] = useState(readSavedCoverId);
   const coverRef = useRef(null);
 
-  const activeCover = CMC_PROFILE_COVERS.find((c) => c.id === coverId) || CMC_PROFILE_COVERS[0];
+  const profileCovers = getCmcProfileCovers(lang);
+  const activeCover = profileCovers.find((c) => c.id === coverId) || profileCovers[0];
 
   const handleSelectCover = (id) => {
     setCoverId(id);
@@ -83,7 +91,7 @@ export default function ProfilePage() {
         setAvatarPreview(u.avatar_url || '');
         updateUser(u);
       } catch (err) {
-        setError(err.response?.data?.error || 'Không thể tải thông tin hồ sơ');
+        setError(err.response?.data?.error || trRef.current('Không thể tải thông tin hồ sơ', 'Failed to load profile information'));
       } finally {
         setLoading(false);
       }
@@ -96,12 +104,17 @@ export default function ProfilePage() {
     if (!file) return;
 
     if (!file.type.startsWith('image/')) {
-      setError('Vui lòng chọn tệp hình ảnh hợp lệ (PNG, JPG, WebP)');
+      setError(tr('Vui lòng chọn tệp hình ảnh hợp lệ (PNG, JPG, WebP)', 'Please select a valid image file (PNG, JPG, WebP)'));
       return;
     }
 
     if (file.size > 380 * 1024) {
-      setError('Dung lượng ảnh tối đa là 380KB (giới hạn của máy chủ sau khi mã hóa Base64)');
+      setError(
+        tr(
+          'Dung lượng ảnh tối đa là 380KB (giới hạn của máy chủ sau khi mã hóa Base64)',
+          'Maximum image size is 380KB (server limit after Base64 encoding)'
+        )
+      );
       return;
     }
 
@@ -132,21 +145,21 @@ export default function ProfilePage() {
     setSuccess('');
 
     if (!formData.full_name.trim()) {
-      setError('Họ và tên không được để trống');
+      setError(tr('Họ và tên không được để trống', 'Full name cannot be empty'));
       return;
     }
 
     if (formData.new_password) {
       if (formData.new_password.length < 6) {
-        setError('Mật khẩu mới phải có tối thiểu 6 ký tự');
+        setError(tr('Mật khẩu mới phải có tối thiểu 6 ký tự', 'New password must be at least 6 characters'));
         return;
       }
       if (new TextEncoder().encode(formData.new_password).length > 72) {
-        setError('Mật khẩu mới không được vượt quá 72 byte');
+        setError(tr('Mật khẩu mới không được vượt quá 72 byte', 'New password cannot exceed 72 bytes'));
         return;
       }
       if (formData.new_password !== formData.confirm_password) {
-        setError('Xác nhận mật khẩu mới không khớp');
+        setError(tr('Xác nhận mật khẩu mới không khớp', 'Password confirmation does not match'));
         return;
       }
     }
@@ -171,7 +184,10 @@ export default function ProfilePage() {
         try {
           sessionStorage.setItem(
             AUTH_NOTICE_KEY,
-            'Đổi mật khẩu thành công. Toàn bộ phiên đăng nhập cũ đã bị thu hồi — vui lòng đăng nhập lại bằng mật khẩu mới.'
+            tr(
+              'Đổi mật khẩu thành công. Toàn bộ phiên đăng nhập cũ đã bị thu hồi — vui lòng đăng nhập lại bằng mật khẩu mới.',
+              'Password changed successfully. All previous sessions have been revoked — please sign in again with your new password.'
+            )
           );
         } catch {
           // Ignore storage errors
@@ -187,9 +203,9 @@ export default function ProfilePage() {
         });
       }
       setFormData((prev) => ({ ...prev, new_password: '', confirm_password: '' }));
-      setSuccess('Cập nhật hồ sơ thành công');
+      setSuccess(tr('Cập nhật hồ sơ thành công', 'Profile updated successfully'));
     } catch (err) {
-      setError(err.response?.data?.error || 'Cập nhật hồ sơ thất bại');
+      setError(err.response?.data?.error || tr('Cập nhật hồ sơ thất bại', 'Failed to update profile'));
     } finally {
       setSaving(false);
     }
@@ -198,7 +214,7 @@ export default function ProfilePage() {
   if (loading) {
     return (
       <div className="py-12 text-center text-slate-500 text-sm">
-        Đang tải thông tin hồ sơ...
+        {tr('Đang tải thông tin hồ sơ...', 'Loading profile...')}
       </div>
     );
   }
@@ -241,7 +257,7 @@ export default function ProfilePage() {
 
           {/* Top-left Interactive Animated Cover Theme Switcher */}
           <div className="absolute top-3.5 left-4 z-10 flex items-center gap-1 p-1 rounded-full bg-[#001333]/60 backdrop-blur-md border border-white/20 shadow-lg flex-wrap max-w-[68%] sm:max-w-none">
-            {CMC_PROFILE_COVERS.map((preset) => {
+            {profileCovers.map((preset) => {
               const selected = preset.id === activeCover.id;
               return (
                 <button
@@ -290,11 +306,11 @@ export default function ProfilePage() {
             </div>
             <div className="min-w-0">
               <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-slate-50 leading-tight truncate">
-                {formData.full_name || 'Hồ sơ cá nhân'}
+                {formData.full_name || tr('Hồ sơ cá nhân', 'Personal Profile')}
               </h1>
               <div className="flex items-center gap-2 flex-wrap mt-1">
                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#EBF5FF] text-[#0055B8] border border-[#CBE6FF] dark:bg-[#0055B8]/30 dark:text-[#7CC9FF] dark:border-[#0072CE]/50">
-                  {formData.role === 'teacher' ? 'Giảng viên CMC' : 'Sinh viên CMC'}
+                  {formData.role === 'teacher' ? tr('Giảng viên CMC', 'CMC Lecturer') : tr('Sinh viên CMC', 'CMC Student')}
                 </span>
                 {formData.student_code && (
                   <span className="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -334,7 +350,7 @@ export default function ProfilePage() {
             {avatarPreview ? (
               <img
                 src={avatarPreview}
-                alt="Avatar preview"
+                alt={tr('Xem trước ảnh đại diện', 'Avatar preview')}
                 className="w-20 h-20 rounded-2xl object-cover border-2 border-[#CBE6FF] dark:border-[#1E3F73] shadow-sm"
               />
             ) : (
@@ -345,10 +361,10 @@ export default function ProfilePage() {
           </div>
 
           <div className="flex-1 space-y-2">
-            <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200">Ảnh đại diện</label>
+            <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200">{tr('Ảnh đại diện', 'Profile Avatar')}</label>
             <div className="flex flex-wrap items-center gap-3">
               <label className="btn-secondary text-xs cursor-pointer px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-50 dark:hover:bg-slate-800">
-                Tải ảnh từ máy tính
+                {tr('Tải ảnh từ máy tính', 'Upload from device')}
                 <input
                   type="file"
                   accept="image/png, image/jpeg, image/webp"
@@ -362,14 +378,14 @@ export default function ProfilePage() {
                   onClick={handleRemoveAvatar}
                   className="text-xs text-rose-600 dark:text-rose-400 hover:text-rose-800 font-medium"
                 >
-                  Gỡ ảnh
+                  {tr('Gỡ ảnh', 'Remove photo')}
                 </button>
               )}
             </div>
             <div className="mt-2">
               <input
                 type="text"
-                placeholder="Hoặc dán URL ảnh trực tiếp (https://...)"
+                placeholder={tr('Hoặc dán URL ảnh trực tiếp (https://...)', 'Or paste a direct image URL (https://...)')}
                 value={formData.avatar_url.startsWith('data:') ? '' : formData.avatar_url}
                 onChange={handleAvatarUrlChange}
                 className="w-full text-xs px-3 py-1.5 border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-blue-500 focus:outline-none"
@@ -383,10 +399,10 @@ export default function ProfilePage() {
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase">
-                Email tài khoản
+                {tr('Email tài khoản', 'Account Email')}
               </label>
               <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                Chỉ đọc
+                {tr('Chỉ đọc', 'Read-only')}
               </span>
             </div>
             <input
@@ -400,20 +416,20 @@ export default function ProfilePage() {
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase">
-                Vai trò hệ thống
+                {tr('Vai trò hệ thống', 'System Role')}
               </label>
               <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                Chỉ đọc
+                {tr('Chỉ đọc', 'Read-only')}
               </span>
             </div>
             <div className="px-3.5 py-2 bg-slate-100/90 dark:bg-[#07101F] border border-dashed border-slate-300 dark:border-[#1B2F4E] rounded-xl text-sm text-slate-600 dark:text-slate-400 font-medium">
-              {formData.role === 'teacher' ? 'Giảng viên' : 'Sinh viên'}
+              {formData.role === 'teacher' ? tr('Giảng viên', 'Lecturer') : tr('Sinh viên', 'Student')}
             </div>
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
-              Họ và tên *
+              {tr('Họ và tên *', 'Full Name *')}
             </label>
             <input
               type="text"
@@ -426,7 +442,7 @@ export default function ProfilePage() {
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
-              {formData.role === 'teacher' ? 'Mã giảng viên' : 'Mã sinh viên'}
+              {formData.role === 'teacher' ? tr('Mã giảng viên', 'Lecturer ID') : tr('Mã sinh viên', 'Student ID')}
             </label>
             <input
               type="text"
@@ -439,11 +455,11 @@ export default function ProfilePage() {
 
           <div className="sm:col-span-2">
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
-              Khoa / Bộ môn
+              {tr('Khoa / Bộ môn', 'Faculty / Department')}
             </label>
             <input
               type="text"
-              placeholder="Khoa Công nghệ thông tin, Viện An toàn thông tin..."
+              placeholder={tr('Khoa Công nghệ thông tin, Viện An toàn thông tin...', 'Faculty of Information Technology, School of Cybersecurity...')}
               value={formData.department}
               onChange={(e) => setFormData({ ...formData, department: e.target.value })}
               className="w-full text-sm px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-blue-500 focus:outline-none"
@@ -452,11 +468,11 @@ export default function ProfilePage() {
 
           <div className="sm:col-span-2">
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
-              Giới thiệu bản thân (Bio)
+              {tr('Giới thiệu bản thân (Bio)', 'About Me (Bio)')}
             </label>
             <textarea
               rows={3}
-              placeholder="Thông tin ngắn về hướng nghiên cứu, lớp sinh hoạt hoặc chuyên ngành..."
+              placeholder={tr('Thông tin ngắn về hướng nghiên cứu, lớp sinh hoạt hoặc chuyên ngành...', 'Brief info about your research interests, homeroom class, or major...')}
               value={formData.bio}
               onChange={(e) => setFormData({ ...formData, bio: e.target.value })}
               className="w-full text-sm px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-blue-500 focus:outline-none"
@@ -466,15 +482,17 @@ export default function ProfilePage() {
 
         {/* Password Change */}
         <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 mb-3">Đổi mật khẩu (tùy chọn)</h2>
+          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 mb-3">
+            {tr('Đổi mật khẩu (tùy chọn)', 'Change Password (Optional)')}
+          </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Mật khẩu mới
+                {tr('Mật khẩu mới', 'New Password')}
               </label>
               <input
                 type="password"
-                placeholder="Để trống nếu không muốn đổi"
+                placeholder={tr('Để trống nếu không muốn đổi', 'Leave blank to keep current password')}
                 value={formData.new_password}
                 onChange={(e) => setFormData({ ...formData, new_password: e.target.value })}
                 className="w-full text-sm px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-blue-500 focus:outline-none"
@@ -482,11 +500,11 @@ export default function ProfilePage() {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Xác nhận mật khẩu mới
+                {tr('Xác nhận mật khẩu mới', 'Confirm New Password')}
               </label>
               <input
                 type="password"
-                placeholder="Nhập lại mật khẩu mới"
+                placeholder={tr('Nhập lại mật khẩu mới', 'Re-enter new password')}
                 value={formData.confirm_password}
                 onChange={(e) => setFormData({ ...formData, confirm_password: e.target.value })}
                 className="w-full text-sm px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-blue-500 focus:outline-none"
@@ -502,7 +520,7 @@ export default function ProfilePage() {
             disabled={saving}
             className="btn-primary px-5 py-2 text-sm font-semibold text-white bg-indigo-600 rounded-md hover:bg-indigo-700 disabled:opacity-50"
           >
-            {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
+            {saving ? tr('Đang lưu...', 'Saving...') : tr('Lưu thay đổi', 'Save Changes')}
           </button>
         </div>
       </form>

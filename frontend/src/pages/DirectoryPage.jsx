@@ -1,13 +1,20 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../contexts/useAuth';
+import { useLanguage } from '../contexts/useLanguage';
 import { directoryAPI, teacherAPI } from '../api/endpoints';
 import PaginationBar from '../components/PaginationBar';
 import { PageBannerHeader } from '../components/CmcBrand';
 import { CmcCampusMapModal } from '../components/CmcUniversityFooter';
-import { CMC_DEPARTMENTS } from '../data/cmcUniversityInfo';
+import { getCmcUniversityData } from '../data/cmcUniversityInfo';
 
 export default function DirectoryPage() {
   const { user: currentUser } = useAuth();
+  const { lang, tr } = useLanguage();
+  const trRef = useRef(tr);
+  useEffect(() => {
+    trRef.current = tr;
+  }, [tr]);
+  const { departments: cmcDepartments } = getCmcUniversityData(lang);
   const [users, setUsers] = useState([]);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, page_size: 20, total: 0, total_pages: 1 });
@@ -36,7 +43,7 @@ export default function DirectoryPage() {
       setUsers(list);
       setPagination(data.pagination || { page: targetPage, page_size: 20, total: list.length, total_pages: 1 });
     } catch (err) {
-      setError(err.response?.data?.error || 'Không thể tải danh bạ người dùng');
+      setError(err.response?.data?.error || trRef.current('Không thể tải danh bạ người dùng', 'Failed to load user directory'));
     } finally {
       if (!silent) {
         setLoading(false);
@@ -53,7 +60,7 @@ export default function DirectoryPage() {
 
   const requestRoleChange = (targetUser, newRole) => {
     if (targetUser.id === currentUser?.id) {
-      setError('Bạn không thể tự thay đổi vai trò của chính mình');
+      setError(tr('Bạn không thể tự thay đổi vai trò của chính mình', 'You cannot change your own role'));
       return;
     }
     setError('');
@@ -71,11 +78,11 @@ export default function DirectoryPage() {
       setSuccess('');
       await teacherAPI.updateUserRole(targetUser.id, newRole);
       setConfirmRoleChange(null);
-      setSuccess(`Đã cập nhật vai trò cho ${targetUser.full_name}`);
+      setSuccess(tr(`Đã cập nhật vai trò cho ${targetUser.full_name}`, `Updated role for ${targetUser.full_name}`));
       await fetchDirectory(true);
     } catch (err) {
       setConfirmRoleChange(null);
-      setError(err.response?.data?.error || 'Không thể cập nhật vai trò');
+      setError(err.response?.data?.error || tr('Không thể cập nhật vai trò', 'Failed to update role'));
     } finally {
       setUpdatingId(null);
     }
@@ -84,9 +91,12 @@ export default function DirectoryPage() {
   return (
     <div className="space-y-6">
       <PageBannerHeader
-        eyebrow="CMC UNIVERSITY · DANH BẠ"
-        title="Danh bạ trường"
-        description="Tra cứu thông tin giảng viên, sinh viên và đơn vị đào tạo trong toàn hệ thống CUni."
+        eyebrow={tr('CMC UNIVERSITY · DANH BẠ', 'CMC UNIVERSITY · DIRECTORY')}
+        title={tr('Danh bạ trường', 'University Directory')}
+        description={tr(
+          'Tra cứu thông tin giảng viên, sinh viên và đơn vị đào tạo trong toàn hệ thống CUni.',
+          'Look up lecturers, students, and academic departments across the CUni system.'
+        )}
         icon={
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.85}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" />
@@ -111,10 +121,10 @@ export default function DirectoryPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <div className="text-[10px] font-bold uppercase tracking-wider text-[#0072CE] dark:text-[#56C8FF]">
-              Đầu mối hỗ trợ chính thức · Trường Đại học CMC
+              {tr('Đầu mối hỗ trợ chính thức · Trường Đại học CMC', 'Official Support Contacts · CMC University')}
             </div>
             <div className="text-sm font-bold text-[#002B5C] dark:text-slate-100">
-              Liên hệ phòng ban &amp; Tra cứu 5 cơ sở Hà Nội · TP. HCM
+              {tr('Liên hệ phòng ban & Tra cứu 5 cơ sở Hà Nội · TP. HCM', 'Department Contacts & 5 Campuses in Hanoi · Ho Chi Minh City')}
             </div>
           </div>
           <button
@@ -122,12 +132,12 @@ export default function DirectoryPage() {
             onClick={() => setMapOpen(true)}
             className="btn-primary btn-sm whitespace-nowrap self-start sm:self-auto"
           >
-            Xem bản đồ 5 cơ sở CMC
+            {tr('Xem bản đồ 5 cơ sở CMC', 'View Map of 5 CMC Campuses')}
           </button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-          {CMC_DEPARTMENTS.map((dept) => (
+          {cmcDepartments.map((dept) => (
             <div
               key={dept.id}
               className="rounded-xl bg-white/90 dark:bg-[#0D1E38] border border-slate-200/80 dark:border-[#1E3557] px-3.5 py-2.5 text-xs space-y-1"
@@ -157,7 +167,7 @@ export default function DirectoryPage() {
         <div className="flex-1">
           <input
             type="text"
-            placeholder="Tìm theo họ tên, email, mã số SV/GV, khoa bộ môn..."
+            placeholder={tr('Tìm theo họ tên, email, mã số SV/GV, khoa bộ môn...', 'Search by name, email, student/lecturer ID, department...')}
             value={searchQuery}
             onChange={(e) => {
               setSearchQuery(e.target.value);
@@ -175,9 +185,9 @@ export default function DirectoryPage() {
             }}
             className="input"
           >
-            <option value="">Tất cả vai trò</option>
-            <option value="teacher">Giảng viên</option>
-            <option value="student">Sinh viên</option>
+            <option value="">{tr('Tất cả vai trò', 'All Roles')}</option>
+            <option value="teacher">{tr('Giảng viên', 'Lecturer')}</option>
+            <option value="student">{tr('Sinh viên', 'Student')}</option>
           </select>
         </div>
       </div>
@@ -185,11 +195,11 @@ export default function DirectoryPage() {
       {/* User Cards Grid */}
       {loading ? (
         <div className="py-12 text-center text-slate-500 text-sm">
-          Đang tải danh sách người dùng...
+          {tr('Đang tải danh sách người dùng...', 'Loading directory...')}
         </div>
       ) : users.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 p-8 rounded-xl border border-slate-200 dark:border-slate-800 text-center text-slate-500 dark:text-slate-400 text-sm">
-          Không tìm thấy tài khoản nào khớp với điều kiện tìm kiếm.
+          {tr('Không tìm thấy tài khoản nào khớp với điều kiện tìm kiếm.', 'No accounts match your search criteria.')}
         </div>
       ) : (
         <>
@@ -224,7 +234,7 @@ export default function DirectoryPage() {
                         </h3>
                         {isSelf && (
                           <span className="text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-1.5 py-0.5 rounded font-medium">
-                            Tôi
+                            {tr('Tôi', 'You')}
                           </span>
                         )}
                       </div>
@@ -237,7 +247,7 @@ export default function DirectoryPage() {
                               : 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800'
                           }`}
                         >
-                          {isTeacher ? 'Giảng viên' : 'Sinh viên'}
+                          {isTeacher ? tr('Giảng viên', 'Lecturer') : tr('Sinh viên', 'Student')}
                         </span>
                         {item.student_code && (
                           <span className="text-[11px] text-slate-600 dark:text-slate-300 font-mono bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
@@ -250,7 +260,7 @@ export default function DirectoryPage() {
 
                   {item.department && (
                     <div className="text-xs text-slate-700 dark:text-slate-300 mt-2 bg-slate-50 dark:bg-slate-800/60 p-2 rounded-lg border border-slate-100 dark:border-slate-800">
-                      <span className="font-semibold text-slate-500 dark:text-slate-400">Khoa / Đơn vị: </span>
+                      <span className="font-semibold text-slate-500 dark:text-slate-400">{tr('Khoa / Đơn vị:', 'Faculty / Dept:')} </span>
                       {item.department}
                     </div>
                   )}
@@ -265,10 +275,10 @@ export default function DirectoryPage() {
                 {/* Role Switcher for Admin Teachers */}
                 {currentUser?.is_admin === true && !isSelf && (
                   <div className="pt-3 mt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Phân quyền:</span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">{tr('Phân quyền:', 'Role access:')}</span>
                     {item.is_admin ? (
                       <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                        Tài khoản quản trị gốc
+                        {tr('Tài khoản quản trị gốc', 'Root administrator account')}
                       </span>
                     ) : (
                       <button
@@ -278,10 +288,10 @@ export default function DirectoryPage() {
                         className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 font-medium hover:underline disabled:opacity-50"
                       >
                         {updatingId === item.id
-                          ? 'Đang đổi...'
+                          ? tr('Đang đổi...', 'Updating...')
                           : isTeacher
-                          ? 'Chuyển sang Sinh viên'
-                          : 'Nâng lên Giảng viên'}
+                          ? tr('Chuyển sang Sinh viên', 'Demote to Student')
+                          : tr('Nâng lên Giảng viên', 'Promote to Lecturer')}
                       </button>
                     )}
                   </div>
@@ -290,7 +300,7 @@ export default function DirectoryPage() {
             );
           })}
         </div>
-        <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel="người dùng" loading={loading} />
+        <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel={tr('người dùng', 'users')} loading={loading} />
         </>
       )}
 
@@ -298,16 +308,16 @@ export default function DirectoryPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xl max-w-md w-full p-6 space-y-4">
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              Xác nhận thay đổi vai trò
+              {tr('Xác nhận thay đổi vai trò', 'Confirm Role Change')}
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Chuyển vai trò của{' '}
+              {tr('Chuyển vai trò của', 'Change the role of')}{' '}
               <span className="font-semibold text-slate-900 dark:text-slate-100">
                 {confirmRoleChange.user.full_name}
               </span>{' '}
-              ({confirmRoleChange.user.email}) thành{' '}
+              ({confirmRoleChange.user.email}) {tr('thành', 'to')}{' '}
               <span className="font-semibold text-indigo-600 dark:text-indigo-400">
-                {confirmRoleChange.newRole === 'teacher' ? 'Giảng viên' : 'Sinh viên'}
+                {confirmRoleChange.newRole === 'teacher' ? tr('Giảng viên', 'Lecturer') : tr('Sinh viên', 'Student')}
               </span>
               ?
             </p>
@@ -318,7 +328,7 @@ export default function DirectoryPage() {
                 onClick={() => setConfirmRoleChange(null)}
                 className="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
-                Hủy
+                {tr('Hủy', 'Cancel')}
               </button>
               <button
                 type="button"
@@ -326,7 +336,7 @@ export default function DirectoryPage() {
                 onClick={handleConfirmRoleChange}
                 className="btn-primary btn-sm disabled:opacity-50"
               >
-                {updatingId === confirmRoleChange.user.id ? 'Đang xử lý...' : 'Xác nhận'}
+                {updatingId === confirmRoleChange.user.id ? tr('Đang xử lý...', 'Processing...') : tr('Xác nhận', 'Confirm')}
               </button>
             </div>
           </div>

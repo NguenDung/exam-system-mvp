@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { teacherAPI, classroomAPI, fetchAllPages } from '../api/endpoints';
 import { getServerNowMs } from '../api/axios';
+import { useLanguage } from '../contexts/useLanguage';
 import Spinner from './Spinner';
 
 const DURATION_PRESETS = [15, 30, 45, 60, 90];
@@ -81,6 +82,7 @@ export default function CreateExamModal({
   selectedBankIds = null,
   classes: providedClasses = null,
 }) {
+  const { isEn, tr } = useLanguage();
   const isFromBank = Array.isArray(selectedBankIds) && selectedBankIds.length > 0;
   const defaultClassroomStr =
     initialClassroomId !== null && initialClassroomId !== undefined && initialClassroomId !== ''
@@ -92,7 +94,7 @@ export default function CreateExamModal({
   const initialTimes = initialSourceExam ? defaultFutureRange(initialSourceExam) : buildPresetRange('now_7d');
   const initialAutoFilled = initialSourceExam
     ? {
-        title: `[Dùng lại] ${initialSourceExam.title || ''}`.slice(0, 200),
+        title: `[${tr('Dùng lại', 'Reuse')}] ${initialSourceExam.title || ''}`.slice(0, 200),
         description: initialSourceExam.description || '',
         duration: initialSourceExam.duration || 30,
         start_time: initialTimes.start_time,
@@ -183,7 +185,7 @@ export default function CreateExamModal({
           ? String(src.classroom_id)
           : '';
     const nextAuto = {
-      title: `[Dùng lại] ${src.title || ''}`.slice(0, 200),
+      title: `[${tr('Dùng lại', 'Reuse')}] ${src.title || ''}`.slice(0, 200),
       description: src.description || '',
       duration: src.duration || 30,
       classroom_id: nextClassId,
@@ -245,11 +247,11 @@ export default function CreateExamModal({
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (mode === 'reuse' && !sourceExamId) {
-      setError('Vui lòng chọn 1 đề thi gốc để dùng lại câu hỏi');
+      setError(tr('Vui lòng chọn 1 đề thi gốc để dùng lại câu hỏi', 'Please select a source exam to reuse its questions'));
       return;
     }
     if (!form.start_time || !form.end_time || new Date(form.end_time) <= new Date(form.start_time)) {
-      setError('Thời gian kết thúc phải sau thời gian bắt đầu');
+      setError(tr('Thời gian kết thúc phải sau thời gian bắt đầu', 'End time must be after start time'));
       return;
     }
     setLoading(true);
@@ -302,10 +304,10 @@ export default function CreateExamModal({
       setError(
         err.response?.data?.error ||
           (mode === 'reuse'
-            ? 'Không thể dùng lại đề thi này'
+            ? tr('Không thể dùng lại đề thi này', 'Unable to reuse this exam')
             : isFromBank && createdExamRef.current
-              ? 'Đã tạo đề nháp nhưng sao chép câu hỏi chưa thành công. Hãy bấm thử lại.'
-              : 'Tạo đề thi không thành công')
+              ? tr('Đã tạo đề nháp nhưng sao chép câu hỏi chưa thành công. Hãy bấm thử lại.', 'Draft exam created, but copying questions failed. Please try again.')
+              : tr('Tạo đề thi không thành công', 'Failed to create exam'))
       );
     } finally {
       setLoading(false);
@@ -313,10 +315,10 @@ export default function CreateExamModal({
   };
 
   const modalTitle = isFromBank
-    ? `Tạo đề thi từ ${selectedBankIds.length} câu hỏi đã chọn`
+    ? tr(`Tạo đề thi từ ${selectedBankIds.length} câu hỏi đã chọn`, `Create exam from ${selectedBankIds.length} selected questions`)
     : mode === 'reuse' && selectedSourceExam
-      ? `Dùng lại đề [${selectedSourceExam.exam_code}]`
-      : 'Tạo đề thi mới';
+      ? tr(`Dùng lại đề [${selectedSourceExam.exam_code}]`, `Reuse exam [${selectedSourceExam.exam_code}]`)
+      : tr('Tạo đề thi mới', 'Create New Exam');
 
   return (
     <div className="fixed inset-0 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in">
@@ -325,14 +327,17 @@ export default function CreateExamModal({
           <div>
             <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{modalTitle}</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Đề tạo xong sẽ ở trạng thái Bản nháp — bạn có thể xem lại, chỉnh sửa câu hỏi rồi mới Xuất bản.
+              {tr(
+                'Đề tạo xong sẽ ở trạng thái Bản nháp — bạn có thể xem lại, chỉnh sửa câu hỏi rồi mới Xuất bản.',
+                'New exams start as a Draft — you can review and edit questions before publishing.'
+              )}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none p-1"
-            aria-label="Đóng"
+            aria-label={tr('Đóng', 'Close')}
           >
             &times;
           </button>
@@ -342,8 +347,17 @@ export default function CreateExamModal({
           {/* Mode selector cards */}
           {isFromBank ? (
             <div className="rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 px-3.5 py-2.5 text-xs text-indigo-900 dark:text-indigo-200 leading-relaxed">
-              Hệ thống sẽ tự động đưa <strong>{selectedBankIds.length} câu hỏi</strong> bạn đã tích chọn từ{' '}
-              <strong>Kho câu hỏi</strong> vào đề nháp mới này.
+              {isEn ? (
+                <>
+                  The system will automatically add the <strong>{selectedBankIds.length} selected questions</strong> from the{' '}
+                  <strong>Question Bank</strong> into this new draft exam.
+                </>
+              ) : (
+                <>
+                  Hệ thống sẽ tự động đưa <strong>{selectedBankIds.length} câu hỏi</strong> bạn đã tích chọn từ{' '}
+                  <strong>Kho câu hỏi</strong> vào đề nháp mới này.
+                </>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -357,7 +371,9 @@ export default function CreateExamModal({
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100">Soạn đề mới từ đầu</span>
+                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    {tr('Soạn đề mới từ đầu', 'Start from scratch')}
+                  </span>
                   <span
                     className={`w-4 h-4 rounded-full border flex items-center justify-center ${
                       mode === 'blank'
@@ -369,7 +385,10 @@ export default function CreateExamModal({
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  Tạo đề nháp trống, sau đó tự nhập hoặc lấy từng câu từ Kho câu hỏi.
+                  {tr(
+                    'Tạo đề nháp trống, sau đó tự nhập hoặc lấy từng câu từ Kho câu hỏi.',
+                    'Create an empty draft exam, then add questions manually or from the Question Bank.'
+                  )}
                 </p>
               </button>
 
@@ -383,7 +402,9 @@ export default function CreateExamModal({
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100">Dùng lại từ đề có sẵn</span>
+                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    {tr('Dùng lại từ đề có sẵn', 'Reuse an existing exam')}
+                  </span>
                   <span
                     className={`w-4 h-4 rounded-full border flex items-center justify-center ${
                       mode === 'reuse'
@@ -395,7 +416,10 @@ export default function CreateExamModal({
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  Chép toàn bộ câu hỏi của 1 đề cũ sang mã đề mới cho lớp hoặc ca thi mới.
+                  {tr(
+                    'Chép toàn bộ câu hỏi của 1 đề cũ sang mã đề mới cho lớp hoặc ca thi mới.',
+                    'Copy all questions from an existing exam into a new code for another class or session.'
+                  )}
                 </p>
               </button>
             </div>
@@ -405,10 +429,10 @@ export default function CreateExamModal({
           {mode === 'reuse' && !isFromBank && (
             <div className="rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/40 dark:bg-indigo-950/20 p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <label className="label mb-0 text-indigo-900 dark:text-indigo-200">Chọn đề thi gốc *</label>
+                <label className="label mb-0 text-indigo-900 dark:text-indigo-200">{tr('Chọn đề thi gốc *', 'Select source exam *')}</label>
                 {selectedSourceExam && (
                   <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
-                    Đang chọn: {selectedSourceExam.exam_code}
+                    {tr(`Đang chọn: ${selectedSourceExam.exam_code}`, `Selected: ${selectedSourceExam.exam_code}`)}
                   </span>
                 )}
               </div>
@@ -417,17 +441,23 @@ export default function CreateExamModal({
                   type="text"
                   value={examSearch}
                   onChange={(e) => setExamSearch(e.target.value)}
-                  placeholder="Tìm nhanh theo tên đề hoặc mã đề..."
+                  placeholder={tr('Tìm nhanh theo tên đề hoặc mã đề...', 'Quick search by exam title or code...')}
                   className="input text-xs py-1.5"
                 />
               )}
               {existingExams.length === 0 ? (
                 <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
-                  Bạn chưa có đề thi nào trước đó. Hãy chuyển sang &ldquo;Soạn đề mới từ đầu&rdquo;.
+                  {tr(
+                    'Bạn chưa có đề thi nào trước đó. Hãy chuyển sang "Soạn đề mới từ đầu".',
+                    'You have no previous exams yet. Please switch to "Start from scratch".'
+                  )}
                 </p>
               ) : filteredExistingExams.length === 0 ? (
                 <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
-                  Không tìm thấy đề thi nào khớp &ldquo;{examSearch}&rdquo;.
+                  {tr(
+                    `Không tìm thấy đề thi nào khớp "${examSearch}".`,
+                    `No exams match "${examSearch}".`
+                  )}
                 </p>
               ) : (
                 <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
@@ -455,7 +485,7 @@ export default function CreateExamModal({
                           </div>
                         </div>
                         <span className="text-[11px] text-slate-500 dark:text-slate-400 flex-shrink-0">
-                          {item.duration}p
+                          {tr(`${item.duration}p`, `${item.duration}m`)}
                         </span>
                       </button>
                     );
@@ -464,7 +494,15 @@ export default function CreateExamModal({
               )}
               {selectedSourceExam && (
                 <p className="text-[11px] text-indigo-800 dark:text-indigo-300">
-                  Toàn bộ câu hỏi của đề <strong>{selectedSourceExam.exam_code}</strong> sẽ được chép sang bản nháp mới (không ảnh hưởng đề cũ).
+                  {isEn ? (
+                    <>
+                      All questions from exam <strong>{selectedSourceExam.exam_code}</strong> will be copied into a new draft (the original exam is unaffected).
+                    </>
+                  ) : (
+                    <>
+                      Toàn bộ câu hỏi của đề <strong>{selectedSourceExam.exam_code}</strong> sẽ được chép sang bản nháp mới (không ảnh hưởng đề cũ).
+                    </>
+                  )}
                 </p>
               )}
             </div>
@@ -472,27 +510,27 @@ export default function CreateExamModal({
 
           {/* Exam Details */}
           <div>
-            <label className="label">Tên đề thi / môn thi *</label>
+            <label className="label">{tr('Tên đề thi / môn thi *', 'Exam / Course Title *')}</label>
             <input
               name="title"
               value={form.title}
               onChange={handleChange}
               className="input"
-              placeholder="Ví dụ: Kiểm tra giữa kỳ Cơ sở dữ liệu - Ca 1"
+              placeholder={tr('Ví dụ: Kiểm tra giữa kỳ Cơ sở dữ liệu - Ca 1', 'e.g. Database Systems Midterm - Session 1')}
               required
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="label">Áp dụng cho lớp học</label>
+              <label className="label">{tr('Áp dụng cho lớp học', 'Assign to class')}</label>
               <select
                 name="classroom_id"
                 value={form.classroom_id || ''}
                 onChange={handleChange}
                 className="input"
               >
-                <option value="">Công khai cho tất cả sinh viên</option>
+                <option value="">{tr('Công khai cho tất cả sinh viên', 'Public for all students')}</option>
                 {classes.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} ({c.code})
@@ -501,7 +539,7 @@ export default function CreateExamModal({
               </select>
             </div>
             <div>
-              <label className="label">Thời lượng làm bài (phút) *</label>
+              <label className="label">{tr('Thời lượng làm bài (phút) *', 'Duration (minutes) *')}</label>
               <input
                 name="duration"
                 type="number"
@@ -517,7 +555,7 @@ export default function CreateExamModal({
 
           {/* Quick Duration Chips */}
           <div className="flex items-center gap-1.5 flex-wrap -mt-2">
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-1">Chọn nhanh thời lượng:</span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-1">{tr('Chọn nhanh thời lượng:', 'Quick duration:')}</span>
             {DURATION_PRESETS.map((mins) => {
               const active = Number(form.duration) === mins;
               return (
@@ -531,7 +569,7 @@ export default function CreateExamModal({
                       : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
                 >
-                  {mins} phút
+                  {tr(`${mins} phút`, `${mins} min`)}
                 </button>
               );
             })}
@@ -540,13 +578,13 @@ export default function CreateExamModal({
           {/* Schedule Presets + Datetime Inputs */}
           <div className="space-y-2">
             <div className="flex items-center justify-between flex-wrap gap-1.5">
-              <span className="label mb-0">Khung giờ mở &amp; đóng đề *</span>
+              <span className="label mb-0">{tr('Khung giờ mở & đóng đề *', 'Open & Close Window *')}</span>
               <div className="flex items-center gap-1.5 flex-wrap">
                 {[
-                  { key: 'now_7d', label: 'Mở ngay · 7 ngày' },
-                  { key: '3_days', label: 'Mở ngay · 3 ngày' },
-                  { key: 'now_2h', label: 'Hôm nay (+2 giờ)' },
-                  { key: 'tomorrow_morning', label: 'Ngày mai 8h–10h' },
+                  { key: 'now_7d', label: tr('Mở ngay · 7 ngày', 'Open now · 7 days') },
+                  { key: '3_days', label: tr('Mở ngay · 3 ngày', 'Open now · 3 days') },
+                  { key: 'now_2h', label: tr('Hôm nay (+2 giờ)', 'Today (+2 hrs)') },
+                  { key: 'tomorrow_morning', label: tr('Ngày mai 8h–10h', 'Tomorrow 8–10 AM') },
                 ].map((preset) => (
                   <button
                     key={preset.key}
@@ -565,7 +603,7 @@ export default function CreateExamModal({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-[11px] text-slate-500 dark:text-slate-400 block mb-1">Thời gian mở đề</label>
+                <label className="text-[11px] text-slate-500 dark:text-slate-400 block mb-1">{tr('Thời gian mở đề', 'Start time')}</label>
                 <input
                   name="start_time"
                   type="datetime-local"
@@ -576,7 +614,7 @@ export default function CreateExamModal({
                 />
               </div>
               <div>
-                <label className="text-[11px] text-slate-500 dark:text-slate-400 block mb-1">Thời gian đóng đề</label>
+                <label className="text-[11px] text-slate-500 dark:text-slate-400 block mb-1">{tr('Thời gian đóng đề', 'End time')}</label>
                 <input
                   name="end_time"
                   type="datetime-local"
@@ -590,14 +628,14 @@ export default function CreateExamModal({
           </div>
 
           <div>
-            <label className="label">Mô tả kỳ thi (tùy chọn)</label>
+            <label className="label">{tr('Mô tả kỳ thi (tùy chọn)', 'Exam description (optional)')}</label>
             <textarea
               name="description"
               rows={2}
               value={form.description}
               onChange={handleChange}
               className="input resize-none"
-              placeholder="Ghi chú phạm vi kiến thức, lưu ý cho sinh viên..."
+              placeholder={tr('Ghi chú phạm vi kiến thức, lưu ý cho sinh viên...', 'Topic scope, rules, or notes for students...')}
             />
           </div>
 
@@ -609,15 +647,15 @@ export default function CreateExamModal({
 
           <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
             <button type="button" onClick={onClose} disabled={loading} className="btn-secondary">
-              Hủy bỏ
+              {tr('Hủy bỏ', 'Cancel')}
             </button>
             <button type="submit" disabled={loading} className="btn-primary">
               {loading ? <Spinner size="sm" /> : null}
               {isFromBank
-                ? `Tạo đề & thêm ${selectedBankIds.length} câu`
+                ? tr(`Tạo đề & thêm ${selectedBankIds.length} câu`, `Create & add ${selectedBankIds.length} questions`)
                 : mode === 'reuse'
-                  ? 'Dùng lại & mở soạn đề'
-                  : 'Tạo đề & soạn câu hỏi'}
+                  ? tr('Dùng lại & mở soạn đề', 'Reuse & open editor')
+                  : tr('Tạo đề & soạn câu hỏi', 'Create & add questions')}
             </button>
           </div>
         </form>

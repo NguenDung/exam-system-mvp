@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { teacherAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import { getServerNowMs } from '../../api/axios';
+import { useLanguage } from '../../contexts/useLanguage';
 import Spinner from '../../components/Spinner';
 import PaginationBar from '../../components/PaginationBar';
 import ReuseQuestionsModal from '../../components/ReuseQuestionsModal';
@@ -32,6 +33,7 @@ const EMPTY_QUESTION = {
 };
 
 function QuestionForm({ onSave, onCancel, saving }) {
+  const { tr } = useLanguage();
   const [q, setQ] = useState(EMPTY_QUESTION);
   const set = (k) => (e) => setQ((p) => ({ ...p, [k]: e.target.value }));
 
@@ -45,27 +47,27 @@ function QuestionForm({ onSave, onCancel, saving }) {
 
   return (
     <form onSubmit={handleSubmit} className="bg-slate-50 border border-slate-300 rounded-lg p-5 space-y-4">
-      <h4 className="font-semibold text-slate-900">Thêm câu hỏi mới</h4>
+      <h4 className="font-semibold text-slate-900">{tr('Thêm câu hỏi mới', 'Add New Question')}</h4>
       <div>
-        <label className="label">Nội dung câu hỏi *</label>
+        <label className="label">{tr('Nội dung câu hỏi *', 'Question Prompt *')}</label>
         <textarea
           value={q.prompt}
           onChange={set('prompt')}
           className="input resize-none"
           rows={3}
-          placeholder="Nhập nội dung câu hỏi..."
+          placeholder={tr('Nhập nội dung câu hỏi...', 'Enter question prompt...')}
           required
         />
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {['a', 'b', 'c', 'd'].map((opt) => (
           <div key={opt}>
-            <label className="label">Đáp án {opt.toUpperCase()} *</label>
+            <label className="label">{tr(`Đáp án ${opt.toUpperCase()} *`, `Option ${opt.toUpperCase()} *`)}</label>
             <input
               value={q[`option_${opt}`]}
               onChange={set(`option_${opt}`)}
               className="input"
-              placeholder={`Nội dung đáp án ${opt.toUpperCase()}`}
+              placeholder={tr(`Nội dung đáp án ${opt.toUpperCase()}`, `Option ${opt.toUpperCase()} text`)}
               required
             />
           </div>
@@ -73,7 +75,7 @@ function QuestionForm({ onSave, onCancel, saving }) {
       </div>
       <div className="flex gap-4 items-end flex-wrap">
         <div>
-          <label className="label">Đáp án đúng *</label>
+          <label className="label">{tr('Đáp án đúng *', 'Correct Answer *')}</label>
           <div className="flex gap-2">
             {OPTION_LABELS.map((opt) => (
               <label
@@ -98,7 +100,7 @@ function QuestionForm({ onSave, onCancel, saving }) {
           </div>
         </div>
         <div className="w-28">
-          <label className="label">Điểm số</label>
+          <label className="label">{tr('Điểm số', 'Points')}</label>
           <input
             type="number"
             step="0.5"
@@ -110,10 +112,10 @@ function QuestionForm({ onSave, onCancel, saving }) {
         </div>
         <div className="flex gap-2 ml-auto">
           <button type="button" onClick={onCancel} className="btn-secondary">
-            Hủy
+            {tr('Hủy', 'Cancel')}
           </button>
           <button type="submit" disabled={saving} className="btn-primary">
-            {saving ? <Spinner size="sm" /> : null} Lưu câu hỏi
+            {saving ? <Spinner size="sm" /> : null} {tr('Lưu câu hỏi', 'Save Question')}
           </button>
         </div>
       </div>
@@ -122,6 +124,7 @@ function QuestionForm({ onSave, onCancel, saving }) {
 }
 
 function EditQuestionModal({ question, onSave, onCancel, saving }) {
+  const { tr } = useLanguage();
   const [form, setForm] = useState({
     prompt: question.prompt || '',
     option_a: question.option_a || '',
@@ -146,12 +149,14 @@ function EditQuestionModal({ question, onSave, onCancel, saving }) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
       <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Chỉnh sửa câu hỏi #{question.id}</h3>
+          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            {tr(`Chỉnh sửa câu hỏi #${question.id}`, `Edit Question #${question.id}`)}
+          </h3>
           <button onClick={onCancel} className="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="label">Nội dung câu hỏi *</label>
+            <label className="label">{tr('Nội dung câu hỏi *', 'Question Prompt *')}</label>
             <textarea
               value={form.prompt}
               onChange={set('prompt')}
@@ -163,7 +168,7 @@ function EditQuestionModal({ question, onSave, onCancel, saving }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {['a', 'b', 'c', 'd'].map((opt) => (
               <div key={opt}>
-                <label className="label">Đáp án {opt.toUpperCase()} *</label>
+                <label className="label">{tr(`Đáp án ${opt.toUpperCase()} *`, `Option ${opt.toUpperCase()} *`)}</label>
                 <input
                   value={form[`option_${opt}`]}
                   onChange={set(`option_${opt}`)}
@@ -175,7 +180,7 @@ function EditQuestionModal({ question, onSave, onCancel, saving }) {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
             <div>
-              <label className="label">Đáp án đúng *</label>
+              <label className="label">{tr('Đáp án đúng *', 'Correct Answer *')}</label>
               <div className="flex gap-2">
                 {OPTION_LABELS.map((opt) => (
                   <label
@@ -200,7 +205,7 @@ function EditQuestionModal({ question, onSave, onCancel, saving }) {
               </div>
             </div>
             <div>
-              <label className="label">Điểm số</label>
+              <label className="label">{tr('Điểm số', 'Points')}</label>
               <input
                 type="number"
                 step="0.5"
@@ -214,10 +219,10 @@ function EditQuestionModal({ question, onSave, onCancel, saving }) {
           </div>
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
             <button type="button" onClick={onCancel} className="btn-secondary">
-              Hủy
+              {tr('Hủy', 'Cancel')}
             </button>
             <button type="submit" disabled={saving} className="btn-primary">
-              {saving ? <Spinner size="sm" /> : null} Lưu thay đổi
+              {saving ? <Spinner size="sm" /> : null} {tr('Lưu thay đổi', 'Save Changes')}
             </button>
           </div>
         </form>
@@ -227,6 +232,7 @@ function EditQuestionModal({ question, onSave, onCancel, saving }) {
 }
 
 function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savingToBank }) {
+  const { tr } = useLanguage();
   const [confirming, setConfirming] = useState(false);
   return (
     <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-5">
@@ -254,12 +260,16 @@ function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savin
                   {opt}
                 </span>
                 <span className="truncate">{q[`option_${opt.toLowerCase()}`]}</span>
-                {q.correct_option === opt && <span className="ml-auto text-xs text-emerald-700 dark:text-emerald-300 font-medium flex-shrink-0">Đáp án đúng</span>}
+                {q.correct_option === opt && (
+                  <span className="ml-auto text-xs text-emerald-700 dark:text-emerald-300 font-medium flex-shrink-0">
+                    {tr('Đáp án đúng', 'Correct answer')}
+                  </span>
+                )}
               </div>
             ))}
           </div>
           <div className="flex items-center gap-4 mt-3 text-xs text-slate-500">
-            <span>Trọng số: <strong>{q.points} điểm</strong></span>
+            <span>{tr('Trọng số:', 'Weight:')} <strong>{tr(`${q.points} điểm`, `${q.points} pts`)}</strong></span>
           </div>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
@@ -268,10 +278,10 @@ function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savin
               type="button"
               onClick={() => onSaveToBank(q.id)}
               disabled={savingToBank}
-              title="Lưu câu hỏi này vào Kho câu hỏi để dùng lại cho đề khác"
+              title={tr('Lưu câu hỏi này vào Kho câu hỏi để dùng lại cho đề khác', 'Save this question to the Question Bank for reuse')}
               className="btn-secondary btn-sm text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 disabled:opacity-50"
             >
-              {savingToBank ? 'Đang lưu...' : 'Lưu vào Kho'}
+              {savingToBank ? tr('Đang lưu...', 'Saving...') : tr('Lưu vào Kho', 'Save to Bank')}
             </button>
           )}
           {isDraft && (
@@ -281,15 +291,15 @@ function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savin
                 onClick={() => onEdit(q)}
                 className="btn-secondary btn-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100"
               >
-                Sửa
+                {tr('Sửa', 'Edit')}
               </button>
               {confirming ? (
                 <div className="flex gap-2">
                   <button type="button" onClick={() => onDelete(q.id)} className="btn-danger btn-sm">
-                    Xác nhận
+                    {tr('Xác nhận', 'Confirm')}
                   </button>
                   <button type="button" onClick={() => setConfirming(false)} className="btn-secondary btn-sm">
-                    Hủy
+                    {tr('Hủy', 'Cancel')}
                   </button>
                 </div>
               ) : (
@@ -298,7 +308,7 @@ function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savin
                   onClick={() => setConfirming(true)}
                   className="btn-secondary btn-sm text-red-600 hover:bg-red-50 hover:border-red-200"
                 >
-                  Xóa
+                  {tr('Xóa', 'Delete')}
                 </button>
               )}
             </>
@@ -310,6 +320,7 @@ function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savin
 }
 
 function EditScoreModal({ attempt, maxPoints, onClose, onUpdated }) {
+  const { tr } = useLanguage();
   const [score, setScore] = useState(attempt.score !== undefined ? attempt.score : 0);
   const [teacherNote, setTeacherNote] = useState(attempt.teacher_note || '');
   const [loading, setLoading] = useState(false);
@@ -320,11 +331,16 @@ function EditScoreModal({ attempt, maxPoints, onClose, onUpdated }) {
     e.preventDefault();
     const parsedScore = parseFloat(score);
     if (score === '' || Number.isNaN(parsedScore) || parsedScore < 0) {
-      setError('Điểm số phải là số không âm');
+      setError(tr('Điểm số phải là số không âm', 'Score must be a non-negative number'));
       return;
     }
     if (hasMaxCap && parsedScore > maxPoints + 1e-6) {
-      setError(`Điểm số không được vượt quá tổng điểm tối đa của đề thi (${maxPoints.toFixed(2)} điểm)`);
+      setError(
+        tr(
+          `Điểm số không được vượt quá tổng điểm tối đa của đề thi (${maxPoints.toFixed(2)} điểm)`,
+          `Score cannot exceed the exam maximum (${maxPoints.toFixed(2)} pts)`
+        )
+      );
       return;
     }
     setLoading(true);
@@ -337,7 +353,7 @@ function EditScoreModal({ attempt, maxPoints, onClose, onUpdated }) {
       onUpdated();
       onClose();
     } catch (err) {
-      setError(err.response?.data?.error || 'Không thể cập nhật điểm số');
+      setError(err.response?.data?.error || tr('Không thể cập nhật điểm số', 'Unable to update score'));
     } finally {
       setLoading(false);
     }
@@ -347,18 +363,21 @@ function EditScoreModal({ attempt, maxPoints, onClose, onUpdated }) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
       <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-md w-full p-6 space-y-4 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Điều chỉnh điểm thi thí sinh</h3>
+          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{tr('Điều chỉnh điểm thi thí sinh', 'Adjust Student Score')}</h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
         </div>
         <p className="text-xs text-slate-600 dark:text-slate-400">
-          Thí sinh: <span className="font-semibold text-slate-900 dark:text-slate-100">{attempt.full_name}</span> ({attempt.email})
+          {tr('Thí sinh:', 'Student:')}{' '}
+          <span className="font-semibold text-slate-900 dark:text-slate-100">{attempt.full_name}</span> ({attempt.email})
         </p>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <div className="flex items-center justify-between">
-              <label className="label">Điểm số mới *</label>
+              <label className="label">{tr('Điểm số mới *', 'New Score *')}</label>
               {hasMaxCap && (
-                <span className="text-xs text-slate-500 dark:text-slate-400">Tối đa: {maxPoints.toFixed(2)} điểm</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  {tr(`Tối đa: ${maxPoints.toFixed(2)} điểm`, `Max: ${maxPoints.toFixed(2)} pts`)}
+                </span>
               )}
             </div>
             <input
@@ -373,12 +392,12 @@ function EditScoreModal({ attempt, maxPoints, onClose, onUpdated }) {
             />
           </div>
           <div>
-            <label className="label">Ghi chú của giảng viên (Lý do sửa điểm)</label>
+            <label className="label">{tr('Ghi chú của giảng viên (Lý do sửa điểm)', 'Teacher Note (Reason for adjustment)')}</label>
             <textarea
               rows={3}
               value={teacherNote}
               onChange={(e) => setTeacherNote(e.target.value)}
-              placeholder="Ví dụ: Đính chính điểm sau khi phúc khảo"
+              placeholder={tr('Ví dụ: Đính chính điểm sau khi phúc khảo', 'e.g. Adjusted score after grade appeal review')}
               className="input resize-none"
             />
           </div>
@@ -389,10 +408,10 @@ function EditScoreModal({ attempt, maxPoints, onClose, onUpdated }) {
           )}
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
             <button type="button" onClick={onClose} disabled={loading} className="btn-secondary">
-              Hủy
+              {tr('Hủy', 'Cancel')}
             </button>
             <button type="submit" disabled={loading} className="btn-primary">
-              {loading ? <Spinner size="sm" /> : null} Lưu điểm số
+              {loading ? <Spinner size="sm" /> : null} {tr('Lưu điểm số', 'Save Score')}
             </button>
           </div>
         </form>
@@ -402,6 +421,7 @@ function EditScoreModal({ attempt, maxPoints, onClose, onUpdated }) {
 }
 
 function AuditLogModal({ onClose }) {
+  const { locale, tr } = useLanguage();
   const [logs, setLogs] = useState([]);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, page_size: 20, total: 0, total_pages: 1 });
@@ -421,7 +441,7 @@ function AuditLogModal({ onClose }) {
         setPagination(data.pagination || { page, page_size: 20, total: list.length, total_pages: 1 });
       } catch (err) {
         if (!active) return;
-        setError(err.response?.data?.error || 'Không thể tải nhật ký thao tác');
+        setError(err.response?.data?.error || tr('Không thể tải nhật ký thao tác', 'Unable to load audit logs'));
       } finally {
         if (active) setLoading(false);
       }
@@ -429,15 +449,19 @@ function AuditLogModal({ onClose }) {
     return () => {
       active = false;
     };
-  }, [page]);
+  }, [page, tr]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
       <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-3xl w-full p-6 space-y-4 max-h-[85vh] flex flex-col border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
         <div className="flex items-center justify-between border-b border-slate-200 pb-3">
           <div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Nhật ký can thiệp điểm số và lượt thi (Audit Log)</h3>
-            <p className="text-xs text-slate-500">Lưu vết minh bạch các hành vi sửa điểm hoặc cho phép thi lại</p>
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              {tr('Nhật ký can thiệp điểm số và lượt thi (Audit Log)', 'Score & Attempt Audit Log')}
+            </h3>
+            <p className="text-xs text-slate-500">
+              {tr('Lưu vết minh bạch các hành vi sửa điểm hoặc cho phép thi lại', 'Transparent record of score edits, attempt resets, and key exam actions')}
+            </p>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
         </div>
@@ -448,38 +472,40 @@ function AuditLogModal({ onClose }) {
           ) : error ? (
             <p className="text-xs text-red-600 p-3 bg-red-50 rounded border border-red-200">{error}</p>
           ) : logs.length === 0 ? (
-            <p className="text-center py-10 text-slate-500 text-sm">Chưa có hành vi can thiệp nào được ghi lại.</p>
+            <p className="text-center py-10 text-slate-500 text-sm">
+              {tr('Chưa có hành vi can thiệp nào được ghi lại.', 'No audit log entries recorded yet.')}
+            </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-left text-slate-600">
-                    <th className="py-2.5 px-3">Thời gian</th>
-                    <th className="py-2.5 px-3">Người thực hiện</th>
-                    <th className="py-2.5 px-3">Hành động</th>
-                    <th className="py-2.5 px-3">Đối tượng</th>
-                    <th className="py-2.5 px-3">Nội dung chi tiết</th>
+                    <th className="py-2.5 px-3">{tr('Thời gian', 'Timestamp')}</th>
+                    <th className="py-2.5 px-3">{tr('Người thực hiện', 'Actor')}</th>
+                    <th className="py-2.5 px-3">{tr('Hành động', 'Action')}</th>
+                    <th className="py-2.5 px-3">{tr('Đối tượng', 'Target')}</th>
+                    <th className="py-2.5 px-3">{tr('Nội dung chi tiết', 'Details')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {logs.map((log) => {
                     const actionMap = {
-                      UPDATE_SCORE: { label: 'Sửa điểm', cls: 'bg-blue-100 text-blue-800' },
-                      RESET_ATTEMPT: { label: 'Cho thi lại', cls: 'bg-amber-100 text-amber-800' },
-                      CLONE_EXAM: { label: 'Sao chép đề', cls: 'bg-indigo-100 text-indigo-800' },
-                      COPY_QUESTIONS: { label: 'Chép câu hỏi', cls: 'bg-cyan-100 text-cyan-800' },
-                      DELETE_EXAM: { label: 'Xóa đề thi', cls: 'bg-rose-100 text-rose-800' },
-                      STUDENT_SUBMIT_EXAM: { label: 'SV nộp bài', cls: 'bg-emerald-100 text-emerald-800' },
-                      CHEATING_VIOLATION_AUTO_SUBMIT: { label: 'Thu bài vi phạm', cls: 'bg-red-100 text-red-800' },
+                      UPDATE_SCORE: { label: tr('Sửa điểm', 'Edit Score'), cls: 'bg-blue-100 text-blue-800' },
+                      RESET_ATTEMPT: { label: tr('Cho thi lại', 'Reset Attempt'), cls: 'bg-amber-100 text-amber-800' },
+                      CLONE_EXAM: { label: tr('Sao chép đề', 'Clone Exam'), cls: 'bg-indigo-100 text-indigo-800' },
+                      COPY_QUESTIONS: { label: tr('Chép câu hỏi', 'Copy Questions'), cls: 'bg-cyan-100 text-cyan-800' },
+                      DELETE_EXAM: { label: tr('Xóa đề thi', 'Delete Exam'), cls: 'bg-rose-100 text-rose-800' },
+                      STUDENT_SUBMIT_EXAM: { label: tr('SV nộp bài', 'Student Submit'), cls: 'bg-emerald-100 text-emerald-800' },
+                      CHEATING_VIOLATION_AUTO_SUBMIT: { label: tr('Thu bài vi phạm', 'Violation Submit'), cls: 'bg-red-100 text-red-800' },
                     };
                     const badge = actionMap[log.action] || { label: log.action, cls: 'bg-slate-100 text-slate-800' };
                     return (
                     <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
                       <td className="py-2.5 px-3 text-slate-500 whitespace-nowrap">
-                        {new Date(log.created_at).toLocaleString('vi-VN')}
+                        {new Date(log.created_at).toLocaleString(locale)}
                       </td>
                       <td className="py-2.5 px-3 font-medium text-slate-800">
-                        {log.actor?.full_name || 'Giảng viên'}
+                        {log.actor?.full_name || tr('Giảng viên', 'Instructor')}
                         {log.actor?.email && <span className="block text-[11px] text-slate-400 font-normal">{log.actor.email}</span>}
                       </td>
                       <td className="py-2.5 px-3">
@@ -498,11 +524,11 @@ function AuditLogModal({ onClose }) {
           )}
         </div>
 
-        <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel="nhật ký" loading={loading} />
+        <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel={tr('nhật ký', 'logs')} loading={loading} />
 
         <div className="flex justify-end pt-3 border-t border-slate-100">
           <button type="button" onClick={onClose} className="btn-secondary btn-sm">
-            Đóng
+            {tr('Đóng', 'Close')}
           </button>
         </div>
       </div>
@@ -511,6 +537,7 @@ function AuditLogModal({ onClose }) {
 }
 
 function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
+  const { tr } = useLanguage();
   const [nowMs, setNowMs] = useState(() => getServerNowMs());
   useEffect(() => {
     const timer = setInterval(() => setNowMs(getServerNowMs()), 5000);
@@ -530,10 +557,19 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
     nowMs <= new Date(exam.end_time).getTime();
   const isEditLocked = hasAttempts || isLiveNow || isEnded;
   const lockReasonText = isEnded
-    ? 'Đề thi đã kết thúc: toàn bộ thông tin đề thi đã bị khóa vĩnh viễn để bảo toàn kết quả và quyền xem lại bài thi của sinh viên. Hãy dùng nút "Tạo bản sao" để tái sử dụng cho kỳ thi mới.'
+    ? tr(
+        'Đề thi đã kết thúc: toàn bộ thông tin đề thi đã bị khóa vĩnh viễn để bảo toàn kết quả và quyền xem lại bài thi của sinh viên. Hãy dùng nút "Dùng lại đề này" để tái sử dụng cho kỳ thi mới.',
+        'Exam has ended: all settings are permanently locked to preserve results and student review records. Click "Reuse this exam" to create a new session.'
+      )
     : hasAttempts
-      ? 'Đề thi đã có sinh viên làm bài: toàn bộ thông tin đề thi (kể cả tiêu đề, mô tả, thời gian, thời lượng, lớp học và trạng thái) đã bị khóa hoàn toàn. Hãy dùng nút "Tạo bản sao" để tạo ca thi mới.'
-      : 'Kỳ thi đang diễn ra: toàn bộ thông tin đề thi đã bị khóa hoàn toàn để đảm bảo công bằng cho thí sinh. Hãy dùng nút "Tạo bản sao" nếu cần tạo đề mới.';
+      ? tr(
+          'Đề thi đã có sinh viên làm bài: toàn bộ thông tin đề thi (kể cả tiêu đề, mô tả, thời gian, thời lượng, lớp học và trạng thái) đã bị khóa hoàn toàn. Hãy dùng nút "Dùng lại đề này" để tạo ca thi mới.',
+          'Students have already attempted this exam: all settings (title, description, schedule, duration, class, and status) are locked. Click "Reuse this exam" to create a new session.'
+        )
+      : tr(
+          'Kỳ thi đang diễn ra: toàn bộ thông tin đề thi đã bị khóa hoàn toàn để đảm bảo công bằng cho thí sinh. Hãy dùng nút "Dùng lại đề này" nếu cần tạo đề mới.',
+          'Exam is currently live: all settings are locked for fairness. Click "Reuse this exam" if you need to create a new exam.'
+        );
 
   const [form, setForm] = useState({
     title: exam.title || '',
@@ -559,7 +595,7 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
       return;
     }
     if (form.start_time && form.end_time && new Date(form.end_time) <= new Date(form.start_time)) {
-      setError('Thời gian kết thúc phải sau thời gian bắt đầu');
+      setError(tr('Thời gian kết thúc phải sau thời gian bắt đầu', 'End time must be after start time'));
       return;
     }
     setLoading(true);
@@ -600,7 +636,7 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
       onUpdated(data.exam);
       onClose();
     } catch (err) {
-      setError(err.response?.data?.error || 'Cập nhật đề thi không thành công');
+      setError(err.response?.data?.error || tr('Cập nhật đề thi không thành công', 'Failed to update exam'));
     } finally {
       setLoading(false);
     }
@@ -610,7 +646,9 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
       <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-lg border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
         <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-slate-800">
-          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Thiết lập thông tin đề thi #{exam.id}</h3>
+          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            {tr(`Thiết lập thông tin đề thi #${exam.id}`, `Exam Settings #${exam.id}`)}
+          </h3>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
         </div>
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
@@ -620,7 +658,7 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
             </div>
           )}
           <div>
-            <label className="label">Tên đề thi / môn thi *</label>
+            <label className="label">{tr('Tên đề thi / môn thi *', 'Exam / Course Title *')}</label>
             <input
               name="title"
               value={form.title}
@@ -631,7 +669,7 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
             />
           </div>
           <div>
-            <label className="label">Mô tả đề thi</label>
+            <label className="label">{tr('Mô tả đề thi', 'Exam Description')}</label>
             <textarea
               name="description"
               rows={2}
@@ -642,7 +680,7 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
             />
           </div>
           <div>
-            <label className="label">Gán cho Lớp học (tùy chọn)</label>
+            <label className="label">{tr('Gán cho Lớp học (tùy chọn)', 'Assign to Class (optional)')}</label>
             <select
               name="classroom_id"
               value={form.classroom_id || ''}
@@ -650,7 +688,7 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
               disabled={isEditLocked}
               className="input disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              <option value="">Công khai cho tất cả sinh viên</option>
+              <option value="">{tr('Công khai cho tất cả sinh viên', 'Public for all students')}</option>
               {(classes || []).map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} ({c.code})
@@ -659,7 +697,7 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
             </select>
           </div>
           <div>
-            <label className="label">Thời lượng làm bài (phút) *</label>
+            <label className="label">{tr('Thời lượng làm bài (phút) *', 'Duration (minutes) *')}</label>
             <input
               name="duration"
               type="number"
@@ -674,7 +712,7 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="label">Thời gian bắt đầu *</label>
+              <label className="label">{tr('Thời gian bắt đầu *', 'Start Time *')}</label>
               <input
                 name="start_time"
                 type="datetime-local"
@@ -686,7 +724,7 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
               />
             </div>
             <div>
-              <label className="label">Thời gian kết thúc *</label>
+              <label className="label">{tr('Thời gian kết thúc *', 'End Time *')}</label>
               <input
                 name="end_time"
                 type="datetime-local"
@@ -709,21 +747,21 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
               className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900 disabled:opacity-60 disabled:cursor-not-allowed"
             />
             <label htmlFor="is_published" className="text-sm font-medium text-slate-700 dark:text-slate-300">
-              Xuất bản đề thi (Cho phép sinh viên thi)
+              {tr('Xuất bản đề thi (Cho phép sinh viên thi)', 'Publish exam (allow students to take it)')}
             </label>
           </div>
           {error && <p className="text-red-600 text-sm">{error}</p>}
           <div className="flex justify-end gap-3 pt-2">
-            <button type="button" onClick={onClose} className="btn-secondary">Đóng</button>
+            <button type="button" onClick={onClose} className="btn-secondary">{tr('Đóng', 'Close')}</button>
             {isEditLocked ? (
               onRequestClone ? (
                 <button type="button" onClick={onRequestClone} className="btn-primary">
-                  Dùng lại đề này
+                  {tr('Dùng lại đề này', 'Reuse this exam')}
                 </button>
               ) : null
             ) : (
               <button type="submit" disabled={loading} className="btn-primary">
-                {loading ? <Spinner size="sm" /> : null} Lưu thay đổi
+                {loading ? <Spinner size="sm" /> : null} {tr('Lưu thay đổi', 'Save Changes')}
               </button>
             )}
           </div>
@@ -736,6 +774,7 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
 export default function TeacherExamDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { isEn, locale, tr } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
   const activeTab = tabParam && VALID_TABS.has(tabParam) ? tabParam : 'info';
@@ -805,11 +844,11 @@ export default function TeacherExamDetailPage() {
       setQuestions(data.exam.questions || []);
       setClasses(classList || []);
     } catch (err) {
-      setLoadError(err.response?.data?.error || 'Không thể tải chi tiết đề thi.');
+      setLoadError(err.response?.data?.error || tr('Không thể tải chi tiết đề thi.', 'Unable to load exam details.'));
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, tr]);
 
   useEffect(() => {
     let active = true;
@@ -832,9 +871,9 @@ export default function TeacherExamDetailPage() {
     teacherAPI
       .getResults(id)
       .then(({ data }) => setScoreData(data))
-      .catch((err) => setScoreError(err.response?.data?.error || 'Không thể tải bảng điểm.'))
+      .catch((err) => setScoreError(err.response?.data?.error || tr('Không thể tải bảng điểm.', 'Unable to load scoreboard.')))
       .finally(() => setScoreLoading(false));
-  }, [id]);
+  }, [id, tr]);
 
   useEffect(() => {
     if (activeTab === 'scores') {
@@ -857,10 +896,10 @@ export default function TeacherExamDetailPage() {
       const { data } = await teacherAPI.addQuestions(id, { questions: [questionData] });
       setQuestions((q) => [...q, ...(data.questions || [])]);
       setShowForm(false);
-      showToast('Đã thêm câu hỏi thành công');
+      showToast(tr('Đã thêm câu hỏi thành công', 'Question added successfully'));
       return true;
     } catch (err) {
-      showToast(err.response?.data?.error || 'Thêm câu hỏi không thành công', 'error');
+      showToast(err.response?.data?.error || tr('Thêm câu hỏi không thành công', 'Failed to add question'), 'error');
       return false;
     } finally {
       setSaving(false);
@@ -873,9 +912,9 @@ export default function TeacherExamDetailPage() {
       const { data } = await teacherAPI.updateQuestion(qId, updatePayload);
       setQuestions((prev) => prev.map((q) => (q.id === qId ? data.question : q)));
       setEditingQuestion(null);
-      showToast('Đã cập nhật câu hỏi');
+      showToast(tr('Đã cập nhật câu hỏi', 'Question updated'));
     } catch (err) {
-      showToast(err.response?.data?.error || 'Cập nhật câu hỏi không thành công', 'error');
+      showToast(err.response?.data?.error || tr('Cập nhật câu hỏi không thành công', 'Failed to update question'), 'error');
     } finally {
       setEditingQuestionSaving(false);
     }
@@ -887,9 +926,10 @@ export default function TeacherExamDetailPage() {
       const { data } = await teacherAPI.bulkAddQuestions(id, { questions: parsedQuestions });
       setQuestions((prev) => [...prev, ...(data.questions || [])]);
       setShowBulkModal(false);
-      showToast(`Đã thêm thành công ${data.count || parsedQuestions.length} câu hỏi`);
+      const count = data.count || parsedQuestions.length;
+      showToast(tr(`Đã thêm thành công ${count} câu hỏi`, `Successfully added ${count} question(s)`));
     } catch (err) {
-      showToast(err.response?.data?.error || 'Nhập câu hỏi hàng loạt thất bại', 'error');
+      showToast(err.response?.data?.error || tr('Nhập câu hỏi hàng loạt thất bại', 'Bulk question import failed'), 'error');
     } finally {
       setBulkImporting(false);
     }
@@ -901,9 +941,10 @@ export default function TeacherExamDetailPage() {
     try {
       const payload = questionIds.length > 0 ? { question_ids: questionIds } : {};
       const { data } = await teacherAPI.saveExamQuestionsToBank(id, payload);
-      showToast(`Đã lưu ${data.count || questionIds.length || questions.length} câu hỏi vào Ngân hàng câu hỏi.`);
+      const count = data.count || questionIds.length || questions.length;
+      showToast(tr(`Đã lưu ${count} câu hỏi vào Ngân hàng câu hỏi.`, `Saved ${count} question(s) to the Question Bank.`));
     } catch (err) {
-      showToast(err.response?.data?.error || 'Lưu câu hỏi vào ngân hàng thất bại', 'error');
+      showToast(err.response?.data?.error || tr('Lưu câu hỏi vào ngân hàng thất bại', 'Failed to save questions to bank'), 'error');
     } finally {
       setSavingToBankId(null);
     }
@@ -913,9 +954,9 @@ export default function TeacherExamDetailPage() {
     if (questions.length === 0) return;
     try {
       await navigator.clipboard.writeText(formatQuestionsAsJSON(questions));
-      showToast(`Đã sao chép JSON của ${questions.length} câu hỏi.`);
+      showToast(tr(`Đã sao chép JSON của ${questions.length} câu hỏi.`, `Copied JSON for ${questions.length} question(s).`));
     } catch {
-      showToast('Trình duyệt không cho phép truy cập Clipboard.', 'error');
+      showToast(tr('Trình duyệt không cho phép truy cập Clipboard.', 'Browser clipboard access was denied.'), 'error');
     }
   };
 
@@ -923,9 +964,9 @@ export default function TeacherExamDetailPage() {
     try {
       await teacherAPI.deleteQuestion(qId);
       setQuestions((qs) => qs.filter((q) => q.id !== qId));
-      showToast('Đã xóa câu hỏi');
+      showToast(tr('Đã xóa câu hỏi', 'Question deleted'));
     } catch (err) {
-      showToast(err.response?.data?.error || 'Xóa câu hỏi không thành công', 'error');
+      showToast(err.response?.data?.error || tr('Xóa câu hỏi không thành công', 'Failed to delete question'), 'error');
     }
   };
 
@@ -934,10 +975,10 @@ export default function TeacherExamDetailPage() {
     try {
       await teacherAPI.publishExam(id);
       setShowPublishModal(false);
-      showToast('Đề thi đã được xuất bản thành công');
+      showToast(tr('Đề thi đã được xuất bản thành công', 'Exam published successfully'));
       fetchData();
     } catch (err) {
-      showToast(err.response?.data?.error || 'Xuất bản không thành công', 'error');
+      showToast(err.response?.data?.error || tr('Xuất bản không thành công', 'Failed to publish exam'), 'error');
     } finally {
       setPublishing(false);
     }
@@ -949,7 +990,7 @@ export default function TeacherExamDetailPage() {
       await teacherAPI.deleteExam(id);
       navigate('/teacher');
     } catch (err) {
-      showToast(err.response?.data?.error || 'Lỗi khi xóa bài thi', 'error');
+      showToast(err.response?.data?.error || tr('Lỗi khi xóa bài thi', 'Failed to delete exam'), 'error');
       setDeleteExamLoading(false);
     }
   };
@@ -960,12 +1001,17 @@ export default function TeacherExamDetailPage() {
     setResetError('');
     try {
       await teacherAPI.resetAttempt(resettingAttempt.attempt_id);
-      showToast(`Đã xóa lượt thi của thí sinh ${resettingAttempt.full_name}. Sinh viên có thể thi lại.`);
+      showToast(
+        tr(
+          `Đã xóa lượt thi của thí sinh ${resettingAttempt.full_name}. Sinh viên có thể thi lại.`,
+          `Reset attempt for ${resettingAttempt.full_name}. The student can now retake the exam.`
+        )
+      );
       setResettingAttempt(null);
       fetchScores();
       fetchData();
     } catch (err) {
-      const msg = err.response?.data?.error || 'Không thể xóa lượt thi';
+      const msg = err.response?.data?.error || tr('Không thể xóa lượt thi', 'Unable to reset attempt');
       setResetError(msg);
       showToast(msg, 'error');
     } finally {
@@ -981,14 +1027,14 @@ export default function TeacherExamDetailPage() {
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `bang-diem-${exam.exam_code || id}.csv`);
+      link.setAttribute('download', `${isEn ? 'results' : 'bang-diem'}-${exam.exam_code || id}.csv`);
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      showToast('Đã tải xuống bảng điểm CSV thành công');
+      showToast(tr('Đã tải xuống bảng điểm CSV thành công', 'Downloaded results CSV successfully'));
     } catch (err) {
-      let message = 'Lỗi khi xuất bảng điểm CSV';
+      let message = tr('Lỗi khi xuất bảng điểm CSV', 'Failed to export results CSV');
       if (err.response?.data instanceof Blob) {
         try {
           const parsed = JSON.parse(await err.response.data.text());
@@ -1009,8 +1055,8 @@ export default function TeacherExamDetailPage() {
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-red-200 dark:border-rose-900/60 p-8 max-w-md mx-auto text-center space-y-4">
         <p className="text-sm text-red-700 dark:text-rose-300">{loadError}</p>
         <div className="flex justify-center gap-2">
-          <button onClick={() => navigate('/teacher')} className="btn-secondary btn-sm">Quay lại danh sách</button>
-          <button onClick={fetchData} className="btn-primary btn-sm">Thử lại</button>
+          <button onClick={() => navigate('/teacher')} className="btn-secondary btn-sm">{tr('Quay lại danh sách', 'Back to Exams')}</button>
+          <button onClick={fetchData} className="btn-primary btn-sm">{tr('Thử lại', 'Retry')}</button>
         </div>
       </div>
     );
@@ -1032,23 +1078,32 @@ export default function TeacherExamDetailPage() {
   const isEditLocked = hasAttempts || isLiveNow || isEnded;
   const isDeleteLocked = hasAttempts || isLiveNow;
   const editLockTooltip = isEnded
-    ? 'Đề thi đã kết thúc, không thể chỉnh sửa. Hãy dùng Tạo bản sao.'
+    ? tr('Đề thi đã kết thúc, không thể chỉnh sửa. Hãy dùng Dùng lại đề này.', 'Exam has ended and cannot be edited. Use "Reuse this exam" instead.')
     : hasAttempts
-      ? 'Đề thi đã có sinh viên làm bài, không thể chỉnh sửa. Hãy dùng Tạo bản sao.'
+      ? tr('Đề thi đã có sinh viên làm bài, không thể chỉnh sửa. Hãy dùng Dùng lại đề này.', 'Exam already has student attempts and cannot be edited. Use "Reuse this exam" instead.')
       : isLiveNow
-        ? 'Kỳ thi đang diễn ra, không thể chỉnh sửa thông tin đề thi.'
-        : 'Chỉnh sửa thông tin đề thi';
+        ? tr('Kỳ thi đang diễn ra, không thể chỉnh sửa thông tin đề thi.', 'Exam is currently live and cannot be edited.')
+        : tr('Chỉnh sửa thông tin đề thi', 'Edit exam settings');
   const deleteLockTooltip = hasAttempts
-    ? 'Đề thi đã có sinh viên làm bài, không thể xóa.'
+    ? tr('Đề thi đã có sinh viên làm bài, không thể xóa.', 'Exam already has student attempts and cannot be deleted.')
     : isLiveNow
-      ? 'Kỳ thi đang diễn ra, không thể xóa.'
-      : 'Xóa đề thi';
+      ? tr('Kỳ thi đang diễn ra, không thể xóa.', 'Exam is currently live and cannot be deleted.')
+      : tr('Xóa đề thi', 'Delete exam');
   const lockBannerText = isEnded
-    ? 'Đề thi đã kết thúc: toàn bộ thông tin đề thi và câu hỏi đã bị khóa vĩnh viễn để bảo toàn kết quả và đáp án xem lại của sinh viên.'
+    ? tr(
+        'Đề thi đã kết thúc: toàn bộ thông tin đề thi và câu hỏi đã bị khóa vĩnh viễn để bảo toàn kết quả và đáp án xem lại của sinh viên.',
+        'This exam has ended: all exam settings and questions are permanently locked to preserve results and student review records.'
+      )
     : hasAttempts
-      ? `Đề thi đã có ${exam.attempt_count} lượt sinh viên làm bài: toàn bộ thông tin đề thi (kể cả tiêu đề, mô tả, khung giờ, lớp học) và câu hỏi đã bị khóa hoàn toàn để đảm bảo công bằng.`
+      ? tr(
+          `Đề thi đã có ${exam.attempt_count} lượt sinh viên làm bài: toàn bộ thông tin đề thi (kể cả tiêu đề, mô tả, khung giờ, lớp học) và câu hỏi đã bị khóa hoàn toàn để đảm bảo công bằng.`,
+          `This exam already has ${exam.attempt_count} student attempt(s): all settings (title, description, schedule, class) and questions are completely locked for fairness.`
+        )
       : isLiveNow
-        ? 'Kỳ thi đang diễn ra: toàn bộ thông tin đề thi và câu hỏi đã bị khóa hoàn toàn. Không thể sửa hay xóa trong lúc ca thi đang mở.'
+        ? tr(
+            'Kỳ thi đang diễn ra: toàn bộ thông tin đề thi và câu hỏi đã bị khóa hoàn toàn. Không thể sửa hay xóa trong lúc ca thi đang mở.',
+            'This exam is currently live: all settings and questions are locked and cannot be edited or deleted while the session is open.'
+          )
         : '';
   const totalExamPoints =
     scoreData?.total_points !== undefined
@@ -1056,10 +1111,10 @@ export default function TeacherExamDetailPage() {
       : questions.reduce((sum, question) => sum + Number(question.points || 0), 0);
   const assignedClass = exam.classroom_id ? classes.find((c) => c.id === exam.classroom_id) : null;
   const tabs = [
-    { id: 'info', label: 'Thông tin chung' },
-    { id: 'questions', label: 'Câu hỏi & Đáp án' },
-    { id: 'scores', label: 'Bảng điểm' },
-    { id: 'appeals', label: 'Phúc khảo' },
+    { id: 'info', label: tr('Thông tin chung', 'Overview') },
+    { id: 'questions', label: tr('Câu hỏi & Đáp án', 'Questions & Answers') },
+    { id: 'scores', label: tr('Bảng điểm', 'Scoreboard') },
+    { id: 'appeals', label: tr('Phúc khảo', 'Appeals') },
   ];
 
   return (
@@ -1083,7 +1138,7 @@ export default function TeacherExamDetailPage() {
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline"
         >
           <span>&larr;</span>
-          <span>Quay lại danh sách đề</span>
+          <span>{tr('Quay lại danh sách đề', 'Back to exams')}</span>
         </button>
       </div>
 
@@ -1105,16 +1160,16 @@ export default function TeacherExamDetailPage() {
                     : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                 }`}
               >
-                {isDraft ? 'Bản nháp' : 'Đã xuất bản'}
+                {isDraft ? tr('Bản nháp', 'Draft') : tr('Đã xuất bản', 'Published')}
               </span>
               {isEnded && (
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
-                  Đã kết thúc
+                  {tr('Đã kết thúc', 'Ended')}
                 </span>
               )}
               {isLiveNow && (
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap bg-[#EBF5FF] text-[#0055B8] dark:bg-[#0055B8]/30 dark:text-[#7CC9FF]">
-                  Đang diễn ra
+                  {tr('Đang diễn ra', 'Live')}
                 </span>
               )}
             </div>
@@ -1125,16 +1180,17 @@ export default function TeacherExamDetailPage() {
             )}
             <div className="flex items-center gap-x-5 gap-y-1.5 pt-0.5 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
               <span>
-                Mã đề:{' '}
+                {tr('Mã đề:', 'Code:')}{' '}
                 <code className="bg-[#EBF5FF] dark:bg-[#13284A] text-[#0055B8] dark:text-[#7CC9FF] px-2 py-0.5 rounded-md font-mono font-bold">
                   {exam.exam_code}
                 </code>
               </span>
               <span>
-                Thời lượng: <strong className="text-slate-800 dark:text-slate-200">{exam.duration} phút</strong>
+                {tr('Thời lượng:', 'Duration:')}{' '}
+                <strong className="text-slate-800 dark:text-slate-200">{tr(`${exam.duration} phút`, `${exam.duration} min`)}</strong>
               </span>
-              <span>Bắt đầu: {new Date(exam.start_time).toLocaleString('vi-VN')}</span>
-              <span>Kết thúc: {new Date(exam.end_time).toLocaleString('vi-VN')}</span>
+              <span>{tr('Bắt đầu:', 'Starts:')} {new Date(exam.start_time).toLocaleString(locale)}</span>
+              <span>{tr('Kết thúc:', 'Ends:')} {new Date(exam.end_time).toLocaleString(locale)}</span>
             </div>
           </div>
 
@@ -1142,9 +1198,9 @@ export default function TeacherExamDetailPage() {
             <button
               onClick={() => setShowCloneExamModal(true)}
               className="btn-secondary btn-sm text-[#0055B8] dark:text-[#56C8FF]"
-              title="Chép toàn bộ câu hỏi sang một bản nháp mới cho lớp hoặc ca thi khác"
+              title={tr('Chép toàn bộ câu hỏi sang một bản nháp mới cho lớp hoặc ca thi khác', 'Copy all questions into a new draft for another class or session')}
             >
-              Dùng lại đề này
+              {tr('Dùng lại đề này', 'Reuse Exam')}
             </button>
             <span title={editLockTooltip} className="inline-flex">
               <button
@@ -1152,7 +1208,7 @@ export default function TeacherExamDetailPage() {
                 disabled={isEditLocked}
                 className="btn-secondary btn-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {isEditLocked ? 'Đã khóa sửa' : 'Sửa đề thi'}
+                {isEditLocked ? tr('Đã khóa sửa', 'Edit Locked') : tr('Sửa đề thi', 'Edit Exam')}
               </button>
             </span>
             <span title={deleteLockTooltip} className="inline-flex">
@@ -1161,17 +1217,21 @@ export default function TeacherExamDetailPage() {
                 disabled={isDeleteLocked}
                 className="btn-danger-outline btn-sm disabled:opacity-45 disabled:cursor-not-allowed"
               >
-                Xóa đề thi
+                {tr('Xóa đề thi', 'Delete Exam')}
               </button>
             </span>
             {!isDraft && (
               <Link to={`/teacher/exams/${id}/results`} className="btn-primary btn-sm">
-                Thống kê chi tiết
+                {tr('Thống kê chi tiết', 'Detailed Analytics')}
               </Link>
             )}
             {isDraft && (
               <span
-                title={questions.length === 0 ? 'Cần thêm ít nhất 1 câu hỏi trước khi xuất bản' : 'Mở đề thi cho sinh viên'}
+                title={
+                  questions.length === 0
+                    ? tr('Cần thêm ít nhất 1 câu hỏi trước khi xuất bản', 'Add at least 1 question before publishing')
+                    : tr('Mở đề thi cho sinh viên', 'Publish exam for students')
+                }
                 className="inline-flex"
               >
                 <button
@@ -1179,7 +1239,7 @@ export default function TeacherExamDetailPage() {
                   disabled={publishing || questions.length === 0}
                   className="btn-primary btn-sm"
                 >
-                  {publishing ? <Spinner size="sm" /> : null} Xuất bản đề
+                  {publishing ? <Spinner size="sm" /> : null} {tr('Xuất bản đề', 'Publish Exam')}
                 </button>
               </span>
             )}
@@ -1206,9 +1266,9 @@ export default function TeacherExamDetailPage() {
                 ✓
               </span>
               <div className="min-w-0">
-                <div className="text-xs font-bold text-slate-900 dark:text-slate-100">Bước 1 · Thiết lập đề</div>
+                <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{tr('Bước 1 · Thiết lập đề', 'Step 1 · Exam Setup')}</div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {exam.duration}p · {assignedClass ? assignedClass.name : 'Công khai'}
+                  {tr(`${exam.duration}p`, `${exam.duration}m`)} · {assignedClass ? assignedClass.name : tr('Công khai', 'Public')}
                 </div>
               </div>
             </button>
@@ -1234,9 +1294,11 @@ export default function TeacherExamDetailPage() {
                 {questions.length > 0 ? '✓' : '2'}
               </span>
               <div className="min-w-0">
-                <div className="text-xs font-bold text-slate-900 dark:text-slate-100">Bước 2 · Soạn câu hỏi</div>
+                <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{tr('Bước 2 · Soạn câu hỏi', 'Step 2 · Add Questions')}</div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {questions.length > 0 ? `Đã có ${questions.length} câu hỏi` : 'Cần thêm ít nhất 1 câu hỏi'}
+                  {questions.length > 0
+                    ? tr(`Đã có ${questions.length} câu hỏi`, `${questions.length} question(s) added`)
+                    : tr('Cần thêm ít nhất 1 câu hỏi', 'Add at least 1 question')}
                 </div>
               </div>
             </button>
@@ -1248,7 +1310,7 @@ export default function TeacherExamDetailPage() {
                   setShowPublishModal(true);
                 } else {
                   setSearchParams({ tab: 'questions' });
-                  showToast('Hãy thêm ít nhất 1 câu hỏi trước khi xuất bản đề thi.', 'error');
+                  showToast(tr('Hãy thêm ít nhất 1 câu hỏi trước khi xuất bản đề thi.', 'Please add at least 1 question before publishing.'), 'error');
                 }
               }}
               className={`flex items-center gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
@@ -1267,9 +1329,9 @@ export default function TeacherExamDetailPage() {
                 3
               </span>
               <div className="min-w-0">
-                <div className="text-xs font-bold text-slate-900 dark:text-slate-100">Bước 3 · Xuất bản đề</div>
+                <div className="text-xs font-bold text-slate-900 dark:text-slate-100">{tr('Bước 3 · Xuất bản đề', 'Step 3 · Publish Exam')}</div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {questions.length > 0 ? 'Sẵn sàng mở cho sinh viên →' : 'Chờ hoàn tất bước 2'}
+                  {questions.length > 0 ? tr('Sẵn sàng mở cho sinh viên →', 'Ready to publish →') : tr('Chờ hoàn tất bước 2', 'Waiting for Step 2')}
                 </div>
               </div>
             </button>
@@ -1280,19 +1342,19 @@ export default function TeacherExamDetailPage() {
       {isEditLocked && (
         <div className="mb-5 rounded-xl border border-rose-200 dark:border-rose-800/80 bg-rose-50/90 dark:bg-rose-950/40 px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
           <p className="text-xs sm:text-sm text-rose-900 dark:text-rose-200 leading-relaxed flex-1 min-w-[240px]">
-            <strong>Đang khóa chỉnh sửa:</strong> {lockBannerText}
+            <strong>{tr('Đang khóa chỉnh sửa:', 'Editing locked:')}</strong> {lockBannerText}
           </p>
           <button
             type="button"
             onClick={() => setShowCloneExamModal(true)}
             className="btn-primary btn-sm flex-shrink-0"
           >
-            Dùng lại đề này cho ca thi mới
+            {tr('Dùng lại đề này cho ca thi mới', 'Reuse for a new session')}
           </button>
         </div>
       )}
 
-      <nav className="mb-6 flex gap-2 overflow-x-auto no-scrollbar border-b border-slate-200 dark:border-[#182A46]" aria-label="Mục chi tiết đề thi">
+      <nav className="mb-6 flex gap-2 overflow-x-auto no-scrollbar border-b border-slate-200 dark:border-[#182A46]" aria-label={tr('Mục chi tiết đề thi', 'Exam detail sections')}>
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -1313,9 +1375,9 @@ export default function TeacherExamDetailPage() {
       {activeTab === 'info' && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           {[
-            { label: 'Số lượng câu hỏi', value: questions.length },
-            { label: 'Tổng điểm đề thi', value: questions.reduce((sum, question) => sum + (question.points || 1), 0).toFixed(1) },
-            { label: 'Trạng thái phát hành', value: isDraft ? 'Bản nháp (Đang soạn)' : 'Đã xuất bản chính thức' },
+            { label: tr('Số lượng câu hỏi', 'Total Questions'), value: questions.length },
+            { label: tr('Tổng điểm đề thi', 'Total Points'), value: questions.reduce((sum, question) => sum + (question.points || 1), 0).toFixed(1) },
+            { label: tr('Trạng thái phát hành', 'Publication Status'), value: isDraft ? tr('Bản nháp (Đang soạn)', 'Draft (Editing)') : tr('Đã xuất bản chính thức', 'Published') },
           ].map((stat) => (
             <div key={stat.label} className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 text-center shadow-sm">
               <div className="text-2xl font-bold text-slate-900 dark:text-slate-100">{stat.value}</div>
@@ -1323,27 +1385,27 @@ export default function TeacherExamDetailPage() {
             </div>
           ))}
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 sm:col-span-3 shadow-sm">
-            <h2 className="font-semibold text-slate-900 dark:text-slate-100 text-sm uppercase tracking-wide">Chi tiết thiết lập kỳ thi</h2>
+            <h2 className="font-semibold text-slate-900 dark:text-slate-100 text-sm uppercase tracking-wide">{tr('Chi tiết thiết lập kỳ thi', 'Exam Configuration Details')}</h2>
             <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
-              <div><dt className="text-slate-500">Mã kỳ thi</dt><dd className="font-mono font-semibold text-slate-900">{exam.exam_code}</dd></div>
-              <div><dt className="text-slate-500">Thời lượng làm bài</dt><dd className="font-medium">{exam.duration} phút</dd></div>
+              <div><dt className="text-slate-500">{tr('Mã kỳ thi', 'Exam Code')}</dt><dd className="font-mono font-semibold text-slate-900">{exam.exam_code}</dd></div>
+              <div><dt className="text-slate-500">{tr('Thời lượng làm bài', 'Duration')}</dt><dd className="font-medium">{tr(`${exam.duration} phút`, `${exam.duration} min`)}</dd></div>
               <div>
-                <dt className="text-slate-500">Phạm vi / Lớp học</dt>
+                <dt className="text-slate-500">{tr('Phạm vi / Lớp học', 'Scope / Class')}</dt>
                 <dd className="font-medium">
                   {assignedClass
                     ? `${assignedClass.name} (${assignedClass.code})`
                     : exam.classroom_id
-                    ? `Lớp #${exam.classroom_id}`
-                    : 'Công khai cho tất cả sinh viên'}
+                    ? tr(`Lớp #${exam.classroom_id}`, `Class #${exam.classroom_id}`)
+                    : tr('Công khai cho tất cả sinh viên', 'Public for all students')}
                 </dd>
               </div>
-              <div><dt className="text-slate-500">Thời điểm mở đề</dt><dd>{new Date(exam.start_time).toLocaleString('vi-VN')}</dd></div>
-              <div><dt className="text-slate-500">Thời điểm đóng đề</dt><dd>{new Date(exam.end_time).toLocaleString('vi-VN')}</dd></div>
+              <div><dt className="text-slate-500">{tr('Thời điểm mở đề', 'Opens At')}</dt><dd>{new Date(exam.start_time).toLocaleString(locale)}</dd></div>
+              <div><dt className="text-slate-500">{tr('Thời điểm đóng đề', 'Closes At')}</dt><dd>{new Date(exam.end_time).toLocaleString(locale)}</dd></div>
               {exam.description && (
-                <div className="sm:col-span-2"><dt className="text-slate-500">Mô tả kỳ thi</dt><dd className="text-slate-800 whitespace-pre-wrap">{exam.description}</dd></div>
+                <div className="sm:col-span-2"><dt className="text-slate-500">{tr('Mô tả kỳ thi', 'Exam Description')}</dt><dd className="text-slate-800 whitespace-pre-wrap">{exam.description}</dd></div>
               )}
               {exam.published_at && (
-                <div><dt className="text-slate-500">Thời điểm xuất bản</dt><dd>{new Date(exam.published_at).toLocaleString('vi-VN')}</dd></div>
+                <div><dt className="text-slate-500">{tr('Thời điểm xuất bản', 'Published At')}</dt><dd>{new Date(exam.published_at).toLocaleString(locale)}</dd></div>
               )}
             </dl>
           </div>
@@ -1355,16 +1417,29 @@ export default function TeacherExamDetailPage() {
           {!isDraft && (
             <div className="mb-4 rounded-lg border border-amber-200 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3 flex-wrap">
               <span>
-                Đề thi đang ở trạng thái <strong>Đã xuất bản</strong> nên không thể thêm, sửa hoặc xóa câu hỏi trực tiếp.
-                {!isEditLocked
-                  ? ' Nếu ca thi chưa bắt đầu, bạn có thể bấm "Sửa đề thi" và bỏ tích Xuất bản để quay về bản nháp.'
-                  : ' Bạn vẫn có thể lưu câu hỏi vào Ngân hàng câu hỏi hoặc Tạo bản sao để dùng cho ca thi mới.'}
+                {isEn ? (
+                  <>
+                    This exam is <strong>Published</strong>, so questions cannot be added, edited, or deleted directly.
+                    {!isEditLocked
+                      ? ' If the session has not started yet, click "Edit Exam" and uncheck Publish to return to Draft mode.'
+                      : ' You can still save questions to your Question Bank or click "Reuse Exam" for a new session.'}
+                  </>
+                ) : (
+                  <>
+                    Đề thi đang ở trạng thái <strong>Đã xuất bản</strong> nên không thể thêm, sửa hoặc xóa câu hỏi trực tiếp.
+                    {!isEditLocked
+                      ? ' Nếu ca thi chưa bắt đầu, bạn có thể bấm "Sửa đề thi" và bỏ tích Xuất bản để quay về bản nháp.'
+                      : ' Bạn vẫn có thể lưu câu hỏi vào Ngân hàng câu hỏi hoặc Dùng lại đề này để tạo ca thi mới.'}
+                  </>
+                )}
               </span>
             </div>
           )}
 
           <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-            <h3 className="font-semibold text-slate-900 dark:text-slate-100 text-sm">Danh sách câu hỏi ({questions.length})</h3>
+            <h3 className="font-semibold text-slate-900 dark:text-slate-100 text-sm">
+              {tr(`Danh sách câu hỏi (${questions.length})`, `Questions (${questions.length})`)}
+            </h3>
             <div className="flex gap-2 flex-wrap items-center">
               {isDraft && (
                 <>
@@ -1373,21 +1448,21 @@ export default function TeacherExamDetailPage() {
                     onClick={() => setShowForm(!showForm)}
                     className="btn-primary btn-sm"
                   >
-                    {showForm ? 'Đóng khung nhập câu hỏi' : '+ Thêm câu hỏi'}
+                    {showForm ? tr('Đóng khung nhập câu hỏi', 'Close Question Form') : tr('+ Thêm câu hỏi', '+ Add Question')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowReuseModal(true)}
                     className="btn-secondary btn-sm text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
                   >
-                    Lấy từ Kho / Đề cũ
+                    {tr('Lấy từ Kho / Đề cũ', 'From Bank / Past Exams')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowBulkModal(true)}
                     className="btn-secondary btn-sm"
                   >
-                    Dán nhanh nhiều câu
+                    {tr('Dán nhanh nhiều câu', 'Bulk Paste')}
                   </button>
                 </>
               )}
@@ -1399,7 +1474,7 @@ export default function TeacherExamDetailPage() {
                   disabled={savingToBankId === 'all'}
                   className="btn-secondary btn-sm text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
                 >
-                  {savingToBankId === 'all' ? 'Đang lưu...' : 'Lưu tất cả vào Kho'}
+                  {savingToBankId === 'all' ? tr('Đang lưu...', 'Saving...') : tr('Lưu tất cả vào Kho', 'Save All to Bank')}
                 </button>
               )}
 
@@ -1409,8 +1484,8 @@ export default function TeacherExamDetailPage() {
                     type="button"
                     onClick={() => setShowQuestionToolsMenu((prev) => !prev)}
                     className="btn-secondary btn-sm px-2.5"
-                    aria-label="Công cụ khác"
-                    title="Công cụ khác"
+                    aria-label={tr('Công cụ khác', 'More tools')}
+                    title={tr('Công cụ khác', 'More tools')}
                   >
                     ⋯
                   </button>
@@ -1426,7 +1501,7 @@ export default function TeacherExamDetailPage() {
                           disabled={savingToBankId === 'all'}
                           className="w-full text-left px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 text-indigo-700 dark:text-indigo-300 font-medium"
                         >
-                          {savingToBankId === 'all' ? 'Đang lưu vào Kho...' : 'Lưu tất cả vào Kho câu hỏi'}
+                          {savingToBankId === 'all' ? tr('Đang lưu vào Kho...', 'Saving to Bank...') : tr('Lưu tất cả vào Kho câu hỏi', 'Save all to Question Bank')}
                         </button>
                       )}
                       <button
@@ -1437,7 +1512,7 @@ export default function TeacherExamDetailPage() {
                         }}
                         className="w-full text-left px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium"
                       >
-                        Sao chép dữ liệu JSON (nâng cao)
+                        {tr('Sao chép dữ liệu JSON (nâng cao)', 'Copy JSON data (advanced)')}
                       </button>
                     </div>
                   )}
@@ -1459,10 +1534,13 @@ export default function TeacherExamDetailPage() {
                 <div className="bg-white dark:bg-slate-900 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 sm:p-8 text-center space-y-5">
                   <div>
                     <h4 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                      Đề thi chưa có câu hỏi nào — chọn 1 trong 3 cách để bắt đầu
+                      {tr('Đề thi chưa có câu hỏi nào — chọn 1 trong 3 cách để bắt đầu', 'No questions yet — choose 1 of 3 ways to start')}
                     </h4>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                      Bạn cần thêm ít nhất 1 câu hỏi trước khi bấm &ldquo;Xuất bản đề&rdquo; cho sinh viên vào thi.
+                      {tr(
+                        'Bạn cần thêm ít nhất 1 câu hỏi trước khi bấm "Xuất bản đề" cho sinh viên vào thi.',
+                        'Add at least 1 question before clicking "Publish Exam" to open it for students.'
+                      )}
                     </p>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-left max-w-3xl mx-auto">
@@ -1472,11 +1550,11 @@ export default function TeacherExamDetailPage() {
                       className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-950/30 p-4 hover:border-indigo-400 dark:hover:border-indigo-600 transition-all space-y-1.5"
                     >
                       <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-600 text-white uppercase">
-                        Nhanh nhất
+                        {tr('Nhanh nhất', 'Fastest')}
                       </span>
-                      <div className="text-sm font-bold text-slate-900 dark:text-slate-100">Lấy từ Kho / Đề cũ</div>
+                      <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{tr('Lấy từ Kho / Đề cũ', 'From Bank / Past Exams')}</div>
                       <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                        Tích chọn câu hỏi có sẵn trong Kho câu hỏi hoặc các đề thi trước đây.
+                        {tr('Tích chọn câu hỏi có sẵn trong Kho câu hỏi hoặc các đề thi trước đây.', 'Pick existing questions from your Question Bank or previous exams.')}
                       </p>
                     </button>
 
@@ -1486,11 +1564,11 @@ export default function TeacherExamDetailPage() {
                       className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 hover:border-blue-400 dark:hover:border-blue-600 transition-all space-y-1.5"
                     >
                       <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 uppercase">
-                        Trực quan
+                        {tr('Trực quan', 'Visual')}
                       </span>
-                      <div className="text-sm font-bold text-slate-900 dark:text-slate-100">Tự nhập từng câu</div>
+                      <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{tr('Tự nhập từng câu', 'Enter Manually')}</div>
                       <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                        Điền nội dung câu hỏi, 4 đáp án A–D và chọn đáp án đúng ngay trên màn hình.
+                        {tr('Điền nội dung câu hỏi, 4 đáp án A–D và chọn đáp án đúng ngay trên màn hình.', 'Fill in the prompt, options A–D, and mark the correct answer inline.')}
                       </p>
                     </button>
 
@@ -1500,18 +1578,18 @@ export default function TeacherExamDetailPage() {
                       className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 hover:border-slate-400 dark:hover:border-slate-500 transition-all space-y-1.5"
                     >
                       <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 uppercase">
-                        Hàng loạt
+                        {tr('Hàng loạt', 'Bulk')}
                       </span>
-                      <div className="text-sm font-bold text-slate-900 dark:text-slate-100">Dán nhanh nhiều câu</div>
+                      <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{tr('Dán nhanh nhiều câu', 'Bulk Paste')}</div>
                       <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                        Dán danh sách câu hỏi soạn sẵn từ Word/Text theo mẫu để nhập cùng lúc.
+                        {tr('Dán danh sách câu hỏi soạn sẵn từ Word/Text theo mẫu để nhập cùng lúc.', 'Paste a formatted list from Word/Text or JSON to import multiple at once.')}
                       </p>
                     </button>
                   </div>
                 </div>
               ) : (
                 <div className="bg-white dark:bg-slate-900 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-12 text-center">
-                  <p className="text-slate-500">Đề thi chưa có câu hỏi nào.</p>
+                  <p className="text-slate-500">{tr('Đề thi chưa có câu hỏi nào.', 'This exam does not have any questions yet.')}</p>
                 </div>
               )
             )}
@@ -1561,46 +1639,47 @@ export default function TeacherExamDetailPage() {
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Lượt tham gia
+                    {tr('Lượt tham gia', 'Total Attempts')}
                   </div>
                   <div className="mt-1.5 text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                     {totalStudents}
                   </div>
                   <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                    {completedResults.length} đã nộp{inProgressCount > 0 ? ` · ${inProgressCount} đang làm` : ''}
+                    {tr(`${completedResults.length} đã nộp`, `${completedResults.length} submitted`)}
+                    {inProgressCount > 0 ? tr(` · ${inProgressCount} đang làm`, ` · ${inProgressCount} in progress`) : ''}
                   </div>
                 </div>
                 <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-                    Điểm trung bình
+                    {tr('Điểm trung bình', 'Average Score')}
                   </div>
                   <div className="mt-1.5 text-2xl font-bold text-indigo-700 dark:text-indigo-300 tabular-nums">
                     {avgScoreVal}
                   </div>
                   <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                    Thang tối đa {totalExamPoints.toFixed(1)} điểm
+                    {tr(`Thang tối đa ${totalExamPoints.toFixed(1)} điểm`, `Out of ${totalExamPoints.toFixed(1)} pts`)}
                   </div>
                 </div>
                 <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                    Điểm cao nhất
+                    {tr('Điểm cao nhất', 'Highest Score')}
                   </div>
                   <div className="mt-1.5 text-2xl font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
                     {maxScoreVal}
                   </div>
                   <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                    Trong các bài đã nộp
+                    {tr('Trong các bài đã nộp', 'Among submitted attempts')}
                   </div>
                 </div>
                 <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                    Điểm thấp nhất
+                    {tr('Điểm thấp nhất', 'Lowest Score')}
                   </div>
                   <div className="mt-1.5 text-2xl font-bold text-amber-700 dark:text-amber-300 tabular-nums">
                     {minScoreVal}
                   </div>
                   <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                    Trong các bài đã nộp
+                    {tr('Trong các bài đã nộp', 'Among submitted attempts')}
                   </div>
                 </div>
               </div>
@@ -1609,9 +1688,12 @@ export default function TeacherExamDetailPage() {
             <section className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Bảng điểm thi sinh viên</h2>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">{tr('Bảng điểm thi sinh viên', 'Student Scoreboard')}</h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Xem chi tiết bài làm, hiệu chỉnh điểm số hoặc cho phép sinh viên thi lại nếu gặp sự cố.
+                    {tr(
+                      'Xem chi tiết bài làm, hiệu chỉnh điểm số hoặc cho phép sinh viên thi lại nếu gặp sự cố.',
+                      'Inspect student submissions, adjust scores, or reset attempts in case of technical issues.'
+                    )}
                   </p>
                 </div>
                 <div className="flex gap-2 flex-wrap">
@@ -1620,15 +1702,15 @@ export default function TeacherExamDetailPage() {
                     disabled={exportingCSV || allResults.length === 0}
                     className="btn-secondary btn-sm"
                   >
-                    {exportingCSV ? 'Đang xuất CSV...' : 'Xuất bảng điểm (CSV)'}
+                    {exportingCSV ? tr('Đang xuất CSV...', 'Exporting CSV...') : tr('Xuất bảng điểm (CSV)', 'Export CSV')}
                   </button>
                   <button
                     onClick={() => setShowAuditModal(true)}
                     className="btn-secondary btn-sm"
                   >
-                    Nhật ký can thiệp
+                    {tr('Nhật ký can thiệp', 'Audit Log')}
                   </button>
-                  <button onClick={fetchScores} className="btn-secondary btn-sm">Làm mới</button>
+                  <button onClick={fetchScores} className="btn-secondary btn-sm">{tr('Làm mới', 'Refresh')}</button>
                 </div>
               </div>
 
@@ -1636,10 +1718,16 @@ export default function TeacherExamDetailPage() {
                 <div className="mb-4 flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {[
-                      { id: 'all', label: `Tất cả (${allResults.length})` },
-                      { id: 'completed', label: `Đã nộp (${completedResults.length})` },
-                      { id: 'in_progress', label: `Đang làm (${inProgressCount})` },
-                      { id: 'violated', label: `Có vi phạm (${allResults.filter((r) => Number(r.violation_count || 0) > 0).length})` },
+                      { id: 'all', label: tr(`Tất cả (${allResults.length})`, `All (${allResults.length})`) },
+                      { id: 'completed', label: tr(`Đã nộp (${completedResults.length})`, `Submitted (${completedResults.length})`) },
+                      { id: 'in_progress', label: tr(`Đang làm (${inProgressCount})`, `In progress (${inProgressCount})`) },
+                      {
+                        id: 'violated',
+                        label: tr(
+                          `Có vi phạm (${allResults.filter((r) => Number(r.violation_count || 0) > 0).length})`,
+                          `Violations (${allResults.filter((r) => Number(r.violation_count || 0) > 0).length})`
+                        ),
+                      },
                     ].map((opt) => (
                       <button
                         key={opt.id}
@@ -1669,7 +1757,7 @@ export default function TeacherExamDetailPage() {
                       type="text"
                       value={scoreSearch}
                       onChange={(e) => setScoreSearch(e.target.value)}
-                      placeholder="Tìm theo tên hoặc email SV..."
+                      placeholder={tr('Tìm theo tên hoặc email SV...', 'Search by student name or email...')}
                       className="input pl-8 py-1.5 text-xs"
                     />
                   </div>
@@ -1682,24 +1770,24 @@ export default function TeacherExamDetailPage() {
                 <p role="alert" className="text-sm text-red-600">{scoreError}</p>
               ) : !allResults.length ? (
                 <p className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                  Chưa có sinh viên nào tham gia làm bài thi này.
+                  {tr('Chưa có sinh viên nào tham gia làm bài thi này.', 'No students have attempted this exam yet.')}
                 </p>
               ) : filteredResults.length === 0 ? (
                 <p className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                  Không tìm thấy sinh viên nào khớp bộ lọc hiện tại.
+                  {tr('Không tìm thấy sinh viên nào khớp bộ lọc hiện tại.', 'No students match the current filter.')}
                 </p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 text-[11px] uppercase tracking-wider">
-                        <th className="py-2.5 px-3 whitespace-nowrap">Thí sinh</th>
-                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Điểm</th>
-                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Trạng thái</th>
-                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Vi phạm</th>
-                        <th className="py-2.5 px-2.5 whitespace-nowrap">Nộp lúc</th>
-                        <th className="py-2.5 px-2.5 whitespace-nowrap">Ghi chú</th>
-                        <th className="py-2.5 px-3 text-right whitespace-nowrap">Thao tác</th>
+                        <th className="py-2.5 px-3 whitespace-nowrap">{tr('Thí sinh', 'Student')}</th>
+                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">{tr('Điểm', 'Score')}</th>
+                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">{tr('Trạng thái', 'Status')}</th>
+                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">{tr('Vi phạm', 'Violations')}</th>
+                        <th className="py-2.5 px-2.5 whitespace-nowrap">{tr('Nộp lúc', 'Submitted')}</th>
+                        <th className="py-2.5 px-2.5 whitespace-nowrap">{tr('Ghi chú', 'Notes')}</th>
+                        <th className="py-2.5 px-3 text-right whitespace-nowrap">{tr('Thao tác', 'Actions')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1718,13 +1806,13 @@ export default function TeacherExamDetailPage() {
                                 ? 'bg-[#EBF5FF] text-[#0055B8] border border-[#CBE6FF] dark:bg-[#0055B8]/30 dark:text-[#7CC9FF] dark:border-[#0072CE]/50'
                                 : 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
                             }`}>
-                              {result.status === 'completed' ? 'Đã nộp' : 'Đang làm'}
+                              {result.status === 'completed' ? tr('Đã nộp', 'Submitted') : tr('Đang làm', 'In progress')}
                             </span>
                           </td>
                           <td className="py-3 px-2.5 text-center whitespace-nowrap">
                             {result.violation_count >= 3 ? (
                               <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800 whitespace-nowrap">
-                                {result.violation_count} (Đình chỉ)
+                                {tr(`${result.violation_count} (Đình chỉ)`, `${result.violation_count} (Suspended)`)}
                               </span>
                             ) : result.violation_count > 0 ? (
                               <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800 whitespace-nowrap">
@@ -1735,7 +1823,7 @@ export default function TeacherExamDetailPage() {
                             )}
                           </td>
                           <td className="py-3 px-2.5 text-slate-500 dark:text-slate-400 text-xs tabular-nums whitespace-nowrap">
-                            {result.submitted_at ? new Date(result.submitted_at).toLocaleString('vi-VN') : '—'}
+                            {result.submitted_at ? new Date(result.submitted_at).toLocaleString(locale) : '—'}
                           </td>
                           <td className="py-3 px-2.5 text-xs text-slate-500 dark:text-slate-400 max-w-[140px] truncate" title={result.teacher_note || ''}>
                             {result.teacher_note || '—'}
@@ -1746,14 +1834,14 @@ export default function TeacherExamDetailPage() {
                                 onClick={() => setViewingAttemptId(result.attempt_id)}
                                 className="btn-secondary btn-sm text-xs py-1 px-2 text-[#0055B8] dark:text-[#56C8FF]"
                               >
-                                Xem bài
+                                {tr('Xem bài', 'View')}
                               </button>
                               {result.status === 'completed' && (
                                 <button
                                   onClick={() => setEditingAttempt(result)}
                                   className="btn-secondary btn-sm text-xs py-1 px-2"
                                 >
-                                  Sửa điểm
+                                  {tr('Sửa điểm', 'Edit Score')}
                                 </button>
                               )}
                               <button
@@ -1762,10 +1850,14 @@ export default function TeacherExamDetailPage() {
                                   setResettingAttempt(result);
                                 }}
                                 disabled={isEnded}
-                                title={isEnded ? 'Kỳ thi đã kết thúc, không thể xóa lượt thi' : 'Xóa lượt thi để cho sinh viên thi lại'}
+                                title={
+                                  isEnded
+                                    ? tr('Kỳ thi đã kết thúc, không thể xóa lượt thi', 'Exam has ended; attempts cannot be reset')
+                                    : tr('Xóa lượt thi để cho sinh viên thi lại', 'Reset attempt so the student can retake the exam')
+                                }
                                 className="btn-danger-outline btn-sm text-xs py-1 px-2 disabled:opacity-40 disabled:cursor-not-allowed"
                               >
-                                Cho thi lại
+                                {tr('Cho thi lại', 'Reset')}
                               </button>
                             </div>
                           </td>
@@ -1799,44 +1891,50 @@ export default function TeacherExamDetailPage() {
       {showPublishModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-md w-full p-6 space-y-4 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
-            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Xác nhận xuất bản đề thi</h3>
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{tr('Xác nhận xuất bản đề thi', 'Confirm Publish Exam')}</h3>
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              Kiểm tra nhanh thông tin trước khi mở đề cho sinh viên:
+              {tr('Kiểm tra nhanh thông tin trước khi mở đề cho sinh viên:', 'Review the summary before publishing this exam for students:')}
             </p>
             <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3.5 text-xs space-y-1.5">
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500 dark:text-slate-400">Tên đề:</span>
+                <span className="text-slate-500 dark:text-slate-400">{tr('Tên đề:', 'Title:')}</span>
                 <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">{exam.title}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500 dark:text-slate-400">Mã đề:</span>
+                <span className="text-slate-500 dark:text-slate-400">{tr('Mã đề:', 'Code:')}</span>
                 <code className="font-mono font-bold text-indigo-700 dark:text-indigo-300">{exam.exam_code}</code>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500 dark:text-slate-400">Số câu / Tổng điểm:</span>
+                <span className="text-slate-500 dark:text-slate-400">{tr('Số câu / Tổng điểm:', 'Questions / Total Points:')}</span>
                 <span className="font-semibold text-slate-900 dark:text-slate-100">
-                  {questions.length} câu ({totalExamPoints.toFixed(1)} điểm)
+                  {tr(
+                    `${questions.length} câu (${totalExamPoints.toFixed(1)} điểm)`,
+                    `${questions.length} Qs (${totalExamPoints.toFixed(1)} pts)`
+                  )}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500 dark:text-slate-400">Đối tượng:</span>
+                <span className="text-slate-500 dark:text-slate-400">{tr('Đối tượng:', 'Audience:')}</span>
                 <span className="font-semibold text-slate-900 dark:text-slate-100">
-                  {assignedClass ? `${assignedClass.name} (${assignedClass.code})` : 'Công khai tất cả sinh viên'}
+                  {assignedClass ? `${assignedClass.name} (${assignedClass.code})` : tr('Công khai tất cả sinh viên', 'Public for all students')}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500 dark:text-slate-400">Thời lượng:</span>
-                <span className="font-semibold text-slate-900 dark:text-slate-100">{exam.duration} phút</span>
+                <span className="text-slate-500 dark:text-slate-400">{tr('Thời lượng:', 'Duration:')}</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">{tr(`${exam.duration} phút`, `${exam.duration} min`)}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-500 dark:text-slate-400">Khung giờ mở:</span>
+                <span className="text-slate-500 dark:text-slate-400">{tr('Khung giờ mở:', 'Open Window:')}</span>
                 <span className="text-slate-800 dark:text-slate-200 text-right">
-                  {new Date(exam.start_time).toLocaleString('vi-VN')} &rarr; {new Date(exam.end_time).toLocaleString('vi-VN')}
+                  {new Date(exam.start_time).toLocaleString(locale)} &rarr; {new Date(exam.end_time).toLocaleString(locale)}
                 </span>
               </div>
             </div>
             <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded p-2.5">
-              Lưu ý: Sau khi xuất bản, câu hỏi sẽ được khóa cố định để đảm bảo công bằng. Nếu sau này muốn sửa đổi cho ca khác, bạn chỉ cần bấm &ldquo;Dùng lại đề này&rdquo;.
+              {tr(
+                'Lưu ý: Sau khi xuất bản, câu hỏi sẽ được khóa cố định để đảm bảo công bằng. Nếu sau này muốn sửa đổi cho ca khác, bạn chỉ cần bấm "Dùng lại đề này".',
+                'Note: Once published, questions are locked to ensure fairness. To make edits for another session later, simply click "Reuse Exam".'
+              )}
             </p>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
               <button
@@ -1845,7 +1943,7 @@ export default function TeacherExamDetailPage() {
                 disabled={publishing}
                 className="btn-secondary"
               >
-                Để sau
+                {tr('Để sau', 'Not Now')}
               </button>
               <button
                 type="button"
@@ -1853,7 +1951,7 @@ export default function TeacherExamDetailPage() {
                 disabled={publishing}
                 className="btn-primary"
               >
-                {publishing ? <Spinner size="sm" /> : null} Xác nhận xuất bản
+                {publishing ? <Spinner size="sm" /> : null} {tr('Xác nhận xuất bản', 'Confirm Publish')}
               </button>
             </div>
           </div>
@@ -1868,7 +1966,7 @@ export default function TeacherExamDetailPage() {
           onClose={() => setShowEditExamModal(false)}
           onUpdated={(updated) => {
             setExam(updated);
-            showToast('Đã cập nhật thông tin đề thi');
+            showToast(tr('Đã cập nhật thông tin đề thi', 'Exam details updated'));
           }}
           onRequestClone={() => {
             setShowEditExamModal(false);
@@ -1881,13 +1979,25 @@ export default function TeacherExamDetailPage() {
       {showDeleteExamModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-md w-full p-6 space-y-4 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
-            <h3 className="text-lg font-bold text-red-600">Xác nhận xóa đề thi</h3>
+            <h3 className="text-lg font-bold text-red-600">{tr('Xác nhận xóa đề thi', 'Confirm Delete Exam')}</h3>
             <p className="text-sm text-slate-600">
-              Bạn có chắc chắn muốn xóa vĩnh viễn đề thi{' '}
-              <span className="font-semibold text-slate-900">{exam.title}</span> (Mã: {exam.exam_code})?
+              {isEn ? (
+                <>
+                  Are you sure you want to permanently delete exam{' '}
+                  <span className="font-semibold text-slate-900">{exam.title}</span> (Code: {exam.exam_code})?
+                </>
+              ) : (
+                <>
+                  Bạn có chắc chắn muốn xóa vĩnh viễn đề thi{' '}
+                  <span className="font-semibold text-slate-900">{exam.title}</span> (Mã: {exam.exam_code})?
+                </>
+              )}
             </p>
             <p className="text-xs text-red-600 bg-red-50 p-2.5 rounded border border-red-200">
-              Cảnh báo: Hành động này sẽ xóa toàn bộ câu hỏi, kết quả làm bài và đơn phúc khảo của đề thi này.
+              {tr(
+                'Cảnh báo: Hành động này sẽ xóa toàn bộ câu hỏi, kết quả làm bài và đơn phúc khảo của đề thi này.',
+                'Warning: This will permanently delete all questions, attempt results, and grade appeals for this exam.'
+              )}
             </p>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <button
@@ -1896,7 +2006,7 @@ export default function TeacherExamDetailPage() {
                 disabled={deleteExamLoading}
                 className="btn-secondary"
               >
-                Hủy bỏ
+                {tr('Hủy bỏ', 'Cancel')}
               </button>
               <button
                 type="button"
@@ -1904,7 +2014,7 @@ export default function TeacherExamDetailPage() {
                 disabled={deleteExamLoading}
                 className="btn-danger"
               >
-                {deleteExamLoading ? 'Đang xóa...' : 'Xóa vĩnh viễn'}
+                {deleteExamLoading ? tr('Đang xóa...', 'Deleting...') : tr('Xóa vĩnh viễn', 'Delete Permanently')}
               </button>
             </div>
           </div>
@@ -1924,8 +2034,8 @@ export default function TeacherExamDetailPage() {
       {/* Modal: Bulk Import Questions with Live Preview */}
       {showBulkModal && (
         <BulkQuestionImportModal
-          title="Dán nhanh nhiều câu hỏi vào đề thi"
-          submitLabel="Thêm vào đề"
+          title={tr('Dán nhanh nhiều câu hỏi vào đề thi', 'Bulk Paste Questions into Exam')}
+          submitLabel={tr('Thêm vào đề', 'Add to Exam')}
           onImport={handleBulkImport}
           onClose={() => setShowBulkModal(false)}
           importing={bulkImporting}
@@ -1943,7 +2053,7 @@ export default function TeacherExamDetailPage() {
             if (!opts?.keepOpen) {
               setShowReuseModal(false);
             }
-            showToast(`Đã thêm ${copiedList.length} câu hỏi vào đề thi.`);
+            showToast(tr(`Đã thêm ${copiedList.length} câu hỏi vào đề thi.`, `Added ${copiedList.length} question(s) to the exam.`));
           }}
         />
       )}
@@ -1963,7 +2073,7 @@ export default function TeacherExamDetailPage() {
           maxPoints={totalExamPoints}
           onClose={() => setEditingAttempt(null)}
           onUpdated={() => {
-            showToast('Đã cập nhật điểm thi thành công');
+            showToast(tr('Đã cập nhật điểm thi thành công', 'Score updated successfully'));
             fetchScores();
           }}
         />
@@ -1973,13 +2083,25 @@ export default function TeacherExamDetailPage() {
       {resettingAttempt && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-md w-full p-6 space-y-4 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
-            <h3 className="text-base font-bold text-red-600">Xác nhận cho thi lại (Xóa lượt thi)</h3>
+            <h3 className="text-base font-bold text-red-600">{tr('Xác nhận cho thi lại (Xóa lượt thi)', 'Confirm Attempt Reset')}</h3>
             <p className="text-sm text-slate-600">
-              Bạn có chắc chắn muốn xóa toàn bộ câu trả lời và kết quả lượt thi của thí sinh{' '}
-              <span className="font-semibold text-slate-900">{resettingAttempt.full_name}</span>?
+              {isEn ? (
+                <>
+                  Are you sure you want to delete all answers and results for{' '}
+                  <span className="font-semibold text-slate-900">{resettingAttempt.full_name}</span>?
+                </>
+              ) : (
+                <>
+                  Bạn có chắc chắn muốn xóa toàn bộ câu trả lời và kết quả lượt thi của thí sinh{' '}
+                  <span className="font-semibold text-slate-900">{resettingAttempt.full_name}</span>?
+                </>
+              )}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded border border-slate-200 dark:border-slate-700">
-              Sau khi xóa, sinh viên sẽ được làm lại bài thi từ đầu như một lượt thi hoàn toàn mới.
+              {tr(
+                'Sau khi xóa, sinh viên sẽ được làm lại bài thi từ đầu như một lượt thi hoàn toàn mới.',
+                'After resetting, the student can retake the exam from scratch as a fresh attempt.'
+              )}
             </p>
             {resetError && (
               <div className="rounded bg-red-50 dark:bg-rose-950/40 p-3 text-xs text-red-700 dark:text-rose-300 border border-red-200 dark:border-rose-800">
@@ -1993,7 +2115,7 @@ export default function TeacherExamDetailPage() {
                 disabled={resetLoading}
                 className="btn-secondary"
               >
-                Hủy
+                {tr('Hủy', 'Cancel')}
               </button>
               <button
                 type="button"
@@ -2001,7 +2123,7 @@ export default function TeacherExamDetailPage() {
                 disabled={resetLoading}
                 className="btn-danger"
               >
-                {resetLoading ? 'Đang xử lý...' : 'Xác nhận xóa lượt thi'}
+                {resetLoading ? tr('Đang xử lý...', 'Processing...') : tr('Xác nhận xóa lượt thi', 'Confirm Reset')}
               </button>
             </div>
           </div>

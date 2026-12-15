@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useLanguage } from '../../contexts/useLanguage';
 import { studentAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 
@@ -10,9 +11,12 @@ export default function ExamResultPage() {
   const { attempt_id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const { locale, tr } = useLanguage();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const resolveMessage = (msg) => (msg && typeof msg === 'object' ? tr(msg.vi, msg.en) : msg);
 
   useEffect(() => {
     let active = true;
@@ -25,7 +29,14 @@ export default function ExamResultPage() {
         const { data: d } = await studentAPI.getResult(attempt_id);
         if (active) setData(d);
       } catch (err) {
-        if (active) setError(err.response?.data?.error || 'Không thể tải kết quả bài thi');
+        if (active) {
+          setError(
+            err.response?.data?.error || {
+              vi: 'Không thể tải kết quả bài thi',
+              en: 'Unable to load exam results.',
+            }
+          );
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -41,9 +52,9 @@ export default function ExamResultPage() {
   if (error) {
     return (
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-red-200 dark:border-rose-900/60 text-center py-12 px-6 max-w-md mx-auto shadow-sm">
-        <p className="text-red-700 dark:text-rose-300 font-medium text-sm">{error}</p>
+        <p className="text-red-700 dark:text-rose-300 font-medium text-sm">{resolveMessage(error)}</p>
         <button onClick={() => navigate('/student')} className="btn-primary mt-4">
-          Quay về trang chủ
+          {tr('Quay về trang chủ', 'Back to Home')}
         </button>
       </div>
     );
@@ -52,9 +63,11 @@ export default function ExamResultPage() {
   if (!data || !data.attempt) {
     return (
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 text-center py-12 px-6 max-w-md mx-auto shadow-sm">
-        <p className="text-slate-600 dark:text-slate-300 font-medium text-sm">Không có dữ liệu kết quả bài thi.</p>
+        <p className="text-slate-600 dark:text-slate-300 font-medium text-sm">
+          {tr('Không có dữ liệu kết quả bài thi.', 'No exam result data available.')}
+        </p>
         <button onClick={() => navigate('/student')} className="btn-primary mt-4">
-          Quay về trang chủ
+          {tr('Quay về trang chủ', 'Back to Home')}
         </button>
       </div>
     );
@@ -71,18 +84,31 @@ export default function ExamResultPage() {
     <div className="space-y-6">
       {(location.state?.violationNotice || attempt.violation_count >= 3) && (
         <div className="rounded-lg bg-red-50 dark:bg-rose-950/40 border border-red-300 dark:border-rose-800 p-4 text-sm text-red-800 dark:text-rose-200 space-y-1">
-          <p className="font-bold text-red-900 dark:text-rose-100">Thông báo từ ban giám thị / phòng thi:</p>
-          <p>{location.state?.violationNotice || 'Bài thi đã bị khóa và thu bài tự động do phát hiện rời khỏi màn hình làm bài thi 3 lần.'}</p>
+          <p className="font-bold text-red-900 dark:text-rose-100">
+            {tr('Thông báo từ ban giám thị / phòng thi:', 'Proctoring / Exam Room Notice:')}
+          </p>
+          <p>
+            {resolveMessage(location.state?.violationNotice) ||
+              tr(
+                'Bài thi đã bị khóa và thu bài tự động do phát hiện rời khỏi màn hình làm bài thi 3 lần.',
+                'The exam was automatically locked and submitted after leaving the exam screen 3 times.'
+              )}
+          </p>
         </div>
       )}
 
       {location.state?.lateSubmissionNotice && (
         <div className="rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 p-4 text-sm text-amber-900 dark:text-amber-200 space-y-1">
-          <p className="font-bold text-amber-950 dark:text-amber-100">Lưu ý thời điểm nộp bài:</p>
-          <p>{location.state.lateSubmissionNotice}</p>
+          <p className="font-bold text-amber-950 dark:text-amber-100">
+            {tr('Lưu ý thời điểm nộp bài:', 'Submission Timing Notice:')}
+          </p>
+          <p>{resolveMessage(location.state.lateSubmissionNotice)}</p>
           {location.state.unappliedAnswersCount > 0 && (
             <p className="text-xs text-amber-800 dark:text-amber-300">
-              Có {location.state.unappliedAnswersCount} đáp án gửi kèm lúc nộp trễ không được ghi nhận do đã quá thời gian ân hạn.
+              {tr(
+                `Có ${location.state.unappliedAnswersCount} đáp án gửi kèm lúc nộp trễ không được ghi nhận do đã quá thời gian ân hạn.`,
+                `${location.state.unappliedAnswersCount} ${location.state.unappliedAnswersCount === 1 ? 'answer' : 'answers'} sent with the late submission could not be recorded because the grace period had expired.`
+              )}
             </p>
           )}
         </div>
@@ -95,7 +121,7 @@ export default function ExamResultPage() {
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline"
         >
           <span>&larr;</span>
-          <span>Quay lại trang chủ sinh viên</span>
+          <span>{tr('Quay lại trang chủ sinh viên', 'Back to Student Portal')}</span>
         </button>
       </div>
 
@@ -113,27 +139,29 @@ export default function ExamResultPage() {
           <div className="space-y-2.5 flex-1 min-w-0">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-[10px] font-bold uppercase tracking-wider text-[#FFE84D]">
               <img src="/brand/cmc-icon.png" alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain brightness-0 invert" />
-              <span>CMC UNIVERSITY · PHIẾU KẾT QUẢ THI</span>
+              <span>{tr('CMC UNIVERSITY · PHIẾU KẾT QUẢ THI', 'CMC UNIVERSITY · EXAM SCORE REPORT')}</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-extrabold leading-snug text-white drop-shadow-sm">
               {exam?.title}
             </h1>
             <div className="flex items-center gap-3 flex-wrap text-xs text-sky-100/90">
               <span>
-                Mã đề:{' '}
+                {tr('Mã đề:', 'Exam code:')}{' '}
                 <code className="font-mono font-bold bg-white/15 px-2 py-0.5 rounded-md text-white">
                   {exam?.exam_code}
                 </code>
               </span>
               {attempt.submitted_at && (
-                <span>Nộp lúc: {new Date(attempt.submitted_at).toLocaleString('vi-VN')}</span>
+                <span>
+                  {tr('Nộp lúc:', 'Submitted:')} {new Date(attempt.submitted_at).toLocaleString(locale)}
+                </span>
               )}
             </div>
 
             {/* Accuracy Progress Bar */}
             <div className="pt-2 max-w-sm space-y-1.5">
               <div className="flex items-center justify-between text-xs font-semibold text-sky-100">
-                <span>Tỷ lệ trả lời chính xác</span>
+                <span>{tr('Tỷ lệ trả lời chính xác', 'Answer Accuracy')}</span>
                 <span className="font-mono text-[#FFE84D]">{scorePercent}%</span>
               </div>
               <div className="w-full h-2 rounded-full bg-white/20 overflow-hidden">
@@ -147,12 +175,14 @@ export default function ExamResultPage() {
 
           {/* Score Spotlight Pill */}
           <div className="rounded-2xl bg-[#00183D]/55 backdrop-blur-md border border-white/25 px-6 py-5 text-center shadow-xl min-w-[200px] flex-shrink-0">
-            <div className="text-[10px] font-bold uppercase tracking-widest text-sky-200">Điểm đạt được</div>
+            <div className="text-[10px] font-bold uppercase tracking-widest text-sky-200">
+              {tr('Điểm đạt được', 'Score Earned')}
+            </div>
             <div className="mt-1 text-4xl sm:text-5xl font-extrabold text-white tabular-nums leading-none">
               {Number(attempt.score).toFixed(2)}
             </div>
             <div className="mt-1.5 text-xs font-medium text-sky-100/85">
-              trên tổng <strong className="text-[#FFE84D]">{maxScore.toFixed(2)}</strong> điểm
+              {tr('trên tổng', 'out of')} <strong className="text-[#FFE84D]">{maxScore.toFixed(2)}</strong> {tr('điểm', 'pts')}
             </div>
           </div>
         </div>
@@ -161,21 +191,24 @@ export default function ExamResultPage() {
         <div className="relative z-10 grid grid-cols-3 gap-2.5 sm:gap-3 mt-6 pt-5 border-t border-white/15">
           <div className="rounded-xl bg-white/12 backdrop-blur-sm border border-white/15 p-3 text-center">
             <div className="text-xl sm:text-2xl font-extrabold text-emerald-300 tabular-nums">{attempt.correct_count}</div>
-            <div className="text-[11px] text-sky-100/85 mt-0.5">Số câu đúng</div>
+            <div className="text-[11px] text-sky-100/85 mt-0.5">{tr('Số câu đúng', 'Correct')}</div>
           </div>
           <div className="rounded-xl bg-white/12 backdrop-blur-sm border border-white/15 p-3 text-center">
             <div className="text-xl sm:text-2xl font-extrabold text-rose-300 tabular-nums">{wrongAnsweredCount}</div>
-            <div className="text-[11px] text-sky-100/85 mt-0.5">Số câu sai</div>
+            <div className="text-[11px] text-sky-100/85 mt-0.5">{tr('Số câu sai', 'Incorrect')}</div>
           </div>
           <div className="rounded-xl bg-white/12 backdrop-blur-sm border border-white/15 p-3 text-center">
             <div className="text-xl sm:text-2xl font-extrabold text-sky-100 tabular-nums">{skippedCount}</div>
-            <div className="text-[11px] text-sky-100/85 mt-0.5">Bỏ qua</div>
+            <div className="text-[11px] text-sky-100/85 mt-0.5">{tr('Bỏ qua', 'Skipped')}</div>
           </div>
         </div>
 
         {!show_correct_answers && (
           <div className="relative z-10 mt-4 text-xs text-amber-100 bg-amber-500/20 border border-amber-300/40 rounded-xl p-3">
-            Đáp án chuẩn sẽ được hiển thị sau khi kỳ thi chính thức kết thúc thời gian làm bài.
+            {tr(
+              'Đáp án chuẩn sẽ được hiển thị sau khi kỳ thi chính thức kết thúc thời gian làm bài.',
+              'Correct answers will be revealed once the exam session has officially ended.'
+            )}
           </div>
         )}
       </div>
@@ -184,9 +217,11 @@ export default function ExamResultPage() {
       {answers && answers.length > 0 && (
         <div className="max-w-3xl mx-auto space-y-4">
           <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm uppercase tracking-wide">
-            Chi tiết các câu hỏi
+            {tr('Chi tiết các câu hỏi', 'Question Breakdown')}
             {!show_correct_answers && (
-              <span className="text-xs font-normal text-slate-400 dark:text-slate-500 ml-2">(Chưa mở đáp án đúng)</span>
+              <span className="text-xs font-normal text-slate-400 dark:text-slate-500 ml-2">
+                {tr('(Chưa mở đáp án đúng)', '(Answer key locked)')}
+              </span>
             )}
           </h3>
 
@@ -212,7 +247,9 @@ export default function ExamResultPage() {
                     </span>
                     <div className="flex-1">
                       <p className="font-medium text-slate-900 dark:text-slate-100 text-sm">{a.prompt}</p>
-                      <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Trọng số: {a.points} điểm</p>
+                      <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
+                        {tr('Trọng số:', 'Weight:')} {a.points} {tr('điểm', 'pts')}
+                      </p>
                     </div>
                     {canReveal ? (
                       <span className="text-xs font-semibold">
@@ -224,7 +261,7 @@ export default function ExamResultPage() {
                       </span>
                     ) : (
                       <span className="rounded px-2 py-0.5 text-[11px] font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                        Chưa mở đáp án
+                        {tr('Chưa mở đáp án', 'Key locked')}
                       </span>
                     )}
                   </div>
@@ -263,18 +300,26 @@ export default function ExamResultPage() {
                           <span className="truncate">{a[field]}</span>
                           {isChosen && (
                             <span className="ml-auto text-xs font-medium">
-                              {canReveal ? (isCorrect ? '(Đúng)' : '(Bạn chọn)') : '(Bạn chọn)'}
+                              {canReveal
+                                ? isCorrect
+                                  ? tr('(Đúng)', '(Correct)')
+                                  : tr('(Bạn chọn)', '(Your choice)')
+                                : tr('(Bạn chọn)', '(Your choice)')}
                             </span>
                           )}
                           {isAnswer && !isChosen && (
-                            <span className="ml-auto text-xs text-emerald-700 font-semibold">(Đáp án)</span>
+                            <span className="ml-auto text-xs text-emerald-700 font-semibold">
+                              {tr('(Đáp án)', '(Answer)')}
+                            </span>
                           )}
                         </div>
                       );
                     })}
                   </div>
                   {isUnanswered && (
-                    <p className="text-xs text-slate-400 mt-2 italic">Câu hỏi này chưa được trả lời</p>
+                    <p className="text-xs text-slate-400 mt-2 italic">
+                      {tr('Câu hỏi này chưa được trả lời', 'This question was not answered')}
+                    </p>
                   )}
                 </div>
               );
@@ -285,7 +330,7 @@ export default function ExamResultPage() {
 
       <div className="text-center pt-4 pb-8">
         <button onClick={() => navigate('/student')} className="btn-secondary">
-          Quay lại trang chủ
+          {tr('Quay lại trang chủ', 'Back to Home')}
         </button>
       </div>
     </div>

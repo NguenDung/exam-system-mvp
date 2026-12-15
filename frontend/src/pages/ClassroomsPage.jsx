@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
+import { useLanguage } from '../contexts/useLanguage';
 import { classroomAPI } from '../api/endpoints';
 import PaginationBar from '../components/PaginationBar';
 import { PageBannerHeader, CmcBannerPattern } from '../components/CmcBrand';
@@ -8,6 +9,11 @@ import { getClassBannerGradient } from '../utils/classTheme';
 
 export default function ClassroomsPage() {
   const { user } = useAuth();
+  const { locale, tr } = useLanguage();
+  const trRef = useRef(tr);
+  useEffect(() => {
+    trRef.current = tr;
+  }, [tr]);
   const navigate = useNavigate();
   const isTeacher = user?.role === 'teacher';
 
@@ -48,7 +54,7 @@ export default function ClassroomsPage() {
       setClasses(list);
       setPagination(data.pagination || { page: targetPage, page_size: 20, total: list.length, total_pages: 1 });
     } catch (err) {
-      setError(err.response?.data?.error || 'Không thể tải danh sách lớp học');
+      setError(err.response?.data?.error || trRef.current('Không thể tải danh sách lớp học', 'Failed to load classrooms'));
     } finally {
       setLoading(false);
     }
@@ -77,7 +83,7 @@ export default function ClassroomsPage() {
   const handleCreateClass = async (e) => {
     e.preventDefault();
     if (!newClassName.trim()) {
-      setModalError('Tên lớp học không được để trống');
+      setModalError(tr('Tên lớp học không được để trống', 'Class name is required'));
       return;
     }
     try {
@@ -92,10 +98,15 @@ export default function ClassroomsPage() {
       setShowCreateModal(false);
       setNewClassName('');
       setNewClassDesc('');
-      setSuccess(`Đã tạo lớp học "${data.class.name}" với mã tham gia: ${data.class.code}`);
+      setSuccess(
+        tr(
+          `Đã tạo lớp học "${data.class.name}" với mã tham gia: ${data.class.code}`,
+          `Created class "${data.class.name}" with join code: ${data.class.code}`
+        )
+      );
       fetchClasses();
     } catch (err) {
-      setModalError(err.response?.data?.error || 'Không thể tạo lớp học');
+      setModalError(err.response?.data?.error || tr('Không thể tạo lớp học', 'Failed to create class'));
     } finally {
       setCreating(false);
     }
@@ -104,7 +115,7 @@ export default function ClassroomsPage() {
   const handleEditClass = async (e) => {
     e.preventDefault();
     if (!editName.trim()) {
-      setModalError('Tên lớp học không được để trống');
+      setModalError(tr('Tên lớp học không được để trống', 'Class name is required'));
       return;
     }
     try {
@@ -117,27 +128,34 @@ export default function ClassroomsPage() {
         description: editDesc.trim(),
       });
       setEditingClass(null);
-      setSuccess('Cập nhật thông tin lớp học thành công');
+      setSuccess(tr('Cập nhật thông tin lớp học thành công', 'Class details updated successfully'));
       fetchClasses();
     } catch (err) {
-      setModalError(err.response?.data?.error || 'Không thể cập nhật lớp học');
+      setModalError(err.response?.data?.error || tr('Không thể cập nhật lớp học', 'Failed to update class'));
     } finally {
       setUpdating(false);
     }
   };
 
   const handleDeleteClass = async (cls) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa lớp học "${cls.name}"? Toàn bộ danh sách thành viên sẽ bị giải tán.`)) {
+    if (
+      !window.confirm(
+        tr(
+          `Bạn có chắc chắn muốn xóa lớp học "${cls.name}"? Toàn bộ danh sách thành viên sẽ bị giải tán.`,
+          `Are you sure you want to delete class "${cls.name}"? All enrolled members will be removed.`
+        )
+      )
+    ) {
       return;
     }
     try {
       setError('');
       setSuccess('');
       await classroomAPI.delete(cls.id);
-      setSuccess(`Đã xóa lớp học "${cls.name}"`);
+      setSuccess(tr(`Đã xóa lớp học "${cls.name}"`, `Deleted class "${cls.name}"`));
       setClasses((prev) => prev.filter((c) => c.id !== cls.id));
     } catch (err) {
-      setError(err.response?.data?.error || 'Không thể xóa lớp học');
+      setError(err.response?.data?.error || tr('Không thể xóa lớp học', 'Failed to delete class'));
     }
   };
 
@@ -145,7 +163,7 @@ export default function ClassroomsPage() {
     e.preventDefault();
     const code = joinCode.trim().toUpperCase();
     if (!code) {
-      setModalError('Vui lòng nhập mã lớp học');
+      setModalError(tr('Vui lòng nhập mã lớp học', 'Please enter a class code'));
       return;
     }
     try {
@@ -156,10 +174,18 @@ export default function ClassroomsPage() {
       const { data } = await classroomAPI.join(code);
       setShowJoinModal(false);
       setJoinCode('');
-      setSuccess(`Đã tham gia lớp học "${data.class.name}" thành công`);
+      setSuccess(
+        tr(
+          `Đã tham gia lớp học "${data.class.name}" thành công`,
+          `Successfully joined class "${data.class.name}"`
+        )
+      );
       fetchClasses();
     } catch (err) {
-      setModalError(err.response?.data?.error || 'Không thể tham gia lớp học. Kiểm tra lại mã lớp.');
+      setModalError(
+        err.response?.data?.error ||
+          tr('Không thể tham gia lớp học. Kiểm tra lại mã lớp.', 'Failed to join class. Please check the class code.')
+      );
     } finally {
       setJoining(false);
     }
@@ -169,12 +195,18 @@ export default function ClassroomsPage() {
     <div className="space-y-6">
       {/* CMC Page Banner Header */}
       <PageBannerHeader
-        eyebrow="CMC UNIVERSITY · HỌC PHẦN"
-        title={isTeacher ? 'Lớp học phần' : 'Lớp học của tôi'}
+        eyebrow={tr('CMC UNIVERSITY · HỌC PHẦN', 'CMC UNIVERSITY · COURSES')}
+        title={isTeacher ? tr('Lớp học phần', 'Course Classes') : tr('Lớp học của tôi', 'My Classes')}
         description={
           isTeacher
-            ? 'Tổ chức sinh viên theo lớp học phần, cấp phát mã tham gia và gán đề thi theo từng lớp.'
-            : 'Danh sách các lớp học phần bạn đã tham gia để làm bài kiểm tra và theo dõi đề thi.'
+            ? tr(
+                'Tổ chức sinh viên theo lớp học phần, cấp phát mã tham gia và gán đề thi theo từng lớp.',
+                'Organize students by course class, issue join codes, and assign exams per class.'
+              )
+            : tr(
+                'Danh sách các lớp học phần bạn đã tham gia để làm bài kiểm tra và theo dõi đề thi.',
+                'Course classes you have joined to take exams and track upcoming assessments.'
+              )
         }
         icon={
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.85}>
@@ -190,7 +222,7 @@ export default function ClassroomsPage() {
               }}
               className="btn-primary"
             >
-              + Tạo lớp học mới
+              {tr('+ Tạo lớp học mới', '+ Create New Class')}
             </button>
           ) : (
             <button
@@ -200,7 +232,7 @@ export default function ClassroomsPage() {
               }}
               className="btn-primary"
             >
-              + Tham gia lớp học
+              {tr('+ Tham gia lớp học', '+ Join Class')}
             </button>
           )
         }
@@ -221,13 +253,19 @@ export default function ClassroomsPage() {
       {/* Class List */}
       {loading ? (
         <div className="py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
-          Đang tải danh sách lớp học...
+          {tr('Đang tải danh sách lớp học...', 'Loading classes...')}
         </div>
       ) : classes.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 p-8 rounded-xl border border-slate-200 dark:border-slate-800 text-center text-slate-500 dark:text-slate-400 text-sm shadow-sm">
           {isTeacher
-            ? 'Bạn chưa tạo lớp học nào. Hãy nhấn "Tạo lớp học mới" để bắt đầu.'
-            : 'Bạn chưa tham gia lớp học nào. Nhập mã lớp do giảng viên cung cấp để tham gia.'}
+            ? tr(
+                'Bạn chưa tạo lớp học nào. Hãy nhấn "Tạo lớp học mới" để bắt đầu.',
+                'You have not created any classes yet. Click "Create New Class" to get started.'
+              )
+            : tr(
+                'Bạn chưa tham gia lớp học nào. Nhập mã lớp do giảng viên cung cấp để tham gia.',
+                'You have not joined any classes yet. Enter the class code provided by your lecturer to enroll.'
+              )}
         </div>
       ) : (
         <>
@@ -257,9 +295,9 @@ export default function ClassroomsPage() {
                           handleCopyCode(cls.code);
                         }}
                         className="text-[11px] font-semibold bg-white/15 hover:bg-white/25 backdrop-blur-md text-white border border-white/20 px-2 py-0.5 rounded-md transition-colors"
-                        title="Sao chép mã lớp"
+                        title={tr('Sao chép mã lớp', 'Copy class code')}
                       >
-                        {copiedCode === cls.code ? '✓ Đã chép' : 'Chép mã'}
+                        {copiedCode === cls.code ? tr('✓ Đã chép', '✓ Copied') : tr('Chép mã', 'Copy code')}
                       </button>
                     </div>
                     <div className="relative z-10">
@@ -268,7 +306,7 @@ export default function ClassroomsPage() {
                       </h3>
                       {!isTeacher && cls.teacher_name && (
                         <p className="text-[11px] text-sky-100/90 font-medium truncate mt-0.5">
-                          GV: {cls.teacher_name}
+                          {tr('GV:', 'Lecturer:')} {cls.teacher_name}
                         </p>
                       )}
                     </div>
@@ -276,18 +314,20 @@ export default function ClassroomsPage() {
 
                   <div className="p-4 pb-3">
                     <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 min-h-[32px]">
-                      {cls.description || 'Chưa có mô tả cho lớp học phần này.'}
+                      {cls.description || tr('Chưa có mô tả cho lớp học phần này.', 'No description provided for this course class.')}
                     </p>
 
                     <div className="flex items-center gap-4 text-xs text-slate-600 dark:text-slate-400 pt-3 mt-3 border-t border-slate-100 dark:border-[#182A46]">
                       <div className="flex items-center gap-1">
-                        <span className="font-bold text-[#0055B8] dark:text-[#56C8FF]">{cls.member_count}</span> sinh viên
+                        <span className="font-bold text-[#0055B8] dark:text-[#56C8FF]">{cls.member_count}</span>{' '}
+                        {tr('sinh viên', cls.member_count === 1 ? 'student' : 'students')}
                       </div>
                       <div className="flex items-center gap-1">
-                        <span className="font-bold text-[#0055B8] dark:text-[#56C8FF]">{cls.exam_count}</span> đề thi
+                        <span className="font-bold text-[#0055B8] dark:text-[#56C8FF]">{cls.exam_count}</span>{' '}
+                        {tr('đề thi', cls.exam_count === 1 ? 'exam' : 'exams')}
                       </div>
                       <div className="text-slate-400 text-[11px] ml-auto">
-                        {new Date(cls.created_at).toLocaleDateString('vi-VN')}
+                        {new Date(cls.created_at).toLocaleDateString(locale)}
                       </div>
                     </div>
                   </div>
@@ -299,7 +339,7 @@ export default function ClassroomsPage() {
                     onClick={() => navigate(`/classes/${cls.id}`)}
                     className="btn-primary btn-sm"
                   >
-                    Vào lớp học &rarr;
+                    {tr('Vào lớp học', 'Open Class')} &rarr;
                   </button>
 
                   {isTeacher && (
@@ -314,7 +354,7 @@ export default function ClassroomsPage() {
                         }}
                         className="text-xs text-slate-600 dark:text-slate-300 hover:text-[#0055B8] dark:hover:text-[#56C8FF] font-semibold"
                       >
-                        Sửa
+                        {tr('Sửa', 'Edit')}
                       </button>
                       <span className="text-slate-300 dark:text-slate-700">|</span>
                       <button
@@ -322,7 +362,7 @@ export default function ClassroomsPage() {
                         onClick={() => handleDeleteClass(cls)}
                         className="text-xs text-rose-600 dark:text-rose-400 hover:underline font-semibold"
                       >
-                        Xóa
+                        {tr('Xóa', 'Delete')}
                       </button>
                     </div>
                   )}
@@ -348,17 +388,23 @@ export default function ClassroomsPage() {
             </div>
             <div>
               <div className="text-sm font-bold text-[#002B5C] dark:text-slate-100 group-hover:text-[#0055B8] dark:group-hover:text-[#56C8FF] transition-colors">
-                {isTeacher ? 'Tạo lớp học phần mới' : 'Tham gia lớp học bằng mã'}
+                {isTeacher ? tr('Tạo lớp học phần mới', 'Create New Course Class') : tr('Tham gia lớp học bằng mã', 'Join Class with Code')}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-[220px] leading-relaxed">
                 {isTeacher
-                  ? 'Khởi tạo không gian lớp mới để quản lý sinh viên, giao đề thi và sổ điểm.'
-                  : 'Nhập mã lớp do giảng viên cung cấp để đồng bộ đề thi và lịch thi ngay.'}
+                  ? tr(
+                      'Khởi tạo không gian lớp mới để quản lý sinh viên, giao đề thi và sổ điểm.',
+                      'Set up a new class workspace to manage students, assign exams, and track grades.'
+                    )
+                  : tr(
+                      'Nhập mã lớp do giảng viên cung cấp để đồng bộ đề thi và lịch thi ngay.',
+                      'Enter the join code from your lecturer to sync exams and schedules right away.'
+                    )}
               </p>
             </div>
           </button>
         </div>
-        <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel="lớp học" loading={loading} />
+        <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel={tr('lớp học', 'classes')} loading={loading} />
         </>
       )}
 
@@ -366,7 +412,7 @@ export default function ClassroomsPage() {
       {showCreateModal && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-md w-full p-6 space-y-4 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Tạo lớp học mới</h2>
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">{tr('Tạo lớp học mới', 'Create New Class')}</h2>
             {modalError && (
               <div className="p-2.5 bg-red-50 dark:bg-rose-950/40 border border-red-200 dark:border-rose-800 text-red-700 dark:text-rose-300 text-xs rounded">
                 {modalError}
@@ -375,12 +421,12 @@ export default function ClassroomsPage() {
             <form onSubmit={handleCreateClass} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
-                  Tên lớp học *
+                  {tr('Tên lớp học *', 'Class Name *')}
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="Ví dụ: Lập trình Go chuyên sâu - K18"
+                  placeholder={tr('Ví dụ: Lập trình Go chuyên sâu - K18', 'e.g., Advanced Go Programming - K18')}
                   value={newClassName}
                   onChange={(e) => setNewClassName(e.target.value)}
                   className="w-full text-sm px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-blue-500 focus:outline-none"
@@ -388,11 +434,11 @@ export default function ClassroomsPage() {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
-                  Mô tả lớp học
+                  {tr('Mô tả lớp học', 'Class Description')}
                 </label>
                 <textarea
                   rows={3}
-                  placeholder="Mô tả nội dung học phần, ca học hoặc yêu cầu..."
+                  placeholder={tr('Mô tả nội dung học phần, ca học hoặc yêu cầu...', 'Describe course syllabus, schedule, or requirements...')}
                   value={newClassDesc}
                   onChange={(e) => setNewClassDesc(e.target.value)}
                   className="w-full text-sm px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-blue-500 focus:outline-none"
@@ -404,14 +450,14 @@ export default function ClassroomsPage() {
                   onClick={() => setShowCreateModal(false)}
                   className="btn-secondary text-xs px-3 py-2"
                 >
-                  Hủy
+                  {tr('Hủy', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={creating}
                   className="btn-primary text-xs px-4 py-2"
                 >
-                  {creating ? 'Đang tạo...' : 'Tạo lớp'}
+                  {creating ? tr('Đang tạo...', 'Creating...') : tr('Tạo lớp', 'Create Class')}
                 </button>
               </div>
             </form>
@@ -423,7 +469,7 @@ export default function ClassroomsPage() {
       {editingClass && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-md w-full p-6 space-y-4 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Chỉnh sửa lớp học</h2>
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">{tr('Chỉnh sửa lớp học', 'Edit Class')}</h2>
             {modalError && (
               <div className="p-2.5 bg-red-50 dark:bg-rose-950/40 border border-red-200 dark:border-rose-800 text-red-700 dark:text-rose-300 text-xs rounded">
                 {modalError}
@@ -432,7 +478,7 @@ export default function ClassroomsPage() {
             <form onSubmit={handleEditClass} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
-                  Tên lớp học *
+                  {tr('Tên lớp học *', 'Class Name *')}
                 </label>
                 <input
                   type="text"
@@ -444,7 +490,7 @@ export default function ClassroomsPage() {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
-                  Mô tả lớp học
+                  {tr('Mô tả lớp học', 'Class Description')}
                 </label>
                 <textarea
                   rows={3}
@@ -459,14 +505,14 @@ export default function ClassroomsPage() {
                   onClick={() => setEditingClass(null)}
                   className="btn-secondary text-xs px-3 py-2"
                 >
-                  Hủy
+                  {tr('Hủy', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={updating}
                   className="btn-primary text-xs px-4 py-2"
                 >
-                  {updating ? 'Đang lưu...' : 'Lưu thay đổi'}
+                  {updating ? tr('Đang lưu...', 'Saving...') : tr('Lưu thay đổi', 'Save Changes')}
                 </button>
               </div>
             </form>
@@ -478,9 +524,12 @@ export default function ClassroomsPage() {
       {showJoinModal && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-sm w-full p-6 space-y-4 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Tham gia lớp học</h2>
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">{tr('Tham gia lớp học', 'Join Class')}</h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Nhập mã gồm 6 ký tự được giảng viên phụ trách cung cấp để ghi danh vào lớp.
+              {tr(
+                'Nhập mã gồm 6 ký tự được giảng viên phụ trách cung cấp để ghi danh vào lớp.',
+                'Enter the 6-character code provided by your lecturer to enroll in the class.'
+              )}
             </p>
             {modalError && (
               <div className="p-2.5 bg-red-50 dark:bg-rose-950/40 border border-red-200 dark:border-rose-800 text-red-700 dark:text-rose-300 text-xs rounded">
@@ -490,13 +539,13 @@ export default function ClassroomsPage() {
             <form onSubmit={handleJoinClass} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
-                  Mã lớp học (6 ký tự) *
+                  {tr('Mã lớp học (6 ký tự) *', 'Class Code (6 characters) *')}
                 </label>
                 <input
                   type="text"
                   required
                   maxLength={6}
-                  placeholder="Ví dụ: K8M2P4"
+                  placeholder={tr('Ví dụ: K8M2P4', 'e.g., K8M2P4')}
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                   className="w-full text-center tracking-widest font-mono text-lg uppercase px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-blue-500 focus:outline-none"
@@ -508,14 +557,14 @@ export default function ClassroomsPage() {
                   onClick={() => setShowJoinModal(false)}
                   className="btn-secondary text-xs px-3 py-2"
                 >
-                  Hủy
+                  {tr('Hủy', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={joining}
                   className="btn-primary text-xs px-4 py-2"
                 >
-                  {joining ? 'Đang tham gia...' : 'Tham gia'}
+                  {joining ? tr('Đang tham gia...', 'Joining...') : tr('Tham gia', 'Join')}
                 </button>
               </div>
             </form>

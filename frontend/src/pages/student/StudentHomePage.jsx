@@ -1,21 +1,22 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
+import { useLanguage } from '../../contexts/useLanguage';
 import { studentAPI, scheduleAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import { getServerNowMs } from '../../api/axios';
 import Spinner from '../../components/Spinner';
 import PaginationBar from '../../components/PaginationBar';
 import { CmcHeroBanner, CmcBannerCarousel } from '../../components/CmcBrand';
-import { getTimeGreeting, CMC_SHOWCASE_SLIDES } from '../../utils/classTheme';
+import { getTimeGreeting, getCmcShowcaseSlides } from '../../utils/classTheme';
 
 const STATUS_LABELS = {
-  not_attempted: { label: 'Chưa thi', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700' },
-  open: { label: 'Đang mở', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800' },
-  in_progress: { label: 'Đang làm dở', badgeClass: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800' },
-  submitted: { label: 'Đã nộp bài', badgeClass: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800' },
-  not_started_yet: { label: 'Chưa bắt đầu', badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800' },
-  expired: { label: 'Đã kết thúc', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800' },
-  time_up: { label: 'Hết giờ', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800' },
+  not_attempted: { labelVi: 'Chưa thi', labelEn: 'Not attempted', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700' },
+  open: { labelVi: 'Đang mở', labelEn: 'Open', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800' },
+  in_progress: { labelVi: 'Đang làm dở', labelEn: 'In progress', badgeClass: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800' },
+  submitted: { labelVi: 'Đã nộp bài', labelEn: 'Submitted', badgeClass: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800' },
+  not_started_yet: { labelVi: 'Chưa bắt đầu', labelEn: 'Not started', badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800' },
+  expired: { labelVi: 'Đã kết thúc', labelEn: 'Ended', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800' },
+  time_up: { labelVi: 'Hết giờ', labelEn: 'Time up', badgeClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800' },
 };
 
 function resolveLiveExamStatus(examObj, fallbackStatus, nowMs) {
@@ -49,7 +50,11 @@ function resolveEffectiveAttemptStatus(rawAttemptStatus, attemptObj, examObj, li
 
 export default function StudentHomePage() {
   const { user } = useAuth();
+  const { lang, locale, tr } = useLanguage();
   const navigate = useNavigate();
+
+  const resolveMessage = (msg) => (msg && typeof msg === 'object' ? tr(msg.vi, msg.en) : msg);
+  const showcaseSlides = useMemo(() => getCmcShowcaseSlides(lang), [lang]);
 
   const [quickMode, setQuickMode] = useState('exam'); // 'exam' | 'class'
   const [code, setCode] = useState('');
@@ -98,7 +103,12 @@ export default function StudentHomePage() {
       setAvailableExams(data.exams || []);
       setExamPagination(data.pagination || { page: targetPage, page_size: 20, total: (data.exams || []).length, total_pages: 1 });
     } catch (err) {
-      setAvailableError(err.response?.data?.error || 'Không thể tải danh sách bài thi đang mở.');
+      setAvailableError(
+        err.response?.data?.error || {
+          vi: 'Không thể tải danh sách bài thi đang mở.',
+          en: 'Unable to load the list of available exams.',
+        }
+      );
     } finally {
       setAvailableLoading(false);
     }
@@ -174,7 +184,12 @@ export default function StudentHomePage() {
       setNowMs(getServerNowMs());
       setLookupResult(data);
     } catch (err) {
-      setLookupError(err.response?.data?.error || 'Không tìm thấy đề thi với mã đã nhập');
+      setLookupError(
+        err.response?.data?.error || {
+          vi: 'Không tìm thấy đề thi với mã đã nhập',
+          en: 'No exam found with the entered code.',
+        }
+      );
     } finally {
       setLookupLoading(false);
     }
@@ -193,7 +208,12 @@ export default function StudentHomePage() {
       setJoinClassSuccess(data.class || { name: cleaned });
       fetchDashboardData();
     } catch (err) {
-      setJoinClassError(err.response?.data?.error || 'Không tìm thấy lớp học với mã này. Kiểm tra lại mã lớp hoặc thử tab "Vào thi bằng Mã đề".');
+      setJoinClassError(
+        err.response?.data?.error || {
+          vi: 'Không tìm thấy lớp học với mã này. Kiểm tra lại mã lớp hoặc thử tab "Vào thi bằng Mã đề".',
+          en: 'No class found with this code. Check the class code or try the "Join Exam by Code" tab.',
+        }
+      );
     } finally {
       setJoinClassLoading(false);
     }
@@ -216,7 +236,12 @@ export default function StudentHomePage() {
       }
       setNowMs(getServerNowMs());
       fetchAvailable(examPage);
-      setActionError(payload?.error || 'Không thể bắt đầu bài thi');
+      setActionError(
+        payload?.error || {
+          vi: 'Không thể bắt đầu bài thi',
+          en: 'Unable to start the exam.',
+        }
+      );
       setTimeout(() => setActionError(''), 6000);
     } finally {
       setStartingLoading(false);
@@ -331,24 +356,30 @@ export default function StudentHomePage() {
     <div className="space-y-6">
       {/* CMC / CUni Student Hero Banner */}
       <CmcHeroBanner
-        eyebrow="MÃ TRƯỜNG: CMC · CỔNG SINH VIÊN"
-        title={`${getTimeGreeting()},`}
-        highlightText={user?.full_name || 'Sinh viên'}
+        eyebrow={tr('MÃ TRƯỜNG: CMC · CỔNG SINH VIÊN', 'SCHOOL CODE: CMC · STUDENT PORTAL')}
+        title={`${getTimeGreeting(lang)},`}
+        highlightText={user?.full_name || tr('Sinh viên', 'Student')}
         subtitle={
           !availableLoading && tabCounts.actionable > 0
-            ? `Bạn hiện có ${tabCounts.actionable} bài thi cần làm ngay. Chọn bài thi bên dưới hoặc nhập mã phòng thi để bắt đầu.`
-            : 'Theo dõi các ca thi đang mở, tham gia lớp học phần bằng mã lớp và xem lại kết quả chấm điểm tức thì.'
+            ? tr(
+                `Bạn hiện có ${tabCounts.actionable} bài thi cần làm ngay. Chọn bài thi bên dưới hoặc nhập mã phòng thi để bắt đầu.`,
+                `You currently have ${tabCounts.actionable} ${tabCounts.actionable === 1 ? 'exam' : 'exams'} ready to take. Select an exam below or enter an exam code to begin.`
+              )
+            : tr(
+                'Theo dõi các ca thi đang mở, tham gia lớp học phần bằng mã lớp và xem lại kết quả chấm điểm tức thì.',
+                'Track open exam sessions, join courses using a class code, and review instant grading results.'
+              )
         }
         variant="student"
         backgroundImage="/brand/cmc-student-hero.jpg"
         floatingBadge="CMC University · CUni 2026"
         quickLinks={[
-          { label: 'Lịch thi tuần này', onClick: () => navigate('/schedule') },
-          { label: 'Lớp học phần', onClick: () => navigate('/classes') },
-          { label: 'Bảng điểm & GPA', onClick: () => navigate('/student/grades') },
-          { label: 'Lịch sử & Phúc khảo', onClick: () => navigate('/student/history') },
-          { label: 'Danh bạ & Liên hệ', onClick: () => navigate('/directory') },
-          { label: 'Cổng Đào tạo IU ↗', href: 'https://iu.cmcu.edu.vn/sinhvien/login/sinhvien' },
+          { label: tr('Lịch thi tuần này', 'This Week’s Schedule'), onClick: () => navigate('/schedule') },
+          { label: tr('Lớp học phần', 'Courses'), onClick: () => navigate('/classes') },
+          { label: tr('Bảng điểm & GPA', 'Grades & GPA'), onClick: () => navigate('/student/grades') },
+          { label: tr('Lịch sử & Phúc khảo', 'History & Appeals'), onClick: () => navigate('/student/history') },
+          { label: tr('Danh bạ & Liên hệ', 'Directory & Contact'), onClick: () => navigate('/directory') },
+          { label: tr('Cổng Đào tạo IU ↗', 'IU Academic Portal ↗'), href: 'https://iu.cmcu.edu.vn/sinhvien/login/sinhvien' },
         ]}
         actions={
           <>
@@ -359,7 +390,12 @@ export default function StudentHomePage() {
                 className="cmc-btn-white inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md shadow-[#00204A]/25 transition-all hover:-translate-y-0.5 active:scale-[0.98]"
               >
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Xem {tabCounts.actionable} bài cần làm ngay</span>
+                <span>
+                  {tr(
+                    `Xem ${tabCounts.actionable} bài cần làm ngay`,
+                    `View ${tabCounts.actionable} due now`
+                  )}
+                </span>
               </button>
             )}
             <button
@@ -367,27 +403,30 @@ export default function StudentHomePage() {
               onClick={() => setQuickMode('class')}
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-sm border border-white/25 text-white font-semibold text-xs sm:text-sm transition-all"
             >
-              <span>Tham gia Lớp học</span>
+              <span>{tr('Tham gia Lớp học', 'Join a Class')}</span>
             </button>
           </>
         }
         stats={[
           {
-            label: 'Cần làm',
+            label: tr('Cần làm', 'To Do'),
             value: tabCounts.actionable,
-            sub: 'Đang mở / làm dở',
+            sub: tr('Đang mở / làm dở', 'Open / in progress'),
             onClick: () => setActiveTab('actionable'),
           },
           {
-            label: 'Điểm TB',
+            label: tr('Điểm TB', 'Avg Score'),
             value: stats.avgScore,
-            sub: `Đạt ${stats.passRate}%`,
+            sub: tr(`Đạt ${stats.passRate}%`, `Pass ${stats.passRate}%`),
             onClick: () => navigate('/student/grades'),
           },
           {
-            label: 'Đã nộp',
+            label: tr('Đã nộp', 'Submitted'),
             value: stats.totalCompleted,
-            sub: `${classes.length} lớp học phần`,
+            sub: tr(
+              `${classes.length} lớp học phần`,
+              `${classes.length} ${classes.length === 1 ? 'course' : 'courses'}`
+            ),
             onClick: () => navigate('/student/history'),
           },
         ]}
@@ -396,7 +435,7 @@ export default function StudentHomePage() {
       {/* Top Banner / Alert */}
       {actionError && (
         <div className="rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 p-3.5 text-sm text-rose-800 dark:text-rose-300 flex items-center justify-between shadow-sm">
-          <span>{actionError}</span>
+          <span>{resolveMessage(actionError)}</span>
           <button
             onClick={() => setActionError('')}
             className="text-rose-500 hover:text-rose-700 text-lg leading-none font-bold ml-2"
@@ -426,7 +465,7 @@ export default function StudentHomePage() {
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
-                  Vào thi bằng Mã đề
+                  {tr('Vào thi bằng Mã đề', 'Join Exam by Code')}
                 </button>
                 <button
                   type="button"
@@ -440,13 +479,13 @@ export default function StudentHomePage() {
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
-                  Tham gia Lớp học
+                  {tr('Tham gia Lớp học', 'Join a Class')}
                 </button>
               </div>
               <span className="text-[11px] text-slate-500 dark:text-slate-400">
                 {quickMode === 'exam'
-                  ? 'Dùng khi giảng viên cho Mã phòng thi (VD: IT2026)'
-                  : 'Dùng khi giảng viên cho Mã lớp học phần để nhận đề của lớp'}
+                  ? tr('Dùng khi giảng viên cho Mã phòng thi (VD: IT2026)', 'Use when your instructor gives an Exam Code (e.g., IT2026)')
+                  : tr('Dùng khi giảng viên cho Mã lớp học phần để nhận đề của lớp', 'Use when your instructor gives a Class Code to access class exams')}
               </span>
             </div>
 
@@ -462,7 +501,7 @@ export default function StudentHomePage() {
                         setLookupError('');
                       }}
                       className="input font-mono text-sm tracking-wider uppercase placeholder:normal-case placeholder:font-sans placeholder:tracking-normal"
-                      placeholder="Nhập mã đề thi (VD: IT2026)..."
+                      placeholder={tr('Nhập mã đề thi (VD: IT2026)...', 'Enter exam code (e.g., IT2026)...')}
                       maxLength={20}
                     />
                   </div>
@@ -471,13 +510,13 @@ export default function StudentHomePage() {
                     disabled={lookupLoading || !code.trim()}
                     className="btn-primary h-10 px-5 text-sm font-medium flex items-center gap-2"
                   >
-                    {lookupLoading ? <Spinner size="sm" /> : 'Tìm đề thi'}
+                    {lookupLoading ? <Spinner size="sm" /> : tr('Tìm đề thi', 'Find Exam')}
                   </button>
                 </form>
 
                 {lookupError && (
                   <div className="mt-3 p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2 flex-wrap">
-                    <span>{lookupError}</span>
+                    <span>{resolveMessage(lookupError)}</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -487,7 +526,7 @@ export default function StudentHomePage() {
                       }}
                       className="font-semibold underline text-indigo-700 dark:text-indigo-300"
                     >
-                      Đây là Mã lớp học? Thử nhập ở tab Lớp học &rarr;
+                      {tr('Đây là Mã lớp học? Thử nhập ở tab Lớp học', 'Is this a Class Code? Try the Join a Class tab')} &rarr;
                     </button>
                   </div>
                 )}
@@ -518,13 +557,13 @@ export default function StudentHomePage() {
                       </span>
                       <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">{lookupResult.exam?.title}</h3>
                       <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${lookupStatusCfg.badgeClass}`}>
-                        {lookupStatusCfg.label}
+                        {tr(lookupStatusCfg.labelVi, lookupStatusCfg.labelEn)}
                       </span>
                     </div>
                     <div className="flex items-center gap-4 text-xs text-slate-600 dark:text-slate-400 flex-wrap pt-1">
-                      <span>Thời lượng: <strong>{lookupResult.exam?.duration} phút</strong></span>
-                      <span>Mở đề: {new Date(lookupResult.exam?.start_time).toLocaleString('vi-VN')}</span>
-                      <span>Đóng đề: {new Date(lookupResult.exam?.end_time).toLocaleString('vi-VN')}</span>
+                      <span>{tr('Thời lượng:', 'Duration:')} <strong>{lookupResult.exam?.duration} {tr('phút', 'min')}</strong></span>
+                      <span>{tr('Mở đề:', 'Opens:')} {new Date(lookupResult.exam?.start_time).toLocaleString(locale)}</span>
+                      <span>{tr('Đóng đề:', 'Closes:')} {new Date(lookupResult.exam?.end_time).toLocaleString(locale)}</span>
                     </div>
                   </div>
 
@@ -540,12 +579,14 @@ export default function StudentHomePage() {
                         }
                         className="btn-primary btn-sm text-xs"
                       >
-                        Vào thi ngay
+                        {tr('Vào thi ngay', 'Start Exam Now')}
                       </button>
                     )}
                     {effectiveLookupAttemptStatus === 'not_attempted' && liveLookupExamStatus !== 'open' && (
                       <span className="inline-block text-xs py-1.5 px-3 rounded-lg bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-medium">
-                        {liveLookupExamStatus === 'not_started_yet' ? 'Chưa đến giờ mở đề' : 'Đã quá hạn tham gia'}
+                        {liveLookupExamStatus === 'not_started_yet'
+                          ? tr('Chưa đến giờ mở đề', 'Not open yet')
+                          : tr('Đã quá hạn tham gia', 'Submission closed')}
                       </span>
                     )}
                     {effectiveLookupAttemptStatus === 'in_progress' && (
@@ -553,7 +594,7 @@ export default function StudentHomePage() {
                         onClick={() => navigate(`/student/exam/${lookupResult.exam.id}/take`)}
                         className="btn-primary btn-sm text-xs bg-amber-600 hover:bg-amber-700"
                       >
-                        Tiếp tục làm bài
+                        {tr('Tiếp tục làm bài', 'Resume Exam')}
                       </button>
                     )}
                     {(effectiveLookupAttemptStatus === 'submitted' || effectiveLookupAttemptStatus === 'time_up') && (
@@ -561,7 +602,7 @@ export default function StudentHomePage() {
                         onClick={() => navigate(lookupAttemptId ? `/student/attempts/${lookupAttemptId}/result` : '/student/history')}
                         className="btn-secondary btn-sm text-xs"
                       >
-                        Xem kết quả
+                        {tr('Xem kết quả', 'View Results')}
                       </button>
                     )}
                   </div>
@@ -581,7 +622,7 @@ export default function StudentHomePage() {
                         setJoinClassError('');
                       }}
                       className="input font-mono text-sm tracking-wider uppercase placeholder:normal-case placeholder:font-sans placeholder:tracking-normal"
-                      placeholder="Nhập mã lớp học phần do giảng viên cung cấp..."
+                      placeholder={tr('Nhập mã lớp học phần do giảng viên cung cấp...', 'Enter the class code provided by your instructor...')}
                       maxLength={24}
                     />
                   </div>
@@ -590,27 +631,28 @@ export default function StudentHomePage() {
                     disabled={joinClassLoading || !classCode.trim()}
                     className="btn-primary h-10 px-5 text-sm font-medium flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700"
                   >
-                    {joinClassLoading ? <Spinner size="sm" /> : 'Tham gia lớp'}
+                    {joinClassLoading ? <Spinner size="sm" /> : tr('Tham gia lớp', 'Join Class')}
                   </button>
                 </form>
 
                 {joinClassError && (
                   <div className="mt-3 p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg text-rose-700 dark:text-rose-300 text-xs">
-                    {joinClassError}
+                    {resolveMessage(joinClassError)}
                   </div>
                 )}
 
                 {joinClassSuccess && (
                   <div className="mt-3 p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg text-emerald-800 dark:text-emerald-200 text-xs flex items-center justify-between gap-2 flex-wrap">
                     <span>
-                      Đã tham gia lớp <strong>{joinClassSuccess.name}</strong>! Danh sách đề thi bên dưới đã được cập nhật.
+                      {tr('Đã tham gia lớp', 'Joined class')} <strong>{joinClassSuccess.name}</strong>
+                      {tr('! Danh sách đề thi bên dưới đã được cập nhật.', '! Your exam list below has been updated.')}
                     </span>
                     {joinClassSuccess.id && (
                       <Link
                         to={`/classes/${joinClassSuccess.id}`}
                         className="font-semibold underline text-emerald-700 dark:text-emerald-300"
                       >
-                        Mở lớp học &rarr;
+                        {tr('Mở lớp học', 'Open class')} &rarr;
                       </Link>
                     )}
                   </div>
@@ -623,8 +665,8 @@ export default function StudentHomePage() {
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h1 className="text-base font-bold text-slate-900 dark:text-slate-100 tracking-tight">Đề thi của tôi</h1>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Danh sách các bài khảo thí phân quyền cho tài khoản của bạn</p>
+                <h1 className="text-base font-bold text-slate-900 dark:text-slate-100 tracking-tight">{tr('Đề thi của tôi', 'My Exams')}</h1>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{tr('Danh sách các bài khảo thí phân quyền cho tài khoản của bạn', 'List of exams assigned to your student account')}</p>
               </div>
 
               {/* Action: Refresh */}
@@ -632,7 +674,7 @@ export default function StudentHomePage() {
                 onClick={fetchDashboardData}
                 className="btn-secondary btn-sm self-start sm:self-auto text-xs"
               >
-                Làm mới dữ liệu
+                {tr('Làm mới dữ liệu', 'Refresh')}
               </button>
             </div>
 
@@ -640,12 +682,12 @@ export default function StudentHomePage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <div className="flex items-center gap-1 flex-wrap">
                 {[
-                  { id: 'all', label: 'Tất cả', count: tabCounts.all },
-                  { id: 'actionable', label: 'Cần làm', count: tabCounts.actionable },
-                  { id: 'upcoming', label: 'Sắp mở', count: tabCounts.upcoming },
-                  { id: 'submitted', label: 'Đã hoàn thành', count: tabCounts.submitted },
+                  { id: 'all', label: tr('Tất cả', 'All'), count: tabCounts.all },
+                  { id: 'actionable', label: tr('Cần làm', 'To Do'), count: tabCounts.actionable },
+                  { id: 'upcoming', label: tr('Sắp mở', 'Upcoming'), count: tabCounts.upcoming },
+                  { id: 'submitted', label: tr('Đã hoàn thành', 'Completed'), count: tabCounts.submitted },
                   ...(tabCounts.expired > 0 || activeTab === 'expired'
-                    ? [{ id: 'expired', label: 'Quá hạn', count: tabCounts.expired }]
+                    ? [{ id: 'expired', label: tr('Quá hạn', 'Expired'), count: tabCounts.expired }]
                     : []),
                 ].map((tab) => (
                   <button
@@ -686,7 +728,7 @@ export default function StudentHomePage() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Lọc theo tên hoặc mã đề..."
+                  placeholder={tr('Lọc theo tên hoặc mã đề...', 'Filter by title or exam code...')}
                   className="input h-8 pl-8 pr-3 text-xs"
                 />
               </div>
@@ -699,11 +741,11 @@ export default function StudentHomePage() {
               </div>
             ) : availableError ? (
               <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-sm text-rose-700 dark:text-rose-300">
-                {availableError}
+                {resolveMessage(availableError)}
               </div>
             ) : filteredExams.length === 0 ? (
               <div className="text-center py-12 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs shadow-sm">
-                Không tìm thấy bài thi nào phù hợp với bộ lọc hiện tại.
+                {tr('Không tìm thấy bài thi nào phù hợp với bộ lọc hiện tại.', 'No exams match the current filter.')}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -727,6 +769,7 @@ export default function StudentHomePage() {
                   const questionCount = ex.question_count ?? ex.questions_count ?? 0;
                   const attemptId = ex.attempt?.id ?? ex.attempt_id ?? matchedAttempt?.id;
                   const attemptScore = ex.attempt?.score ?? ex.score ?? matchedAttempt?.score;
+                  const scoreDisplay = attemptScore !== undefined && attemptScore !== null ? Number(attemptScore).toFixed(2) : '—';
 
                   const cardStripe = isInProgress
                     ? 'border-l-amber-500'
@@ -747,11 +790,11 @@ export default function StudentHomePage() {
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${statusCfg.badgeClass}`}>
-                              {statusCfg.label}
+                              {tr(statusCfg.labelVi, statusCfg.labelEn)}
                             </span>
                             {isFinished && liveExamStatus === 'expired' && (
                               <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${STATUS_LABELS.expired.badgeClass}`}>
-                                {STATUS_LABELS.expired.label}
+                                {tr(STATUS_LABELS.expired.labelVi, STATUS_LABELS.expired.labelEn)}
                               </span>
                             )}
                           </div>
@@ -769,17 +812,22 @@ export default function StudentHomePage() {
 
                         <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-800/60 p-2.5 rounded-lg border border-slate-100 dark:border-slate-800">
                           <div className="flex justify-between">
-                            <span className="text-slate-500 dark:text-slate-400">Thời lượng:</span>
-                            <strong className="text-slate-800 dark:text-slate-200">{ex.duration} phút</strong>
+                            <span className="text-slate-500 dark:text-slate-400">{tr('Thời lượng:', 'Duration:')}</span>
+                            <strong className="text-slate-800 dark:text-slate-200">{ex.duration} {tr('phút', 'min')}</strong>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-slate-500 dark:text-slate-400">Số lượng:</span>
-                            <strong className="text-slate-800 dark:text-slate-200">{questionCount} câu ({ex.total_points ?? 0} điểm)</strong>
+                            <span className="text-slate-500 dark:text-slate-400">{tr('Số lượng:', 'Questions:')}</span>
+                            <strong className="text-slate-800 dark:text-slate-200">
+                              {tr(
+                                `${questionCount} câu (${ex.total_points ?? 0} điểm)`,
+                                `${questionCount} ${questionCount === 1 ? 'question' : 'questions'} (${ex.total_points ?? 0} pts)`
+                              )}
+                            </strong>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-slate-500 dark:text-slate-400">Mở đề:</span>
+                            <span className="text-slate-500 dark:text-slate-400">{tr('Mở đề:', 'Opens:')}</span>
                             <span className="text-slate-700 dark:text-slate-300 font-medium">
-                              {new Date(ex.start_time).toLocaleString('vi-VN', {
+                              {new Date(ex.start_time).toLocaleString(locale, {
                                 hour: '2-digit',
                                 minute: '2-digit',
                                 day: '2-digit',
@@ -788,9 +836,9 @@ export default function StudentHomePage() {
                             </span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-slate-500 dark:text-slate-400">Đóng đề:</span>
+                            <span className="text-slate-500 dark:text-slate-400">{tr('Đóng đề:', 'Closes:')}</span>
                             <span className="text-slate-700 dark:text-slate-300 font-medium">
-                              {new Date(ex.end_time).toLocaleString('vi-VN', {
+                              {new Date(ex.end_time).toLocaleString(locale, {
                                 hour: '2-digit',
                                 minute: '2-digit',
                                 day: '2-digit',
@@ -807,13 +855,15 @@ export default function StudentHomePage() {
                             onClick={() => setStartingExam(ex)}
                             className="w-full btn-primary text-xs py-2"
                           >
-                            Bắt đầu làm bài
+                            {tr('Bắt đầu làm bài', 'Start Exam')}
                           </button>
                         )}
 
                         {isNotAttempted && !isExamOpen && (
                           <div className="w-full text-center text-xs py-2 px-3 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-medium">
-                            {liveExamStatus === 'not_started_yet' ? 'Chưa đến giờ mở đề' : 'Đã quá hạn tham gia'}
+                            {liveExamStatus === 'not_started_yet'
+                              ? tr('Chưa đến giờ mở đề', 'Not open yet')
+                              : tr('Đã quá hạn tham gia', 'Exam closed')}
                           </div>
                         )}
 
@@ -822,7 +872,7 @@ export default function StudentHomePage() {
                             onClick={() => navigate(`/student/exam/${ex.id}/take`)}
                             className="w-full btn-primary text-xs py-2 bg-amber-600 hover:bg-amber-700 focus:ring-amber-500"
                           >
-                            Tiếp tục làm bài
+                            {tr('Tiếp tục làm bài', 'Resume Exam')}
                           </button>
                         )}
 
@@ -832,7 +882,7 @@ export default function StudentHomePage() {
                             onClick={() => navigate(attemptId ? `/student/attempts/${attemptId}/result` : '/student/history')}
                             className="w-full btn-secondary text-xs py-2 font-medium"
                           >
-                            Xem kết quả ({attemptScore !== undefined && attemptScore !== null ? Number(attemptScore).toFixed(2) : '—'} điểm)
+                            {tr(`Xem kết quả (${scoreDisplay} điểm)`, `View Results (${scoreDisplay} pts)`)}
                           </button>
                         )}
                       </div>
@@ -844,7 +894,7 @@ export default function StudentHomePage() {
             <PaginationBar
               pagination={examPagination}
               onPageChange={setExamPage}
-              itemLabel="đề thi"
+              itemLabel={tr('đề thi', 'exams')}
               loading={availableLoading}
             />
           </div>
@@ -853,14 +903,14 @@ export default function StudentHomePage() {
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
             <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">Bài thi đã làm gần đây</h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">Xem lại các lần làm bài và kết quả khảo thí</p>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">{tr('Bài thi đã làm gần đây', 'Recent Exam Attempts')}</h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">{tr('Xem lại các lần làm bài và kết quả khảo thí', 'Review your recent submissions and exam scores')}</p>
               </div>
               <Link
                 to="/student/history"
                 className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 transition-colors"
               >
-                Xem tất cả lịch sử &rarr;
+                {tr('Xem tất cả lịch sử', 'View full history')} &rarr;
               </Link>
             </div>
 
@@ -868,18 +918,18 @@ export default function StudentHomePage() {
               <div className="py-8 flex justify-center"><Spinner size="md" /></div>
             ) : attempts.length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                Chưa có bản ghi kết quả nào. Hãy hoàn thành bài thi đầu tiên của bạn!
+                {tr('Chưa có bản ghi kết quả nào. Hãy hoàn thành bài thi đầu tiên của bạn!', 'No exam records yet. Complete your first exam to see results here!')}
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 text-left text-slate-600 dark:text-slate-400 font-semibold">
-                      <th className="px-4 py-2.5">Tên đề thi</th>
-                      <th className="px-4 py-2.5 text-center">Mã đề</th>
-                      <th className="px-4 py-2.5 text-center">Điểm số</th>
-                      <th className="px-4 py-2.5 text-center">Trạng thái</th>
-                      <th className="px-4 py-2.5 text-right">Chi tiết</th>
+                      <th className="px-4 py-2.5">{tr('Tên đề thi', 'Exam Title')}</th>
+                      <th className="px-4 py-2.5 text-center">{tr('Mã đề', 'Code')}</th>
+                      <th className="px-4 py-2.5 text-center">{tr('Điểm số', 'Score')}</th>
+                      <th className="px-4 py-2.5 text-center">{tr('Trạng thái', 'Status')}</th>
+                      <th className="px-4 py-2.5 text-right">{tr('Chi tiết', 'Action')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -903,7 +953,7 @@ export default function StudentHomePage() {
                               : 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800'
                               }`}
                           >
-                            {a.status === 'completed' ? 'Đã nộp' : 'Đang làm'}
+                            {a.status === 'completed' ? tr('Đã nộp', 'Submitted') : tr('Đang làm', 'In progress')}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right">
@@ -912,14 +962,14 @@ export default function StudentHomePage() {
                               to={`/student/attempts/${a.id}/result`}
                               className="text-blue-600 dark:text-blue-400 hover:text-blue-800 font-semibold"
                             >
-                              Xem điểm
+                              {tr('Xem điểm', 'View Score')}
                             </Link>
                           ) : (
                             <Link
                               to={`/student/exam/${a.exam_id}/take`}
                               className="text-amber-600 dark:text-amber-400 hover:text-amber-800 font-semibold"
                             >
-                              Làm tiếp
+                              {tr('Làm tiếp', 'Resume')}
                             </Link>
                           )}
                         </td>
@@ -937,22 +987,22 @@ export default function StudentHomePage() {
           {/* Widget 1: Personal Performance / Stats */}
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
             <h3 className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-3">
-              Tiến độ học tập
+              {tr('Tiến độ học tập', 'Learning Progress')}
             </h3>
             <div className="grid grid-cols-2 gap-3 mb-4">
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-center">
                 <div className="text-2xl font-bold text-slate-900 dark:text-slate-100">{stats.totalCompleted}</div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">Bài đã hoàn thành</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">{tr('Bài đã hoàn thành', 'Exams Completed')}</div>
               </div>
               <div className="p-3 rounded-lg bg-blue-50/60 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900 text-center">
                 <div className="text-2xl font-bold text-blue-700 dark:text-blue-300">{stats.avgScore}</div>
-                <div className="text-[11px] text-blue-600 dark:text-blue-400 font-medium mt-0.5">Điểm trung bình</div>
+                <div className="text-[11px] text-blue-600 dark:text-blue-400 font-medium mt-0.5">{tr('Điểm trung bình', 'Average Score')}</div>
               </div>
             </div>
 
             <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-600 dark:text-slate-300 font-medium">Tỷ lệ đạt (&ge; 5.0):</span>
+                <span className="text-slate-600 dark:text-slate-300 font-medium">{tr('Tỷ lệ đạt', 'Pass Rate')} (&ge; 5.0):</span>
                 <span className="font-bold text-slate-800 dark:text-slate-200">{stats.passRate}%</span>
               </div>
               <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
@@ -968,7 +1018,7 @@ export default function StudentHomePage() {
                 to="/student/grades"
                 className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900 text-blue-700 dark:text-blue-300 text-xs font-semibold transition-colors border border-blue-200 dark:border-blue-800"
               >
-                <span>Xem bảng điểm &amp; GPA tích lũy &rarr;</span>
+                <span>{tr('Xem bảng điểm & GPA tích lũy', 'View Transcript & Cumulative GPA')} &rarr;</span>
               </Link>
             </div>
           </div>
@@ -977,16 +1027,16 @@ export default function StudentHomePage() {
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                Lịch thi sắp tới
+                {tr('Lịch thi sắp tới', 'Upcoming Schedule')}
               </h3>
               <Link to="/schedule" className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700">
-                Toàn bộ &rarr;
+                {tr('Toàn bộ', 'View all')} &rarr;
               </Link>
             </div>
 
             {upcomingEvents.length === 0 ? (
               <div className="p-4 text-center text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-100 dark:border-slate-800">
-                Không có lịch thi nào được lên kế hoạch trong tuần này.
+                {tr('Không có lịch thi nào được lên kế hoạch trong tuần này.', 'No exams scheduled for this week.')}
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -996,10 +1046,10 @@ export default function StudentHomePage() {
                     className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 hover:border-slate-200 dark:hover:border-slate-700 transition-colors"
                   >
                     <div className="font-semibold text-xs text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug">
-                      {ev.title || ev.exam_title || 'Bài thi định kỳ'}
+                      {ev.title || ev.exam_title || tr('Bài thi định kỳ', 'Scheduled Exam')}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
-                      <span>{ev.start_time ? new Date(ev.start_time).toLocaleDateString('vi-VN') : 'Sắp diễn ra'}</span>
+                      <span>{ev.start_time ? new Date(ev.start_time).toLocaleDateString(locale) : tr('Sắp diễn ra', 'Coming soon')}</span>
                       <span className="font-mono text-[10px] bg-slate-200 dark:bg-slate-700 px-1 rounded text-slate-700 dark:text-slate-300">
                         {ev.exam_code || 'EXAM'}
                       </span>
@@ -1014,16 +1064,16 @@ export default function StudentHomePage() {
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                Lớp học phần
+                {tr('Lớp học phần', 'Enrolled Courses')}
               </h3>
               <Link to="/classes" className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700">
-                Xem tất cả &rarr;
+                {tr('Xem tất cả', 'View all')} &rarr;
               </Link>
             </div>
 
             {classes.length === 0 ? (
               <div className="p-4 text-center text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-100 dark:border-slate-800 space-y-2">
-                <p>Chưa tham gia lớp học phần nào.</p>
+                <p>{tr('Chưa tham gia lớp học phần nào.', 'Not enrolled in any courses yet.')}</p>
                 <button
                   type="button"
                   onClick={() => {
@@ -1032,7 +1082,7 @@ export default function StudentHomePage() {
                   }}
                   className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline"
                 >
-                  Nhập mã lớp để tham gia ngay &uarr;
+                  {tr('Nhập mã lớp để tham gia ngay', 'Enter a class code to join now')} &uarr;
                 </button>
               </div>
             ) : (
@@ -1044,7 +1094,7 @@ export default function StudentHomePage() {
                     className="block p-2.5 rounded-lg border border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:border-slate-200 dark:hover:border-slate-700 transition-colors"
                   >
                     <div className="font-semibold text-xs text-slate-800 dark:text-slate-200 line-clamp-1">{c.name}</div>
-                    <div className="text-[11px] text-slate-400 font-mono mt-0.5">Mã: {c.code}</div>
+                    <div className="text-[11px] text-slate-400 font-mono mt-0.5">{tr('Mã:', 'Code:')} {c.code}</div>
                   </Link>
                 ))}
               </div>
@@ -1053,7 +1103,7 @@ export default function StudentHomePage() {
           {/* Widget 4: Animated CMC University Campus Highlights Carousel */}
           <div className="rounded-2xl border border-[#CBE6FF] dark:border-[#1A355C] bg-gradient-to-b from-[#001F4A] to-[#00337A] text-white shadow-md shadow-[#0055B8]/15 p-3 space-y-3">
             <CmcBannerCarousel
-              slides={CMC_SHOWCASE_SLIDES}
+              slides={showcaseSlides}
               heightClass="h-36"
               intervalMs={4800}
               compact
@@ -1073,20 +1123,23 @@ export default function StudentHomePage() {
                 <span className="w-2 h-2 rounded-full bg-[#38BDF8] animate-pulse" />
               </div>
               <p className="text-xs text-sky-100/90 leading-relaxed">
-                Hệ thống khảo thí số chuẩn đại học công nghệ CMC — lưu bài tự động, chấm điểm minh bạch và xem lại lịch sử bất cứ lúc nào.
+                {tr(
+                  'Hệ thống khảo thí số chuẩn đại học công nghệ CMC — lưu bài tự động, chấm điểm minh bạch và xem lại lịch sử bất cứ lúc nào.',
+                  'CMC University’s digital examination platform — automatic answer saving, transparent grading, and anytime history review.'
+                )}
               </p>
               <div className="pt-1 flex items-center gap-2">
                 <Link
                   to="/schedule"
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-[11px] font-semibold text-white transition-colors"
                 >
-                  Lịch thi tuần này &rarr;
+                  {tr('Lịch thi tuần này', 'Weekly schedule')} &rarr;
                 </Link>
                 <Link
                   to="/profile"
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-transparent hover:bg-white/10 text-[11px] font-medium text-sky-200 transition-colors"
                 >
-                  Đổi bìa hồ sơ
+                  {tr('Đổi bìa hồ sơ', 'Change cover')}
                 </Link>
               </div>
             </div>
@@ -1098,23 +1151,34 @@ export default function StudentHomePage() {
       {startingExam && (() => {
         const modalLiveStatus = resolveLiveExamStatus(startingExam, startingExam.exam_status, nowMs);
         const canStartNow = modalLiveStatus === 'open';
+        const modalQuestionCount = startingExam.question_count ?? startingExam.questions_count;
         return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 p-6 shadow-xl border border-slate-200 dark:border-slate-800 space-y-4">
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Xác nhận vào phòng thi</h2>
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">{tr('Xác nhận vào phòng thi', 'Confirm Entering Exam Room')}</h2>
             <div className="text-xs text-slate-600 dark:text-slate-300 space-y-2 bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-lg border border-slate-200 dark:border-slate-700">
-              <p>Môn thi: <strong className="text-slate-900 dark:text-slate-100">{startingExam.title}</strong></p>
-              <p>Thời lượng làm bài: <strong className="text-slate-900 dark:text-slate-100">{startingExam.duration} phút</strong></p>
-              <p>Số lượng câu hỏi: <strong className="text-slate-900 dark:text-slate-100">{startingExam.question_count ?? startingExam.questions_count ?? 'Theo đề'} {(startingExam.question_count ?? startingExam.questions_count) !== undefined ? 'câu' : ''}</strong></p>
+              <p>{tr('Môn thi:', 'Exam:')} <strong className="text-slate-900 dark:text-slate-100">{startingExam.title}</strong></p>
+              <p>{tr('Thời lượng làm bài:', 'Duration:')} <strong className="text-slate-900 dark:text-slate-100">{startingExam.duration} {tr('phút', 'minutes')}</strong></p>
+              <p>
+                {tr('Số lượng câu hỏi:', 'Questions:')}{' '}
+                <strong className="text-slate-900 dark:text-slate-100">
+                  {modalQuestionCount !== undefined
+                    ? tr(`${modalQuestionCount} câu`, `${modalQuestionCount} ${modalQuestionCount === 1 ? 'question' : 'questions'}`)
+                    : tr('Theo đề', 'As assigned')}
+                </strong>
+              </p>
               {canStartNow ? (
                 <p className="text-amber-800 dark:text-amber-400 font-medium pt-1 border-t border-slate-200 dark:border-slate-700">
-                  Lưu ý: Đồng hồ tính giờ sẽ bắt đầu đếm ngược ngay khi bạn xác nhận vào thi. Hãy đảm bảo kết nối mạng ổn định.
+                  {tr(
+                    'Lưu ý: Đồng hồ tính giờ sẽ bắt đầu đếm ngược ngay khi bạn xác nhận vào thi. Hãy đảm bảo kết nối mạng ổn định.',
+                    'Note: The countdown timer starts immediately once you confirm. Please ensure a stable internet connection.'
+                  )}
                 </p>
               ) : (
                 <p className="text-rose-700 dark:text-rose-400 font-semibold pt-1 border-t border-slate-200 dark:border-slate-700">
                   {modalLiveStatus === 'not_started_yet'
-                    ? 'Ca thi này chưa đến giờ mở đề.'
-                    : 'Ca thi này đã kết thúc, không thể bắt đầu làm bài.'}
+                    ? tr('Ca thi này chưa đến giờ mở đề.', 'This exam session has not opened yet.')
+                    : tr('Ca thi này đã kết thúc, không thể bắt đầu làm bài.', 'This exam session has ended and can no longer be started.')}
                 </p>
               )}
             </div>
@@ -1125,7 +1189,7 @@ export default function StudentHomePage() {
                 disabled={startingLoading}
                 className="btn-secondary text-xs"
               >
-                {canStartNow ? 'Hủy bỏ' : 'Đóng'}
+                {canStartNow ? tr('Hủy bỏ', 'Cancel') : tr('Đóng', 'Close')}
               </button>
               {canStartNow && (
                 <button
@@ -1134,7 +1198,7 @@ export default function StudentHomePage() {
                   disabled={startingLoading}
                   className="btn-primary text-xs"
                 >
-                  {startingLoading ? <Spinner size="sm" /> : 'Bắt đầu làm bài'}
+                  {startingLoading ? <Spinner size="sm" /> : tr('Bắt đầu làm bài', 'Start Exam')}
                 </button>
               )}
             </div>

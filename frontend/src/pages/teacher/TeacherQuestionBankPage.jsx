@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { teacherAPI, fetchAllPages } from '../../api/endpoints';
+import { useLanguage } from '../../contexts/useLanguage';
 import Spinner from '../../components/Spinner';
 import PaginationBar from '../../components/PaginationBar';
 import CreateExamModal from '../../components/CreateExamModal';
@@ -8,7 +9,7 @@ import BulkQuestionImportModal from '../../components/BulkQuestionImportModal';
 import { PageBannerHeader } from '../../components/CmcBrand';
 import {
   OPTION_LABELS,
-  DIFFICULTY_OPTIONS,
+  getDifficultyOptions,
   getDifficultyMeta,
   formatQuestionsAsJSON,
 } from '../../utils/questionParser';
@@ -26,6 +27,8 @@ const EMPTY_ITEM = {
 };
 
 function BankItemModal({ item = null, categories = [], onSave, onClose, saving }) {
+  const { lang, tr } = useLanguage();
+  const difficultyOptions = useMemo(() => getDifficultyOptions(lang), [lang]);
   const [form, setForm] = useState(() =>
     item
       ? {
@@ -55,7 +58,7 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
         points: parseFloat(form.points) || 1,
       });
     } catch (err) {
-      setError(err.response?.data?.error || err.message || 'Lưu câu hỏi không thành công');
+      setError(err.response?.data?.error || err.message || tr('Lưu câu hỏi không thành công', 'Failed to save question'));
     }
   };
 
@@ -64,7 +67,9 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
       <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
           <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            {item ? `Chỉnh sửa câu hỏi #${item.id}` : 'Thêm câu hỏi vào Kho'}
+            {item
+              ? tr(`Chỉnh sửa câu hỏi #${item.id}`, `Edit Question #${item.id}`)
+              : tr('Thêm câu hỏi vào Kho', 'Add Question to Bank')}
           </h3>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none">
             &times;
@@ -74,13 +79,13 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="label">Môn học / Chủ đề</label>
+              <label className="label">{tr('Môn học / Chủ đề', 'Subject / Category')}</label>
               <input
                 list="question-bank-categories"
                 value={form.category}
                 onChange={set('category')}
                 className="input"
-                placeholder="VD: Mạng máy tính, Cơ sở dữ liệu..."
+                placeholder={tr('VD: Mạng máy tính, Cơ sở dữ liệu...', 'e.g. Computer Networks, Databases...')}
               />
               <datalist id="question-bank-categories">
                 {categories.map((cat) => (
@@ -89,9 +94,9 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
               </datalist>
             </div>
             <div>
-              <label className="label">Độ khó</label>
+              <label className="label">{tr('Độ khó', 'Difficulty')}</label>
               <select value={form.difficulty} onChange={set('difficulty')} className="input">
-                {DIFFICULTY_OPTIONS.map((opt) => (
+                {difficultyOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -101,13 +106,13 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
           </div>
 
           <div>
-            <label className="label">Nội dung câu hỏi *</label>
+            <label className="label">{tr('Nội dung câu hỏi *', 'Question Prompt *')}</label>
             <textarea
               value={form.prompt}
               onChange={set('prompt')}
               className="input resize-none"
               rows={3}
-              placeholder="Nhập nội dung câu hỏi..."
+              placeholder={tr('Nhập nội dung câu hỏi...', 'Enter question prompt...')}
               required
             />
           </div>
@@ -115,12 +120,12 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {['a', 'b', 'c', 'd'].map((opt) => (
               <div key={opt}>
-                <label className="label">Đáp án {opt.toUpperCase()} *</label>
+                <label className="label">{tr(`Đáp án ${opt.toUpperCase()} *`, `Option ${opt.toUpperCase()} *`)}</label>
                 <input
                   value={form[`option_${opt}`]}
                   onChange={set(`option_${opt}`)}
                   className="input"
-                  placeholder={`Nội dung đáp án ${opt.toUpperCase()}`}
+                  placeholder={tr(`Nội dung đáp án ${opt.toUpperCase()}`, `Option ${opt.toUpperCase()} text`)}
                   required
                 />
               </div>
@@ -129,7 +134,7 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
             <div>
-              <label className="label">Đáp án đúng *</label>
+              <label className="label">{tr('Đáp án đúng *', 'Correct Answer *')}</label>
               <div className="flex gap-2">
                 {OPTION_LABELS.map((opt) => (
                   <label
@@ -154,7 +159,7 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
               </div>
             </div>
             <div>
-              <label className="label">Điểm mặc định</label>
+              <label className="label">{tr('Điểm mặc định', 'Default Points')}</label>
               <input
                 type="number"
                 step="0.5"
@@ -176,10 +181,10 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
             <button type="button" onClick={onClose} disabled={saving} className="btn-secondary">
-              Hủy
+              {tr('Hủy', 'Cancel')}
             </button>
             <button type="submit" disabled={saving} className="btn-primary">
-              {saving ? <Spinner size="sm" /> : null} {item ? 'Lưu thay đổi' : 'Thêm vào Kho'}
+              {saving ? <Spinner size="sm" /> : null} {item ? tr('Lưu thay đổi', 'Save Changes') : tr('Thêm vào Kho', 'Add to Bank')}
             </button>
           </div>
         </form>
@@ -189,6 +194,7 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
 }
 
 function AddToDraftExamModal({ selectedIds, onAdded, onSwitchToCreateNew, onClose }) {
+  const { locale, tr } = useLanguage();
   const [drafts, setDrafts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedExamId, setSelectedExamId] = useState('');
@@ -205,10 +211,10 @@ function AddToDraftExamModal({ selectedIds, onAdded, onSwitchToCreateNew, onClos
         }
       })
       .catch((err) => {
-        setError(err.response?.data?.error || 'Không thể tải danh sách đề thi nháp.');
+        setError(err.response?.data?.error || tr('Không thể tải danh sách đề thi nháp.', 'Unable to load draft exams.'));
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [tr]);
 
   const handleConfirm = async (e) => {
     e.preventDefault();
@@ -222,7 +228,7 @@ function AddToDraftExamModal({ selectedIds, onAdded, onSwitchToCreateNew, onClos
       });
       onAdded(targetExam, (data.questions || []).length || selectedIds.length);
     } catch (err) {
-      setError(err.response?.data?.error || 'Không thể đưa câu hỏi vào đề nháp.');
+      setError(err.response?.data?.error || tr('Không thể đưa câu hỏi vào đề nháp.', 'Unable to add questions to the draft exam.'));
     } finally {
       setSubmitting(false);
     }
@@ -234,10 +240,10 @@ function AddToDraftExamModal({ selectedIds, onAdded, onSwitchToCreateNew, onClos
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
           <div>
             <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              Đưa {selectedIds.length} câu hỏi vào đề thi nháp
+              {tr(`Đưa ${selectedIds.length} câu hỏi vào đề thi nháp`, `Add ${selectedIds.length} question(s) to draft exam`)}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Chỉ các đề đang ở trạng thái Bản nháp mới nhận thêm câu hỏi.
+              {tr('Chỉ các đề đang ở trạng thái Bản nháp mới nhận thêm câu hỏi.', 'Only exams in Draft status can accept additional questions.')}
             </p>
           </div>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 text-xl leading-none">
@@ -252,17 +258,20 @@ function AddToDraftExamModal({ selectedIds, onAdded, onSwitchToCreateNew, onClos
         ) : drafts.length === 0 ? (
           <div className="py-6 text-center space-y-3">
             <p className="text-sm text-slate-600 dark:text-slate-300 font-medium">
-              Hiện chưa có đề thi nháp nào để thêm câu hỏi.
+              {tr('Hiện chưa có đề thi nháp nào để thêm câu hỏi.', 'No draft exams available to add questions to.')}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Bạn có thể tạo ngay một đề thi mới từ {selectedIds.length} câu hỏi đang chọn.
+              {tr(
+                `Bạn có thể tạo ngay một đề thi mới từ ${selectedIds.length} câu hỏi đang chọn.`,
+                `You can create a new exam right away using these ${selectedIds.length} selected questions.`
+              )}
             </p>
             <div className="flex justify-center gap-2 pt-2">
               <button type="button" onClick={onClose} className="btn-secondary btn-sm">
-                Đóng
+                {tr('Đóng', 'Close')}
               </button>
               <button type="button" onClick={onSwitchToCreateNew} className="btn-primary btn-sm">
-                Tạo đề mới từ {selectedIds.length} câu này
+                {tr(`Tạo đề mới từ ${selectedIds.length} câu này`, `Create new exam (${selectedIds.length} Qs)`)}
               </button>
             </div>
           </div>
@@ -298,7 +307,10 @@ function AddToDraftExamModal({ selectedIds, onAdded, onSwitchToCreateNew, onClos
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                        Thời lượng: {ex.duration} phút · Mở: {new Date(ex.start_time).toLocaleString('vi-VN')}
+                        {tr(
+                          `Thời lượng: ${ex.duration} phút · Mở: ${new Date(ex.start_time).toLocaleString(locale)}`,
+                          `Duration: ${ex.duration} min · Opens: ${new Date(ex.start_time).toLocaleString(locale)}`
+                        )}
                       </p>
                     </div>
                   </label>
@@ -318,14 +330,14 @@ function AddToDraftExamModal({ selectedIds, onAdded, onSwitchToCreateNew, onClos
                 onClick={onSwitchToCreateNew}
                 className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
               >
-                + Hoặc tạo đề thi mới
+                {tr('+ Hoặc tạo đề thi mới', '+ Or create a new exam')}
               </button>
               <div className="flex gap-2">
                 <button type="button" onClick={onClose} disabled={submitting} className="btn-secondary btn-sm">
-                  Hủy
+                  {tr('Hủy', 'Cancel')}
                 </button>
                 <button type="submit" disabled={submitting || !selectedExamId} className="btn-primary btn-sm">
-                  {submitting ? <Spinner size="sm" /> : null} Đưa vào đề đã chọn
+                  {submitting ? <Spinner size="sm" /> : null} {tr('Đưa vào đề đã chọn', 'Add to Selected Exam')}
                 </button>
               </div>
             </div>
@@ -337,8 +349,9 @@ function AddToDraftExamModal({ selectedIds, onAdded, onSwitchToCreateNew, onClos
 }
 
 function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDelete }) {
+  const { lang, tr } = useLanguage();
   const [confirming, setConfirming] = useState(false);
-  const diffMeta = getDifficultyMeta(item.difficulty);
+  const diffMeta = getDifficultyMeta(item.difficulty, lang);
 
   return (
     <div
@@ -354,7 +367,7 @@ function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDele
             type="checkbox"
             checked={checked}
             onChange={() => onToggleSelect(item.id)}
-            aria-label={`Chọn câu hỏi ${index}`}
+            aria-label={tr(`Chọn câu hỏi ${index}`, `Select question ${index}`)}
             className="h-4 w-4 rounded border-slate-300 dark:border-[#2C4770] cursor-pointer"
           />
           <span className="w-7 h-7 rounded-lg bg-[#EBF5FF] dark:bg-[#13284A] text-[#0055B8] dark:text-[#56C8FF] font-bold text-xs flex items-center justify-center">
@@ -376,7 +389,7 @@ function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDele
               {diffMeta.label}
             </span>
             <span className="text-xs text-slate-500 dark:text-slate-400">
-              Điểm mặc định: <strong className="text-slate-700 dark:text-slate-200">{item.points}</strong>
+              {tr('Điểm mặc định:', 'Default points:')} <strong className="text-slate-700 dark:text-slate-200">{item.points}</strong>
             </span>
           </div>
 
@@ -405,7 +418,7 @@ function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDele
                     <span>{item[`option_${opt.toLowerCase()}`]}</span>
                     {isCorrect && (
                       <span className="inline-flex items-center gap-1 ml-2 align-middle px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/25 dark:text-emerald-300 whitespace-nowrap">
-                        ✓ Đáp án đúng
+                        {tr('✓ Đáp án đúng', '✓ Correct answer')}
                       </span>
                     )}
                   </div>
@@ -421,15 +434,15 @@ function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDele
             onClick={() => onEdit(item)}
             className="btn-secondary btn-sm"
           >
-            Sửa
+            {tr('Sửa', 'Edit')}
           </button>
           {confirming ? (
             <div className="flex gap-1.5">
               <button type="button" onClick={() => onDelete(item.id)} className="btn-danger btn-sm">
-                Xác nhận
+                {tr('Xác nhận', 'Confirm')}
               </button>
               <button type="button" onClick={() => setConfirming(false)} className="btn-secondary btn-sm">
-                Hủy
+                {tr('Hủy', 'Cancel')}
               </button>
             </div>
           ) : (
@@ -438,7 +451,7 @@ function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDele
               onClick={() => setConfirming(true)}
               className="btn-danger-outline btn-sm"
             >
-              Xóa
+              {tr('Xóa', 'Delete')}
             </button>
           )}
         </div>
@@ -449,6 +462,8 @@ function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDele
 
 export default function TeacherQuestionBankPage() {
   const navigate = useNavigate();
+  const { lang, tr } = useLanguage();
+  const difficultyOptions = useMemo(() => getDifficultyOptions(lang), [lang]);
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
   const [page, setPage] = useState(1);
@@ -510,11 +525,11 @@ export default function TeacherQuestionBankPage() {
       setCategories(data.categories || []);
       setPagination(data.pagination || { page: targetPage, page_size: 20, total: (data.items || []).length, total_pages: 1 });
     } catch (err) {
-      setFetchError(err.response?.data?.error || 'Không thể tải Kho câu hỏi.');
+      setFetchError(err.response?.data?.error || tr('Không thể tải Kho câu hỏi.', 'Unable to load the Question Bank.'));
     } finally {
       setLoading(false);
     }
-  }, [page, appliedQuery, selectedCategory, selectedDifficulty]);
+  }, [page, appliedQuery, selectedCategory, selectedDifficulty, tr]);
 
   useEffect(() => {
     let active = true;
@@ -555,7 +570,7 @@ export default function TeacherQuestionBankPage() {
     try {
       await teacherAPI.createQuestionBankItem(payload);
       setShowCreateModal(false);
-      showToast('Đã thêm câu hỏi vào Kho.');
+      showToast(tr('Đã thêm câu hỏi vào Kho.', 'Question added to bank.'));
       setPage(1);
       fetchBank(1);
     } finally {
@@ -569,7 +584,7 @@ export default function TeacherQuestionBankPage() {
     try {
       await teacherAPI.updateQuestionBankItem(editingItem.id, payload);
       setEditingItem(null);
-      showToast('Đã cập nhật câu hỏi trong Kho.');
+      showToast(tr('Đã cập nhật câu hỏi trong Kho.', 'Bank question updated.'));
       fetchBank(page);
     } finally {
       setSaving(false);
@@ -581,7 +596,8 @@ export default function TeacherQuestionBankPage() {
     try {
       const { data } = await teacherAPI.bulkCreateQuestionBankItems({ questions: parsedQuestions });
       setShowBulkModal(false);
-      showToast(`Đã nhập ${data.count || parsedQuestions.length} câu hỏi vào Kho.`);
+      const count = data.count || parsedQuestions.length;
+      showToast(tr(`Đã nhập ${count} câu hỏi vào Kho.`, `Imported ${count} question(s) into the bank.`));
       setPage(1);
       fetchBank(1);
     } finally {
@@ -598,10 +614,10 @@ export default function TeacherQuestionBankPage() {
         next.delete(itemId);
         return next;
       });
-      showToast('Đã xóa câu hỏi khỏi Kho.');
+      showToast(tr('Đã xóa câu hỏi khỏi Kho.', 'Question removed from bank.'));
       fetchBank(page);
     } catch (err) {
-      showToast(err.response?.data?.error || 'Không thể xóa câu hỏi.', 'error');
+      showToast(err.response?.data?.error || tr('Không thể xóa câu hỏi.', 'Unable to delete question.'), 'error');
     }
   };
 
@@ -609,9 +625,14 @@ export default function TeacherQuestionBankPage() {
     if (items.length === 0) return;
     try {
       await navigator.clipboard.writeText(formatQuestionsAsJSON(items));
-      showToast(`Đã sao chép JSON của ${items.length} câu hỏi trong trang hiện tại.`);
+      showToast(
+        tr(
+          `Đã sao chép JSON của ${items.length} câu hỏi trong trang hiện tại.`,
+          `Copied JSON for ${items.length} question(s) on this page.`
+        )
+      );
     } catch {
-      showToast('Trình duyệt không cho phép truy cập Clipboard.', 'error');
+      showToast(tr('Trình duyệt không cho phép truy cập Clipboard.', 'Browser clipboard access was denied.'), 'error');
     }
   };
 
@@ -643,9 +664,12 @@ export default function TeacherQuestionBankPage() {
 
       <div className="mb-5">
         <PageBannerHeader
-          eyebrow="CMC UNIVERSITY · TÁI SỬ DỤNG CÂU HỎI"
-          title="Kho câu hỏi"
-          description="Lưu trữ, phân loại theo chủ đề & độ khó. Tích chọn các câu hỏi bất kỳ để tạo đề thi mới hoặc đưa nhanh vào đề nháp."
+          eyebrow={tr('CMC UNIVERSITY · TÁI SỬ DỤNG CÂU HỎI', 'CMC UNIVERSITY · REUSABLE QUESTIONS')}
+          title={tr('Kho câu hỏi', 'Question Bank')}
+          description={tr(
+            'Lưu trữ, phân loại theo chủ đề & độ khó. Tích chọn các câu hỏi bất kỳ để tạo đề thi mới hoặc đưa nhanh vào đề nháp.',
+            'Organize questions by category and difficulty. Select any questions to build a new exam or add them directly into a draft.'
+          )}
           icon={
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.85}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M6.429 9.75L2.25 12l4.179 2.25m0-4.5l5.571 3 5.571-3m-11.142 0L2.25 7.5 12 2.25l9.75 5.25-4.179 2.25m0 0L21.75 12l-4.179 2.25m0 0l4.179 2.25L12 21.75 2.25 16.5l4.179-2.25m11.142 0l-5.571 3-5.571-3" />
@@ -654,10 +678,10 @@ export default function TeacherQuestionBankPage() {
           actions={
             <>
               <button type="button" onClick={() => setShowBulkModal(true)} className="btn-secondary btn-sm">
-                Dán nhanh nhiều câu
+                {tr('Dán nhanh nhiều câu', 'Bulk Paste')}
               </button>
               <button type="button" onClick={() => setShowCreateModal(true)} className="btn-primary btn-sm">
-                + Thêm câu hỏi
+                {tr('+ Thêm câu hỏi', '+ Add Question')}
               </button>
               {items.length > 0 && (
                 <div className="relative" onClick={(e) => e.stopPropagation()}>
@@ -665,8 +689,8 @@ export default function TeacherQuestionBankPage() {
                     type="button"
                     onClick={() => setShowToolsMenu((prev) => !prev)}
                     className="btn-secondary btn-sm px-2.5"
-                    aria-label="Công cụ khác"
-                    title="Công cụ khác"
+                    aria-label={tr('Công cụ khác', 'More tools')}
+                    title={tr('Công cụ khác', 'More tools')}
                   >
                     ⋯
                   </button>
@@ -680,7 +704,7 @@ export default function TeacherQuestionBankPage() {
                         }}
                         className="w-full text-left px-3.5 py-2 hover:bg-[#F0F8FF] dark:hover:bg-[#102038] text-slate-700 dark:text-slate-200 font-medium whitespace-nowrap"
                       >
-                        Sao chép dữ liệu JSON (nâng cao)
+                        {tr('Sao chép dữ liệu JSON (nâng cao)', 'Copy JSON data (advanced)')}
                       </button>
                     </div>
                   )}
@@ -708,7 +732,7 @@ export default function TeacherQuestionBankPage() {
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Gõ để tìm nội dung câu hỏi, đáp án hoặc chủ đề..."
+              placeholder={tr('Gõ để tìm nội dung câu hỏi, đáp án hoặc chủ đề...', 'Search by prompt, option, or category...')}
               className="input pl-9 text-sm"
             />
           </div>
@@ -720,8 +744,8 @@ export default function TeacherQuestionBankPage() {
             }}
             className="input sm:w-44 text-sm"
           >
-            <option value="">Mọi độ khó</option>
-            {DIFFICULTY_OPTIONS.map((opt) => (
+            <option value="">{tr('Mọi độ khó', 'All difficulties')}</option>
+            {difficultyOptions.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}
               </option>
@@ -739,7 +763,7 @@ export default function TeacherQuestionBankPage() {
               }}
               className="btn-secondary btn-sm"
             >
-              Xóa lọc
+              {tr('Xóa lọc', 'Clear filters')}
             </button>
           )}
         </div>
@@ -747,7 +771,7 @@ export default function TeacherQuestionBankPage() {
         {categories.length > 0 && (
           <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-100 dark:border-slate-800">
             <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mr-1">
-              Chủ đề:
+              {tr('Chủ đề:', 'Category:')}
             </span>
             <button
               type="button"
@@ -761,7 +785,7 @@ export default function TeacherQuestionBankPage() {
                   : 'bg-slate-100 dark:bg-[#13223A] text-slate-600 dark:text-slate-300 hover:bg-[#EBF5FF] hover:text-[#0055B8] dark:hover:bg-[#182F52]'
               }`}
             >
-              Tất cả
+              {tr('Tất cả', 'All')}
             </button>
             {categories.map((cat) => (
               <button
@@ -793,7 +817,7 @@ export default function TeacherQuestionBankPage() {
               onClick={toggleSelectCurrentPage}
               className="text-[#0055B8] dark:text-[#56C8FF] font-semibold hover:underline"
             >
-              {allCurrentPageSelected ? 'Bỏ chọn trang này' : 'Chọn tất cả trang này'}
+              {allCurrentPageSelected ? tr('Bỏ chọn trang này', 'Deselect this page') : tr('Chọn tất cả trang này', 'Select all on this page')}
             </button>
             {selectedIds.size > 0 && (
               <button
@@ -801,12 +825,12 @@ export default function TeacherQuestionBankPage() {
                 onClick={() => setSelectedIds(new Set())}
                 className="text-rose-600 dark:text-rose-400 hover:underline"
               >
-                Bỏ chọn tất cả ({selectedIds.size})
+                {tr(`Bỏ chọn tất cả (${selectedIds.size})`, `Clear all (${selectedIds.size})`)}
               </button>
             )}
           </div>
           <span>
-            Hiển thị {items.length} / {pagination.total} câu hỏi
+            {tr(`Hiển thị ${items.length} / ${pagination.total} câu hỏi`, `Showing ${items.length} of ${pagination.total} questions`)}
           </span>
         </div>
       )}
@@ -815,7 +839,7 @@ export default function TeacherQuestionBankPage() {
         <div className="mb-4 rounded-lg border border-red-200 bg-red-50 dark:bg-rose-950/40 dark:border-rose-800 p-3.5 text-sm text-red-700 dark:text-rose-300 flex items-center justify-between gap-2">
           <span>{fetchError}</span>
           <button type="button" onClick={() => fetchBank(page)} className="btn-secondary btn-sm">
-            Thử lại
+            {tr('Thử lại', 'Retry')}
           </button>
         </div>
       )}
@@ -828,18 +852,21 @@ export default function TeacherQuestionBankPage() {
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-14 text-center space-y-3">
           <p className="text-slate-600 dark:text-slate-300 font-medium">
             {appliedQuery || selectedCategory || selectedDifficulty
-              ? 'Không tìm thấy câu hỏi nào khớp bộ lọc.'
-              : 'Kho câu hỏi của bạn chưa có câu hỏi nào.'}
+              ? tr('Không tìm thấy câu hỏi nào khớp bộ lọc.', 'No questions match your filters.')
+              : tr('Kho câu hỏi của bạn chưa có câu hỏi nào.', 'Your Question Bank does not have any questions yet.')}
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-            Bạn có thể thêm câu hỏi trực tiếp tại đây, dán nhanh nhiều câu, hoặc mở bất kỳ đề thi nào rồi bấm &ldquo;Lưu vào Kho&rdquo;.
+            {tr(
+              'Bạn có thể thêm câu hỏi trực tiếp tại đây, dán nhanh nhiều câu, hoặc mở bất kỳ đề thi nào rồi bấm "Lưu vào Kho".',
+              'Add questions directly here, bulk paste them, or open any exam and click "Save to Bank".'
+            )}
           </p>
           <div className="flex justify-center gap-2 pt-2">
             <button type="button" onClick={() => setShowBulkModal(true)} className="btn-secondary btn-sm">
-              Dán nhanh nhiều câu
+              {tr('Dán nhanh nhiều câu', 'Bulk Paste')}
             </button>
             <button type="button" onClick={() => setShowCreateModal(true)} className="btn-primary btn-sm">
-              + Thêm câu hỏi đầu tiên
+              {tr('+ Thêm câu hỏi đầu tiên', '+ Add First Question')}
             </button>
           </div>
         </div>
@@ -858,7 +885,7 @@ export default function TeacherQuestionBankPage() {
               />
             ))}
           </div>
-          <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel="câu hỏi" loading={loading} />
+          <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel={tr('câu hỏi', 'questions')} loading={loading} />
         </>
       )}
 
@@ -868,14 +895,14 @@ export default function TeacherQuestionBankPage() {
           <div className="max-w-4xl mx-auto rounded-2xl bg-white/95 dark:bg-[#0B2245]/95 backdrop-blur-md text-slate-900 dark:text-white shadow-2xl shadow-[#0055B8]/15 dark:shadow-[#00163A]/50 border border-[#7CC9FF] dark:border-[#009FE3]/50 px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-3">
               <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-lg bg-[#0055B8] dark:bg-[#009FE3] text-white text-xs font-bold shadow-sm">
-                {selectedIds.size} câu đã chọn
+                {tr(`${selectedIds.size} câu đã chọn`, `${selectedIds.size} selected`)}
               </span>
               <button
                 type="button"
                 onClick={() => setSelectedIds(new Set())}
                 className="text-xs font-semibold text-slate-600 hover:text-rose-600 dark:text-sky-200 dark:hover:text-white underline"
               >
-                Bỏ chọn
+                {tr('Bỏ chọn', 'Clear')}
               </button>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
@@ -884,14 +911,14 @@ export default function TeacherQuestionBankPage() {
                 onClick={() => setShowAddToDraftModal(true)}
                 className="btn-secondary btn-sm"
               >
-                Đưa vào đề nháp...
+                {tr('Đưa vào đề nháp...', 'Add to draft exam...')}
               </button>
               <button
                 type="button"
                 onClick={() => setShowCreateExamFromBankModal(true)}
                 className="btn-primary btn-sm"
               >
-                + Tạo đề mới từ {selectedIds.size} câu này
+                {tr(`+ Tạo đề mới từ ${selectedIds.size} câu này`, `+ New exam with ${selectedIds.size} Qs`)}
               </button>
             </div>
           </div>
@@ -919,8 +946,8 @@ export default function TeacherQuestionBankPage() {
 
       {showBulkModal && (
         <BulkQuestionImportModal
-          title="Dán nhanh nhiều câu hỏi vào Kho"
-          submitLabel="Nhập vào Kho"
+          title={tr('Dán nhanh nhiều câu hỏi vào Kho', 'Bulk Import into Question Bank')}
+          submitLabel={tr('Nhập vào Kho', 'Import to Bank')}
           showBankMeta
           categories={categories}
           onImport={handleBulkImport}
@@ -941,11 +968,14 @@ export default function TeacherQuestionBankPage() {
             setShowAddToDraftModal(false);
             setSelectedIds(new Set());
             showToast(
-              `Đã đưa ${count} câu hỏi vào đề "${targetExam?.title || 'nháp'}".`,
+              tr(
+                `Đã đưa ${count} câu hỏi vào đề "${targetExam?.title || 'nháp'}".`,
+                `Added ${count} question(s) to "${targetExam?.title || 'draft'}".`
+              ),
               'success',
               targetExam?.id
                 ? {
-                    label: 'Mở đề ngay →',
+                    label: tr('Mở đề ngay →', 'Open exam →'),
                     onClick: () => navigate(`/teacher/exams/${targetExam.id}?tab=questions`),
                   }
                 : null

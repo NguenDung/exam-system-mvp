@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useLanguage } from '../contexts/useLanguage';
 
 /**
  * CMC Corporation / CMC University (CUni) Brand UI Primitives
@@ -148,7 +149,7 @@ export function CmcBannerPattern({ showWatermark = false, animated = true }) {
  * Features Ken Burns slow cinematic photo motion, mouse-follow cyan spotlight, floating particles & sheen.
  */
 export function CmcHeroBanner({
-  eyebrow = 'CMC UNIVERSITY · CỔNG KHẢO THÍ SỐ',
+  eyebrow,
   title,
   highlightText = null,
   subtitle,
@@ -159,6 +160,8 @@ export function CmcHeroBanner({
   actions = null,
   stats = [],
 }) {
+  const { tr } = useLanguage();
+  const resolvedEyebrow = eyebrow ?? tr('CMC UNIVERSITY · CỔNG KHẢO THÍ SỐ', 'CMC UNIVERSITY · DIGITAL EXAM PORTAL');
   const sectionRef = useRef(null);
   const bgClass = variant === 'student' ? 'cmc-student-hero-bg' : 'cmc-hero-bg';
   const overlayClass =
@@ -271,7 +274,7 @@ export function CmcHeroBanner({
                 aria-hidden="true"
                 className="w-4 h-4 object-contain brightness-0 invert"
               />
-              <span>{eyebrow}</span>
+              <span>{resolvedEyebrow}</span>
             </div>
 
             <h1 className="text-xl sm:text-2xl lg:text-[28px] font-extrabold tracking-tight text-white leading-snug drop-shadow-sm">
@@ -300,7 +303,7 @@ export function CmcHeroBanner({
                   aria-hidden="true"
                   className="w-4 h-4 object-contain brightness-0 invert"
                 />
-                <span>{eyebrow}</span>
+                <span>{resolvedEyebrow}</span>
               </div>
 
               <h1 className="text-xl sm:text-2xl lg:text-[28px] font-extrabold tracking-tight text-white leading-snug drop-shadow-sm">
@@ -367,6 +370,7 @@ export function CmcBannerCarousel({
   heightClass = 'h-52 xl:h-56',
   compact = false,
 }) {
+  const { tr } = useLanguage();
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
 
@@ -433,7 +437,7 @@ export function CmcBannerCarousel({
             <button
               type="button"
               onClick={goPrev}
-              aria-label="Banner trước"
+              aria-label={tr('Banner trước', 'Previous banner')}
               className="w-6 h-6 rounded-full bg-[#00163A]/65 hover:bg-[#0055B8] backdrop-blur-md border border-white/25 text-white flex items-center justify-center transition-colors"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -443,7 +447,7 @@ export function CmcBannerCarousel({
             <button
               type="button"
               onClick={goNext}
-              aria-label="Banner tiếp theo"
+              aria-label={tr('Banner tiếp theo', 'Next banner')}
               className="w-6 h-6 rounded-full bg-[#00163A]/65 hover:bg-[#0055B8] backdrop-blur-md border border-white/25 text-white flex items-center justify-center transition-colors"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -484,7 +488,7 @@ export function CmcBannerCarousel({
                   key={slide.id || idx}
                   type="button"
                   onClick={() => setActiveIndex(idx)}
-                  aria-label={`Xem slide ${idx + 1}`}
+                  aria-label={tr(`Xem slide ${idx + 1}`, `View slide ${idx + 1}`)}
                   className={`relative h-1.5 rounded-full overflow-hidden transition-all duration-300 ${
                     isActive ? 'w-8 bg-white/30' : 'w-2 bg-white/35 hover:bg-white/60'
                   }`}
@@ -571,6 +575,7 @@ export function PageBannerHeader({
  * cmcu.edu.vn-inspired 4-Tile Quick Portal Strip placed below Hero banners.
  */
 export function CmcQuickPortalStrip({ heading = null, items = [] }) {
+  const { tr } = useLanguage();
   if (!items.length) return null;
 
   return (
@@ -584,7 +589,7 @@ export function CmcQuickPortalStrip({ heading = null, items = [] }) {
             </h2>
           </div>
           <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 hidden sm:inline">
-            Truy cập nhanh · 1 chạm
+            {tr('Truy cập nhanh · 1 chạm', 'Quick access · 1 click')}
           </span>
         </div>
       )}

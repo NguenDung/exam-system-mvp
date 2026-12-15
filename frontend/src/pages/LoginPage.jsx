@@ -3,33 +3,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AUTH_NOTICE_KEY } from '../api/axios';
 import { authAPI } from '../api/endpoints';
 import { useAuth } from '../contexts/useAuth';
+import { useLanguage } from '../contexts/useLanguage';
 import Spinner from '../components/Spinner';
 import ThemeToggle from '../components/ThemeToggle';
+import LanguageToggle from '../components/LanguageToggle';
 import { CmcFullLogo, CmcBannerCarousel, CmcAmbientEffects } from '../components/CmcBrand';
 import { CmcCampusMapModal, CmcTestimonialSlider, CmcUniversityFooter } from '../components/CmcUniversityFooter';
-import { CMC_SHOWCASE_SLIDES } from '../utils/classTheme';
-import { IU_LOGIN_STEPS, IU_TRUST_BADGES } from '../data/cmcUniversityInfo';
-
-const PRIMARY_DEMO_ACCOUNTS = [
-  { label: 'Giảng viên 1', badge: 'Admin / GV', hint: 'Lớp WEB, DB · 6 đề · 18 câu kho', email: 'teacher@test.com', password: '123456', isTeacher: true },
-  { label: 'Giảng viên 2', badge: 'GV thường', hint: 'Lớp SEC · Cô lập dữ liệu', email: 'teacher2@test.com', password: '123456', isTeacher: true },
-  { label: 'Sinh viên 1', badge: 'SV2026001', hint: 'Lớp WEB, DB · Có phúc khảo', email: 'student@test.com', password: '123456', isTeacher: false },
-  { label: 'Sinh viên 2', badge: 'SV2026002', hint: '3 lớp · Cảnh báo vi phạm', email: 'student2@test.com', password: '123456', isTeacher: false },
-];
-
-const EXTRA_DEMO_ACCOUNTS = [
-  { label: 'Sinh viên 3', badge: 'SV2026003', hint: 'Lớp WEB · Test vào DB2026', email: 'student3@test.com', password: '123456', isTeacher: false },
-  { label: 'Sinh viên 4', badge: 'SV2026004', hint: 'Lớp SEC · Bị đình chỉ (3 VP)', email: 'student4@test.com', password: '123456', isTeacher: false },
-  { label: 'Sinh viên 5', badge: 'SV2026005', hint: 'Sạch · Chưa tham gia lớp', email: 'student5@test.com', password: '123456', isTeacher: false },
-  { label: 'Sinh viên 6', badge: 'SV2026006', hint: 'Lớp DB · Sổ điểm lớp', email: 'student6@test.com', password: '123456', isTeacher: false },
-];
-
-const TRUST_DETAILS = [
-  { title: IU_TRUST_BADGES[0].label, desc: 'Đồng bộ giờ máy chủ & chống chuyển tab gian lận', icon: 'shield' },
-  { title: IU_TRUST_BADGES[1].label, desc: 'Tự động lưu đáp án liên tục, an toàn khi rớt mạng', icon: 'cloud' },
-  { title: IU_TRUST_BADGES[2].label, desc: 'Phòng CTSV & hỗ trợ kỹ thuật thi trực tuyến', icon: 'phone' },
-  { title: IU_TRUST_BADGES[3].label, desc: 'Chấm điểm tức thì, minh bạch đáp án & phúc khảo', icon: 'check' },
-];
+import { getCmcShowcaseSlides } from '../utils/classTheme';
+import { getCmcUniversityData } from '../data/cmcUniversityInfo';
 
 function StepGraphic({ num }) {
   if (num === '1') {
@@ -110,7 +91,104 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [sessionNotice] = useState(consumeInitialSessionNotice);
   const { login } = useAuth();
+  const { lang, tr } = useLanguage();
   const navigate = useNavigate();
+
+  const { loginSteps, trustBadges } = getCmcUniversityData(lang);
+  const showcaseSlides = getCmcShowcaseSlides(lang);
+
+  const primaryDemoAccounts = [
+    {
+      label: tr('Giảng viên 1', 'Lecturer 1'),
+      badge: tr('Admin / GV', 'Admin / Lec'),
+      hint: tr('Lớp WEB, DB · 6 đề · 18 câu kho', 'WEB, DB · 6 exams · 18 bank Qs'),
+      email: 'teacher@test.com',
+      password: '123456',
+      isTeacher: true,
+    },
+    {
+      label: tr('Giảng viên 2', 'Lecturer 2'),
+      badge: tr('GV thường', 'Lecturer'),
+      hint: tr('Lớp SEC · Cô lập dữ liệu', 'SEC class · Data isolation'),
+      email: 'teacher2@test.com',
+      password: '123456',
+      isTeacher: true,
+    },
+    {
+      label: tr('Sinh viên 1', 'Student 1'),
+      badge: 'SV2026001',
+      hint: tr('Lớp WEB, DB · Có phúc khảo', 'WEB, DB · Has appeal'),
+      email: 'student@test.com',
+      password: '123456',
+      isTeacher: false,
+    },
+    {
+      label: tr('Sinh viên 2', 'Student 2'),
+      badge: 'SV2026002',
+      hint: tr('3 lớp · Cảnh báo vi phạm', '3 classes · Violation alert'),
+      email: 'student2@test.com',
+      password: '123456',
+      isTeacher: false,
+    },
+  ];
+
+  const extraDemoAccounts = [
+    {
+      label: tr('Sinh viên 3', 'Student 3'),
+      badge: 'SV2026003',
+      hint: tr('Lớp WEB · Test vào DB2026', 'WEB class · Test join DB2026'),
+      email: 'student3@test.com',
+      password: '123456',
+      isTeacher: false,
+    },
+    {
+      label: tr('Sinh viên 4', 'Student 4'),
+      badge: 'SV2026004',
+      hint: tr('Lớp SEC · Bị đình chỉ (3 VP)', 'SEC class · Suspended (3 viol.)'),
+      email: 'student4@test.com',
+      password: '123456',
+      isTeacher: false,
+    },
+    {
+      label: tr('Sinh viên 5', 'Student 5'),
+      badge: 'SV2026005',
+      hint: tr('Sạch · Chưa tham gia lớp', 'Clean · No classes joined'),
+      email: 'student5@test.com',
+      password: '123456',
+      isTeacher: false,
+    },
+    {
+      label: tr('Sinh viên 6', 'Student 6'),
+      badge: 'SV2026006',
+      hint: tr('Lớp DB · Sổ điểm lớp', 'DB class · Class gradebook'),
+      email: 'student6@test.com',
+      password: '123456',
+      isTeacher: false,
+    },
+  ];
+
+  const trustDetails = [
+    {
+      title: trustBadges[0].label,
+      desc: tr('Đồng bộ giờ máy chủ & chống chuyển tab gian lận', 'Server-synced clock & anti-tab-switch monitoring'),
+      icon: 'shield',
+    },
+    {
+      title: trustBadges[1].label,
+      desc: tr('Tự động lưu đáp án liên tục, an toàn khi rớt mạng', 'Continuous answer auto-save, safe against drops'),
+      icon: 'cloud',
+    },
+    {
+      title: trustBadges[2].label,
+      desc: tr('Phòng CTSV & hỗ trợ kỹ thuật thi trực tuyến', 'Student Affairs & online exam technical support'),
+      icon: 'phone',
+    },
+    {
+      title: trustBadges[3].label,
+      desc: tr('Chấm điểm tức thì, minh bạch đáp án & phúc khảo', 'Instant grading, transparent keys & score appeals'),
+      icon: 'check',
+    },
+  ];
 
   const handleChange = (e) => {
     setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
@@ -131,7 +209,10 @@ export default function LoginPage() {
       login(data.token, data.user);
       navigate(data.user.role === 'teacher' ? '/teacher' : '/student', { replace: true });
     } catch (err) {
-      setError(err.response?.data?.error || 'Đăng nhập không thành công. Vui lòng kiểm tra lại thông tin.');
+      setError(
+        err.response?.data?.error ||
+          tr('Đăng nhập không thành công. Vui lòng kiểm tra lại thông tin.', 'Sign-in failed. Please verify your credentials.')
+      );
     } finally {
       setLoading(false);
     }
@@ -153,11 +234,11 @@ export default function LoginPage() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-9 flex items-center justify-between text-[11px] text-sky-100/90">
           <div className="flex items-center gap-3 sm:gap-4 overflow-x-auto no-scrollbar">
             <a href="https://cmcu.edu.vn/" target="_blank" rel="noreferrer" className="hover:text-[#FFE84D] transition-colors whitespace-nowrap font-medium">
-              Trang chủ CMCU
+              {tr('Trang chủ CMCU', 'CMCU Home')}
             </a>
             <span className="text-white/25">|</span>
             <a href="https://iu.cmcu.edu.vn/sinhvien/login/sinhvien" target="_blank" rel="noreferrer" className="hover:text-[#FFE84D] transition-colors whitespace-nowrap font-medium">
-              Student Intranet (IU)
+              {tr('Cổng Đào tạo IU', 'Student Intranet (IU)')}
             </a>
             <span className="text-white/25 hidden sm:inline">|</span>
             <a href="https://ilib.cmcu.edu.vn/" target="_blank" rel="noreferrer" className="hover:text-[#FFE84D] transition-colors whitespace-nowrap hidden sm:inline font-medium">
@@ -170,7 +251,7 @@ export default function LoginPage() {
               onClick={() => setMapOpen(true)}
               className="inline-flex items-center gap-1 hover:text-[#FFE84D] transition-colors font-semibold whitespace-nowrap"
             >
-              <span>5 Cơ sở Campus</span>
+              <span>{tr('5 Cơ sở Campus', '5 Campuses')}</span>
             </button>
             <span className="text-white/25 hidden sm:inline">|</span>
             <a href="tel:02471019999" className="hidden sm:inline font-mono font-bold text-[#7CD4FF] hover:text-[#FFE84D]">
@@ -182,26 +263,30 @@ export default function LoginPage() {
 
       {/* Main Content Container */}
       <div className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-6 pb-8 flex flex-col justify-between gap-6">
-        {/* iu.cmcu.edu.vn Header Row: White Logo Left, Bold Centered Heading, ThemeToggle Right */}
+        {/* iu.cmcu.edu.vn Header Row: White Logo Left, Bold Centered Heading, LanguageToggle & ThemeToggle Right */}
         <header className="flex flex-col lg:grid lg:grid-cols-12 items-center gap-4">
-          <div className="lg:col-span-3 flex items-center justify-between w-full lg:w-auto">
+          <div className="lg:col-span-3 flex items-center justify-between w-full lg:w-auto gap-2">
             <CmcFullLogo white className="h-12 sm:h-14" />
-            <div className="lg:hidden">
+            <div className="lg:hidden flex items-center gap-2">
+              <LanguageToggle variant="surface" />
               <ThemeToggle />
             </div>
           </div>
 
           <div className="lg:col-span-6 text-center space-y-1">
             <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/15 border border-white/20 text-[10px] font-bold uppercase tracking-widest text-[#FFE84D]">
-              <span>MÃ TRƯỜNG: CMC</span>
+              <span>{tr('MÃ TRƯỜNG: CMC', 'SCHOOL CODE: CMC')}</span>
               <span>·</span>
               <span>CUNI EXAM PORTAL</span>
             </div>
             <h1 className="text-xl sm:text-2xl lg:text-[26px] font-extrabold uppercase tracking-tight text-white leading-tight drop-shadow-sm">
-              Cổng Khảo Thí Trực Tuyến &amp; Quản Lý Thi Số
+              {tr('Cổng Khảo Thí Trực Tuyến & Quản Lý Thi Số', 'Online Examination & Digital Assessment Portal')}
             </h1>
             <p className="text-xs sm:text-sm text-sky-100/85">
-              Giảng viên và sinh viên Trường Đại học CMC tổ chức thi, làm bài và tra cứu điểm nhanh chóng
+              {tr(
+                'Giảng viên và sinh viên Trường Đại học CMC tổ chức thi, làm bài và tra cứu điểm nhanh chóng',
+                'CMC University lecturers and students host exams, take tests, and view grades seamlessly'
+              )}
             </p>
           </div>
 
@@ -209,14 +294,15 @@ export default function LoginPage() {
             <button
               type="button"
               onClick={() => setMapOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white backdrop-blur-md transition-all"
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white backdrop-blur-md transition-all whitespace-nowrap"
             >
-              <svg className="w-3.5 h-3.5 text-[#7CD4FF]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <svg className="w-3.5 h-3.5 text-[#7CD4FF] flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
                 <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
               </svg>
-              <span>Bản đồ CMCU</span>
+              <span>{tr('Bản đồ CMCU', 'CMCU Map')}</span>
             </button>
+            <LanguageToggle variant="surface" />
             <ThemeToggle />
           </div>
         </header>
@@ -236,10 +322,13 @@ export default function LoginPage() {
                   </div>
                   <div>
                     <h2 className="text-base sm:text-lg font-extrabold uppercase tracking-tight text-[#123A97] dark:text-[#7CD4FF]">
-                      Dành cho Sinh viên &amp; Giảng viên CUni
+                      {tr('Dành cho Sinh viên & Giảng viên CUni', 'For CUni Students & Lecturers')}
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Thực hiện khảo thí trực tuyến theo 3 bước đơn giản, minh bạch &amp; chuẩn đại học số
+                      {tr(
+                        'Thực hiện khảo thí trực tuyến theo 3 bước đơn giản, minh bạch & chuẩn đại học số',
+                        'Complete online assessments in 3 simple, transparent, digital-university steps'
+                      )}
                     </p>
                   </div>
                 </div>
@@ -248,7 +337,7 @@ export default function LoginPage() {
               {/* 3-Step Illustrated Box (Signature iu.cmcu.edu.vn Pattern) */}
               <div className="rounded-2xl bg-[#F4F8FF] dark:bg-[#0E1E38] border border-[#DCEBFF] dark:border-[#1B355B] p-4 sm:p-5">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 relative">
-                  {IU_LOGIN_STEPS.map((step, idx) => (
+                  {loginSteps.map((step, idx) => (
                     <div key={step.num} className="flex flex-col items-center text-center relative">
                       <div className="flex items-center gap-2 mb-2.5">
                         <span className="w-6 h-6 rounded-full bg-[#1542B2] dark:bg-[#009FE3] text-white font-extrabold text-xs flex items-center justify-center shadow-sm">
@@ -262,7 +351,7 @@ export default function LoginPage() {
                       <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 leading-relaxed max-w-[180px]">
                         {step.desc}
                       </p>
-                      {idx < IU_LOGIN_STEPS.length - 1 && (
+                      {idx < loginSteps.length - 1 && (
                         <span
                           aria-hidden="true"
                           className="hidden sm:block absolute top-4 -right-3 text-slate-300 dark:text-slate-600 font-mono text-sm select-none"
@@ -285,20 +374,20 @@ export default function LoginPage() {
                       <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
                       <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
                     </svg>
-                    <span>Bản đồ 5 cơ sở &amp; Hỗ trợ CMCU &rarr;</span>
+                    <span>{tr('Bản đồ 5 cơ sở & Hỗ trợ CMCU', '5-Campus Map & CMCU Support')} &rarr;</span>
                   </button>
                   <Link
                     to="/register"
                     className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white dark:bg-[#13284A] border border-[#CBE6FF] dark:border-[#244675] text-[#0055B8] dark:text-[#7CD4FF] hover:bg-[#EBF5FF] dark:hover:bg-[#1A3560] font-bold text-xs sm:text-sm transition-colors whitespace-nowrap"
                   >
-                    Đăng ký SV mới
+                    {tr('Đăng ký SV mới', 'Student Sign Up')}
                   </Link>
                 </div>
               </div>
             </div>
 
             {/* Animated 3-Slide CMC University Showcase Carousel */}
-            <CmcBannerCarousel slides={CMC_SHOWCASE_SLIDES} heightClass="h-44 sm:h-48" />
+            <CmcBannerCarousel slides={showcaseSlides} heightClass="h-44 sm:h-48" />
           </section>
 
           {/* RIGHT CARD (5 cols): iu.cmcu.edu.vn Floating Lock Circle Login Box */}
@@ -313,10 +402,13 @@ export default function LoginPage() {
             <div>
               <div className="text-center mb-5">
                 <h2 className="text-xl font-extrabold uppercase tracking-tight text-[#123A97] dark:text-slate-50">
-                  Đăng nhập
+                  {tr('Đăng nhập', 'Sign In')}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Sử dụng tài khoản Giảng viên hoặc Sinh viên do nhà trường cấp
+                  {tr(
+                    'Sử dụng tài khoản Giảng viên hoặc Sinh viên do nhà trường cấp',
+                    'Use your university-issued Lecturer or Student account'
+                  )}
                 </p>
               </div>
 
@@ -328,7 +420,7 @@ export default function LoginPage() {
 
               <form onSubmit={handleSubmit} className="space-y-3.5">
                 <div>
-                  <label className="label">Tài khoản hoặc Email</label>
+                  <label className="label">{tr('Tài khoản hoặc Email', 'Account or Email')}</label>
                   <div className="relative">
                     <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
                       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
@@ -341,14 +433,14 @@ export default function LoginPage() {
                       value={form.email}
                       onChange={handleChange}
                       className="input pl-10 py-2.5"
-                      placeholder="Nhập tài khoản hoặc email (VD: teacher@test.com)"
+                      placeholder={tr('Nhập tài khoản hoặc email (VD: teacher@test.com)', 'Enter account or email (e.g., teacher@test.com)')}
                       required
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="label">Mật khẩu</label>
+                  <label className="label">{tr('Mật khẩu', 'Password')}</label>
                   <div className="relative">
                     <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
                       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
@@ -361,13 +453,13 @@ export default function LoginPage() {
                       value={form.password}
                       onChange={handleChange}
                       className="input pl-10 pr-10 py-2.5"
-                      placeholder="Nhập mật khẩu"
+                      placeholder={tr('Nhập mật khẩu', 'Enter your password')}
                       required
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      aria-label={showPassword ? tr('Ẩn mật khẩu', 'Hide password') : tr('Hiện mật khẩu', 'Show password')}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                     >
                       {showPassword ? (
@@ -396,7 +488,7 @@ export default function LoginPage() {
                   className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#123A97] via-[#0055B8] to-[#0077C8] hover:from-[#0D2E7A] hover:to-[#005FA3] text-white font-extrabold text-sm uppercase tracking-wider shadow-lg shadow-[#0055B8]/30 transition-all active:scale-[0.98] disabled:opacity-60 flex items-center justify-center gap-2"
                 >
                   {loading ? <Spinner size="sm" /> : null}
-                  <span>{loading ? 'Đang xác thực...' : 'Đăng nhập'}</span>
+                  <span>{loading ? tr('Đang xác thực...', 'Signing in...') : tr('Đăng nhập', 'Sign In')}</span>
                 </button>
               </form>
 
@@ -404,7 +496,7 @@ export default function LoginPage() {
               <div className="my-4 flex items-center gap-3">
                 <div className="h-px flex-1 bg-slate-200 dark:bg-[#1B3154]" />
                 <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
-                  tài khoản demo trải nghiệm nhanh
+                  {tr('tài khoản demo trải nghiệm nhanh', 'quick-fill demo accounts')}
                 </span>
                 <div className="h-px flex-1 bg-slate-200 dark:bg-[#1B3154]" />
               </div>
@@ -412,7 +504,7 @@ export default function LoginPage() {
               {/* Demo Quick Fill Grid */}
               <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-2">
-                  {(showMoreAccounts ? [...PRIMARY_DEMO_ACCOUNTS, ...EXTRA_DEMO_ACCOUNTS] : PRIMARY_DEMO_ACCOUNTS).map((acc) => {
+                  {(showMoreAccounts ? [...primaryDemoAccounts, ...extraDemoAccounts] : primaryDemoAccounts).map((acc) => {
                     const isSelected = form.email === acc.email;
                     return (
                       <button
@@ -451,15 +543,17 @@ export default function LoginPage() {
                   onClick={() => setShowMoreAccounts((v) => !v)}
                   className="w-full py-1.5 text-[11px] font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline"
                 >
-                  {showMoreAccounts ? 'Thu gọn danh sách demo ▲' : 'Xem thêm 4 tài khoản SV test nâng cao ▼'}
+                  {showMoreAccounts
+                    ? tr('Thu gọn danh sách demo ▲', 'Hide extra demo accounts ▲')
+                    : tr('Xem thêm 4 tài khoản SV test nâng cao ▼', 'Show 4 more test student accounts ▼')}
                 </button>
               </div>
             </div>
 
             <div className="mt-3 pt-3 border-t border-slate-100 dark:border-[#182A46] text-center text-xs text-slate-500 dark:text-slate-400">
-              Chưa có tài khoản sinh viên?{' '}
+              {tr('Chưa có tài khoản sinh viên?', 'New student without an account?')}{' '}
               <Link to="/register" className="font-bold text-[#0055B8] dark:text-[#56C8FF] hover:underline">
-                Đăng ký ngay
+                {tr('Đăng ký ngay', 'Register now')}
               </Link>
             </div>
           </section>
@@ -467,8 +561,8 @@ export default function LoginPage() {
 
         {/* iu.cmcu.edu.vn Bottom Glassmorphic 4-Column Trust Strip */}
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 p-3.5 sm:p-4">
-          {TRUST_DETAILS.map((item) => (
-            <div key={item.title} className="flex items-start gap-3">
+          {trustDetails.map((item) => (
+            <div key={item.icon} className="flex items-start gap-3">
               <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center text-[#7CD4FF] flex-shrink-0">
                 <TrustIcon type={item.icon} />
               </div>

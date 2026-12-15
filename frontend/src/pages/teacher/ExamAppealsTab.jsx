@@ -1,17 +1,29 @@
 import { useCallback, useEffect, useState } from 'react';
 import { teacherAPI } from '../../api/endpoints';
+import { useLanguage } from '../../contexts/useLanguage';
 import Spinner from '../../components/Spinner';
 
 const PAGE_SIZE = 10;
-const STATUSES = [
-  ['PENDING', 'Chờ xử lý'],
-  ['REPLIED', 'Đã phản hồi'],
-  ['REJECTED', 'Đã từ chối'],
-  ['RESOLVED', 'Đã xử lý'],
-];
+const STATUS_KEYS = ['PENDING', 'REPLIED', 'REJECTED', 'RESOLVED'];
 const OPTIONS = ['A', 'B', 'C', 'D'];
 
+function getStatusLabel(status, tr) {
+  switch (status) {
+    case 'PENDING':
+      return tr('Chờ xử lý', 'Pending');
+    case 'REPLIED':
+      return tr('Đã phản hồi', 'Replied');
+    case 'REJECTED':
+      return tr('Đã từ chối', 'Rejected');
+    case 'RESOLVED':
+      return tr('Đã xử lý', 'Resolved');
+    default:
+      return status;
+  }
+}
+
 function AppealDetailModal({ appealId, onClose, onUpdated }) {
+  const { locale, tr } = useLanguage();
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -26,11 +38,11 @@ function AppealDetailModal({ appealId, onClose, onUpdated }) {
       setDetail(data);
       setResponse(data.appeal.teacher_response || '');
     } catch (requestError) {
-      setError(requestError.response?.data?.error || 'Không thể tải chi tiết phúc khảo.');
+      setError(requestError.response?.data?.error || tr('Không thể tải chi tiết phúc khảo.', 'Unable to load appeal details.'));
     } finally {
       setLoading(false);
     }
-  }, [appealId]);
+  }, [appealId, tr]);
 
   useEffect(() => {
     let active = true;
@@ -55,7 +67,7 @@ function AppealDetailModal({ appealId, onClose, onUpdated }) {
       onUpdated();
       await loadAppeal();
     } catch (requestError) {
-      setError(requestError.response?.data?.error || 'Cập nhật phúc khảo thất bại.');
+      setError(requestError.response?.data?.error || tr('Cập nhật phúc khảo thất bại.', 'Failed to update appeal.'));
     } finally {
       setWorking(false);
     }
@@ -73,10 +85,16 @@ function AppealDetailModal({ appealId, onClose, onUpdated }) {
       >
         <div className="mb-5 flex items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
           <div>
-            <h2 id="teacher-appeal-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">Chi tiết đơn phúc khảo</h2>
-            {detail && <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Môn thi: {detail.exam.title}</p>}
+            <h2 id="teacher-appeal-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              {tr('Chi tiết đơn phúc khảo', 'Appeal Details')}
+            </h2>
+            {detail && (
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                {tr('Môn thi:', 'Exam:')} {detail.exam.title}
+              </p>
+            )}
           </div>
-          <button onClick={onClose} className="btn-secondary btn-sm">Đóng</button>
+          <button onClick={onClose} className="btn-secondary btn-sm">{tr('Đóng', 'Close')}</button>
         </div>
 
         {loading ? (
@@ -87,42 +105,42 @@ function AppealDetailModal({ appealId, onClose, onUpdated }) {
           <div className="space-y-5">
             <div className="grid gap-4 rounded-lg bg-slate-50 dark:bg-slate-800/50 p-4 border border-slate-200 dark:border-slate-700 sm:grid-cols-2 text-sm">
               <div>
-                <p className="text-xs text-slate-500">Thí sinh</p>
+                <p className="text-xs text-slate-500">{tr('Thí sinh', 'Student')}</p>
                 <p className="font-semibold text-slate-900">{detail.student.full_name}</p>
                 <p className="text-xs text-slate-500">{detail.student.email}</p>
               </div>
               <div>
-                <p className="text-xs text-slate-500">Điểm số bài thi</p>
+                <p className="text-xs text-slate-500">{tr('Điểm số bài thi', 'Exam Score')}</p>
                 <p className="text-base font-bold text-slate-900">
                   {Number(detail.submission.score).toFixed(2)} / {Number(detail.submission.max_score).toFixed(2)}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-slate-500">Thời gian làm bài</p>
+                <p className="text-xs text-slate-500">{tr('Thời gian làm bài', 'Attempt Duration')}</p>
                 <p className="text-xs text-slate-700">
-                  {new Date(detail.submission.started_at).toLocaleString('vi-VN')} -{' '}
-                  {detail.submission.submitted_at ? new Date(detail.submission.submitted_at).toLocaleString('vi-VN') : '-'}
+                  {new Date(detail.submission.started_at).toLocaleString(locale)} -{' '}
+                  {detail.submission.submitted_at ? new Date(detail.submission.submitted_at).toLocaleString(locale) : '-'}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-slate-500">Trạng thái xử lý</p>
-                <p className="font-medium text-slate-900">{STATUSES.find(([v]) => v === detail.appeal.status)?.[1] || detail.appeal.status}</p>
+                <p className="text-xs text-slate-500">{tr('Trạng thái xử lý', 'Status')}</p>
+                <p className="font-medium text-slate-900">{getStatusLabel(detail.appeal.status, tr)}</p>
               </div>
             </div>
 
             <section className="border border-slate-200 rounded-md p-4">
-              <h3 className="font-semibold text-slate-900 text-sm">{detail.appeal.title || 'Đơn phúc khảo'}</h3>
+              <h3 className="font-semibold text-slate-900 text-sm">{detail.appeal.title || tr('Đơn phúc khảo', 'Grade Appeal')}</h3>
               <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700 leading-relaxed bg-slate-50 p-3 rounded border border-slate-100">
                 {detail.appeal.content}
               </p>
             </section>
 
             <section>
-              <h3 className="mb-3 font-semibold text-slate-900 text-sm">Bài làm chi tiết của thí sinh</h3>
+              <h3 className="mb-3 font-semibold text-slate-900 text-sm">{tr('Bài làm chi tiết của thí sinh', 'Student Answers Breakdown')}</h3>
               <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
                 {detail.answers.map((answer, index) => (
                   <div key={answer.question_id} className="rounded border border-slate-200 p-3 text-sm">
-                    <p className="font-medium text-slate-900">Câu {index + 1}: {answer.prompt}</p>
+                    <p className="font-medium text-slate-900">{tr(`Câu ${index + 1}:`, `Question ${index + 1}:`)} {answer.prompt}</p>
                     <div className="mt-2 grid gap-2 sm:grid-cols-2">
                       {OPTIONS.map((option) => (
                         <div
@@ -136,8 +154,8 @@ function AppealDetailModal({ appealId, onClose, onUpdated }) {
                           }`}
                         >
                           <strong>{option}.</strong> {answer[`option_${option.toLowerCase()}`]}
-                          {answer.chosen_option === option && <span className="ml-1 text-slate-700 font-normal">(Thí sinh chọn)</span>}
-                          {answer.correct_option === option && <span className="ml-1 text-emerald-700 font-semibold">(Đáp án chuẩn)</span>}
+                          {answer.chosen_option === option && <span className="ml-1 text-slate-700 font-normal">{tr('(Thí sinh chọn)', '(Student choice)')}</span>}
+                          {answer.correct_option === option && <span className="ml-1 text-emerald-700 font-semibold">{tr('(Đáp án chuẩn)', '(Correct answer)')}</span>}
                         </div>
                       ))}
                     </div>
@@ -148,14 +166,16 @@ function AppealDetailModal({ appealId, onClose, onUpdated }) {
 
             {detail.appeal.teacher_response && (
               <div className="rounded-md bg-slate-100 p-4 text-sm text-slate-800 border border-slate-200">
-                <strong className="block text-xs uppercase tracking-wide text-slate-500 mb-1">Ý kiến phản hồi của giảng viên:</strong>
+                <strong className="block text-xs uppercase tracking-wide text-slate-500 mb-1">
+                  {tr('Ý kiến phản hồi của giảng viên:', 'Teacher response:')}
+                </strong>
                 <p className="whitespace-pre-wrap">{detail.appeal.teacher_response}</p>
               </div>
             )}
 
             {canRespond && (
               <section className="space-y-3 border-t border-slate-200 pt-4">
-                <label htmlFor="appeal-response" className="label">Nội dung phản hồi thí sinh</label>
+                <label htmlFor="appeal-response" className="label">{tr('Nội dung phản hồi thí sinh', 'Response to student')}</label>
                 <textarea
                   id="appeal-response"
                   value={response}
@@ -163,22 +183,22 @@ function AppealDetailModal({ appealId, onClose, onUpdated }) {
                   rows={3}
                   maxLength={2000}
                   className="input resize-y"
-                  placeholder="Nhập nội dung giải trình hoặc kết luận phúc khảo..."
+                  placeholder={tr('Nhập nội dung giải trình hoặc kết luận phúc khảo...', 'Enter your explanation or appeal decision...')}
                 />
                 {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
                 <div className="flex flex-wrap justify-end gap-2 pt-1">
                   <button disabled={working} onClick={() => updateAppeal('reject')} className="btn-danger btn-sm">
-                    Từ chối phúc khảo
+                    {tr('Từ chối phúc khảo', 'Reject Appeal')}
                   </button>
                   <button disabled={working} onClick={() => updateAppeal('resolve')} className="btn-secondary btn-sm">
-                    Chấp thuận
+                    {tr('Chấp thuận', 'Resolve')}
                   </button>
                   <button
                     disabled={working || !response.trim()}
                     onClick={() => updateAppeal('reply')}
                     className="btn-primary btn-sm"
                   >
-                    {working ? <Spinner size="sm" /> : 'Gửi phản hồi'}
+                    {working ? <Spinner size="sm" /> : tr('Gửi phản hồi', 'Send Reply')}
                   </button>
                 </div>
               </section>
@@ -192,6 +212,7 @@ function AppealDetailModal({ appealId, onClose, onUpdated }) {
 }
 
 export default function ExamAppealsTab({ examId }) {
+  const { locale, tr } = useLanguage();
   const [items, setItems] = useState([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -216,11 +237,11 @@ export default function ExamAppealsTab({ examId }) {
       setItems(data.items || []);
       setTotal(data.pagination?.total || 0);
     } catch (requestError) {
-      setError(requestError.response?.data?.error || 'Không thể tải danh sách phúc khảo.');
+      setError(requestError.response?.data?.error || tr('Không thể tải danh sách phúc khảo.', 'Unable to load appeals list.'));
     } finally {
       setLoading(false);
     }
-  }, [examId, page, status, search]);
+  }, [examId, page, status, search, tr]);
 
   useEffect(() => {
     let active = true;
@@ -248,8 +269,8 @@ export default function ExamAppealsTab({ examId }) {
           value={searchValue}
           onChange={(event) => setSearchValue(event.target.value)}
           className="input flex-1"
-          placeholder="Tìm theo tên thí sinh, tiêu đề hoặc nội dung..."
-          aria-label="Tìm kiếm phúc khảo"
+          placeholder={tr('Tìm theo tên thí sinh, tiêu đề hoặc nội dung...', 'Search by student name, title, or content...')}
+          aria-label={tr('Tìm kiếm phúc khảo', 'Search appeals')}
         />
         <select
           value={status}
@@ -258,14 +279,14 @@ export default function ExamAppealsTab({ examId }) {
             setPage(1);
           }}
           className="input sm:max-w-xs"
-          aria-label="Lọc theo trạng thái"
+          aria-label={tr('Lọc theo trạng thái', 'Filter by status')}
         >
-          <option value="">Tất cả trạng thái</option>
-          {STATUSES.map(([value, label]) => (
-            <option key={value} value={value}>{label}</option>
+          <option value="">{tr('Tất cả trạng thái', 'All statuses')}</option>
+          {STATUS_KEYS.map((value) => (
+            <option key={value} value={value}>{getStatusLabel(value, tr)}</option>
           ))}
         </select>
-        <button type="submit" className="btn-primary">Tìm kiếm</button>
+        <button type="submit" className="btn-primary">{tr('Tìm kiếm', 'Search')}</button>
       </form>
 
       {error && <div role="alert" className="rounded-lg bg-red-50 dark:bg-rose-950/40 p-4 text-sm text-red-700 dark:text-rose-300 border border-red-200 dark:border-rose-800">{error}</div>}
@@ -275,20 +296,24 @@ export default function ExamAppealsTab({ examId }) {
           <div className="flex justify-center py-16"><Spinner size="lg" /></div>
         ) : items.length === 0 ? (
           <div className="py-16 text-center text-slate-500 dark:text-slate-400">
-            <p>{search || status ? 'Không tìm thấy đơn phúc khảo phù hợp.' : 'Chưa có đơn phúc khảo nào cho đề thi này.'}</p>
+            <p>
+              {search || status
+                ? tr('Không tìm thấy đơn phúc khảo phù hợp.', 'No matching appeals found.')
+                : tr('Chưa có đơn phúc khảo nào cho đề thi này.', 'No grade appeals submitted for this exam yet.')}
+            </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[850px] text-sm">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-left text-slate-600 dark:text-slate-300">
-                  <th className="px-4 py-3 font-semibold">STT</th>
-                  <th className="px-4 py-3 font-semibold">Thí sinh</th>
-                  <th className="px-4 py-3 font-semibold">Tiêu đề</th>
-                  <th className="px-4 py-3 font-semibold">Nội dung</th>
-                  <th className="px-4 py-3 font-semibold">Ngày gửi</th>
-                  <th className="px-4 py-3 font-semibold text-center">Trạng thái</th>
-                  <th className="px-4 py-3 font-semibold text-right">Thao tác</th>
+                  <th className="px-4 py-3 font-semibold">{tr('STT', '#')}</th>
+                  <th className="px-4 py-3 font-semibold">{tr('Thí sinh', 'Student')}</th>
+                  <th className="px-4 py-3 font-semibold">{tr('Tiêu đề', 'Title')}</th>
+                  <th className="px-4 py-3 font-semibold">{tr('Nội dung', 'Content')}</th>
+                  <th className="px-4 py-3 font-semibold">{tr('Ngày gửi', 'Submitted')}</th>
+                  <th className="px-4 py-3 font-semibold text-center">{tr('Trạng thái', 'Status')}</th>
+                  <th className="px-4 py-3 font-semibold text-right">{tr('Thao tác', 'Actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -299,21 +324,21 @@ export default function ExamAppealsTab({ examId }) {
                       <p className="font-medium text-slate-900">{item.student_name}</p>
                       <p className="text-xs text-slate-500">{item.student_email}</p>
                     </td>
-                    <td className="px-4 py-3 font-medium text-slate-800">{item.title || 'Đơn phúc khảo'}</td>
+                    <td className="px-4 py-3 font-medium text-slate-800">{item.title || tr('Đơn phúc khảo', 'Grade Appeal')}</td>
                     <td className="max-w-xs px-4 py-3">
                       <p className="truncate text-slate-600" title={item.content}>{item.content}</p>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-slate-500 text-xs">
-                      {new Date(item.created_at).toLocaleDateString('vi-VN')}
+                      {new Date(item.created_at).toLocaleDateString(locale)}
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span className="rounded px-2.5 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800">
-                        {STATUSES.find(([value]) => value === item.status)?.[1] || item.status}
+                        {getStatusLabel(item.status, tr)}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right">
                       <button onClick={() => setSelectedAppeal(item.id)} className="btn-secondary btn-sm">
-                        Xem chi tiết
+                        {tr('Xem chi tiết', 'View Details')}
                       </button>
                     </td>
                   </tr>
@@ -326,10 +351,10 @@ export default function ExamAppealsTab({ examId }) {
 
       {!loading && total > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
-          <span>Tổng số: {total} đơn phúc khảo · Trang {page}/{pageCount}</span>
+          <span>{tr(`Tổng số: ${total} đơn phúc khảo · Trang ${page}/${pageCount}`, `Total: ${total} appeals · Page ${page}/${pageCount}`)}</span>
           <div className="flex gap-2">
-            <button disabled={page <= 1} onClick={() => setPage((v) => v - 1)} className="btn-secondary btn-sm">Trước</button>
-            <button disabled={page >= pageCount} onClick={() => setPage((v) => v + 1)} className="btn-secondary btn-sm">Sau</button>
+            <button disabled={page <= 1} onClick={() => setPage((v) => v - 1)} className="btn-secondary btn-sm">{tr('Trước', 'Previous')}</button>
+            <button disabled={page >= pageCount} onClick={() => setPage((v) => v + 1)} className="btn-secondary btn-sm">{tr('Sau', 'Next')}</button>
           </div>
         </div>
       )}

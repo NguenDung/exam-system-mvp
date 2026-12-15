@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { notificationAPI } from '../api/endpoints';
+import { useLanguage } from '../contexts/useLanguage';
 
 const NOTIFICATION_POLL_INTERVAL_MS = 30000;
 const NOTIFICATION_MIN_REFETCH_GAP_MS = 5000;
@@ -19,6 +20,7 @@ export default function NotificationDropdown() {
   const isFetchingRef = useRef(false);
   const navigate = useNavigate();
   const location = useLocation();
+  const { locale, tr } = useLanguage();
 
   const fetchNotifications = useCallback(async ({ force = false } = {}) => {
     if (isFetchingRef.current) return;
@@ -144,7 +146,7 @@ export default function NotificationDropdown() {
     setIsOpen(false);
     if (item.target_url) {
       let target = item.target_url;
-      if (target.startsWith('/teacher/exams/') && !target.includes('?') && /phúc khảo/i.test(`${item.title} ${item.message}`)) {
+      if (target.startsWith('/teacher/exams/') && !target.includes('?') && /phúc khảo|appeal/i.test(`${item.title} ${item.message}`)) {
         target = `${target}?tab=appeals`;
       }
       if (`${location.pathname}${location.search}` === target) {
@@ -203,10 +205,10 @@ export default function NotificationDropdown() {
         type="button"
         onClick={handleToggle}
         className="relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-        aria-label="Xem thông báo"
+        aria-label={tr('Xem thông báo', 'View notifications')}
         aria-expanded={isOpen}
       >
-        <span>Thông báo</span>
+        <span>{tr('Thông báo', 'Notifications')}</span>
         {unreadCount > 0 && (
           <span className="bg-rose-600 text-white text-[10px] leading-tight font-bold px-1.5 py-0.5 rounded-full min-w-4 text-center">
             {unreadCount > 99 ? '99+' : unreadCount}
@@ -218,10 +220,12 @@ export default function NotificationDropdown() {
         <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl bg-white dark:bg-slate-900 shadow-xl border border-slate-200 dark:border-slate-800 py-2 z-50 text-slate-900 dark:text-slate-100">
           <div className="flex items-center justify-between px-4 py-2 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-900 dark:text-slate-100">Thông báo hệ thống</span>
+              <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                {tr('Thông báo hệ thống', 'System Notifications')}
+              </span>
               {unreadCount > 0 && (
                 <span className="text-[10px] bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-semibold px-2 py-0.5 rounded">
-                  {unreadCount} mới
+                  {unreadCount} {tr('mới', 'new')}
                 </span>
               )}
             </div>
@@ -233,7 +237,7 @@ export default function NotificationDropdown() {
                   disabled={loading}
                   className="text-xs text-blue-600 dark:text-blue-400 hover:text-blue-800 font-medium hover:underline disabled:opacity-50"
                 >
-                  Đọc hết
+                  {tr('Đọc hết', 'Mark all read')}
                 </button>
               )}
               {hasReadNotifications && (
@@ -241,9 +245,9 @@ export default function NotificationDropdown() {
                   type="button"
                   onClick={handleClearRead}
                   className="text-xs text-slate-500 dark:text-slate-400 hover:text-rose-600 font-medium hover:underline"
-                  title="Xóa tất cả thông báo đã đọc"
+                  title={tr('Xóa tất cả thông báo đã đọc', 'Clear all read notifications')}
                 >
-                  Xóa đã đọc
+                  {tr('Xóa đã đọc', 'Clear read')}
                 </button>
               )}
             </div>
@@ -252,7 +256,7 @@ export default function NotificationDropdown() {
           <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
             {notifications.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                Không có thông báo nào.
+                {tr('Không có thông báo nào.', 'No notifications yet.')}
               </div>
             ) : (
               notifications.map((item) => (
@@ -276,7 +280,8 @@ export default function NotificationDropdown() {
                       type="button"
                       onClick={(e) => handleDeleteNotification(e, item.id)}
                       className="absolute top-3 right-3 text-slate-400 hover:text-rose-600 p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                      title="Xóa thông báo này"
+                      title={tr('Xóa thông báo này', 'Delete this notification')}
+                      aria-label={tr('Xóa thông báo này', 'Delete this notification')}
                     >
                       <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -288,11 +293,13 @@ export default function NotificationDropdown() {
                   </p>
                   <div className="flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500 mt-1.5">
                     <span>
-                      {new Date(item.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}{' '}
-                      - {new Date(item.created_at).toLocaleDateString('vi-VN')}
+                      {new Date(item.created_at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}{' '}
+                      - {new Date(item.created_at).toLocaleDateString(locale)}
                     </span>
                     {item.target_url && (
-                      <span className="text-blue-600 dark:text-blue-400 group-hover:underline">Xem chi tiết</span>
+                      <span className="text-blue-600 dark:text-blue-400 group-hover:underline">
+                        {tr('Xem chi tiết', 'View details')}
+                      </span>
                     )}
                   </div>
                 </div>
@@ -307,7 +314,7 @@ export default function NotificationDropdown() {
                 disabled={loadingMore}
                 className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50"
               >
-                {loadingMore ? 'Đang tải...' : 'Tải thêm thông báo'}
+                {loadingMore ? tr('Đang tải...', 'Loading...') : tr('Tải thêm thông báo', 'Load more notifications')}
               </button>
             </div>
           )}

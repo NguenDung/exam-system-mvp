@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
+import { useLanguage } from '../contexts/useLanguage';
 import { classroomAPI, directoryAPI } from '../api/endpoints';
 import { getServerNowMs } from '../api/axios';
 import CreateExamModal from '../components/CreateExamModal';
@@ -10,8 +11,32 @@ import { getClassBannerGradient } from '../utils/classTheme';
 export default function ClassDetailPage() {
   const { id } = useParams();
   const { user } = useAuth();
+  const { locale, tr } = useLanguage();
+  const trRef = useRef(tr);
+  useEffect(() => {
+    trRef.current = tr;
+  }, [tr]);
   const navigate = useNavigate();
   const isTeacher = user?.role === 'teacher';
+
+  const translateRank = (rank) => {
+    switch (rank) {
+      case 'Xuất sắc':
+        return tr('Xuất sắc', 'Excellent');
+      case 'Giỏi':
+        return tr('Giỏi', 'Very Good');
+      case 'Khá':
+        return tr('Khá', 'Good');
+      case 'Trung bình':
+        return tr('Trung bình', 'Average');
+      case 'Yếu / Cảnh báo':
+        return tr('Yếu / Cảnh báo', 'Weak / At Risk');
+      case 'Chưa có điểm':
+        return tr('Chưa có điểm', 'Not Graded');
+      default:
+        return rank || tr('Chưa có điểm', 'Not Graded');
+    }
+  };
 
   const [classData, setClassData] = useState(null);
   const [teacher, setTeacher] = useState(null);
@@ -67,7 +92,7 @@ export default function ClassDetailPage() {
       setMembers(data.members || []);
       setExams(data.exams || []);
     } catch (err) {
-      setError(err.response?.data?.error || 'Không thể tải chi tiết lớp học');
+      setError(err.response?.data?.error || trRef.current('Không thể tải chi tiết lớp học', 'Failed to load class details'));
     } finally {
       setLoading(false);
     }
@@ -98,7 +123,7 @@ export default function ClassDetailPage() {
       setGradebookState({
         classId: id,
         data: null,
-        error: err.response?.data?.error || 'Không thể tải sổ điểm lớp học',
+        error: err.response?.data?.error || trRef.current('Không thể tải sổ điểm lớp học', 'Failed to load class gradebook'),
       });
     } finally {
       setGradebookLoading(false);
@@ -135,9 +160,15 @@ export default function ClassDetailPage() {
     };
 
     let csvContent = '\uFEFF'; // UTF-8 BOM for Excel
-    const headers = ['STT', 'Mã SV', 'Họ và tên', 'Email', 'Khoa / Bộ môn'];
+    const headers = [
+      tr('STT', 'No.'),
+      tr('Mã SV', 'Student ID'),
+      tr('Họ và tên', 'Full Name'),
+      'Email',
+      tr('Khoa / Bộ môn', 'Faculty / Department'),
+    ];
     examsList.forEach((ex) => headers.push(escapeCsvCell(`${ex.title} (${ex.exam_code})`)));
-    headers.push('Điểm trung bình (Hệ 10)', 'Xếp loại');
+    headers.push(tr('Điểm trung bình (Hệ 10)', 'Average Score (10-pt)'), tr('Xếp loại', 'Classification'));
     csvContent += headers.join(',') + '\r\n';
 
     studentsList.forEach((st, idx) => {
@@ -153,13 +184,13 @@ export default function ClassDetailPage() {
         if (scoreEntry && scoreEntry.status === 'completed' && scoreEntry.score !== null && scoreEntry.score !== undefined) {
           row.push(Number(scoreEntry.score).toFixed(2));
         } else if (scoreEntry && scoreEntry.status === 'in_progress') {
-          row.push('Đang thi');
+          row.push(tr('Đang thi', 'In Progress'));
         } else {
-          row.push('Chưa thi');
+          row.push(tr('Chưa thi', 'Not Taken'));
         }
       });
       row.push(st.completed_count > 0 ? Number(st.average_score).toFixed(2) : '—');
-      row.push(escapeCsvCell(st.academic_rank));
+      row.push(escapeCsvCell(translateRank(st.academic_rank)));
       csvContent += row.join(',') + '\r\n';
     });
 
@@ -167,7 +198,10 @@ export default function ClassDetailPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
-    link.setAttribute('download', `so-diem-${gradebookData.class_code || 'lop'}-${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute(
+      'download',
+      `${tr('so-diem', 'gradebook')}-${gradebookData.class_code || tr('lop', 'class')}-${new Date().toISOString().slice(0, 10)}.csv`
+    );
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -222,13 +256,13 @@ export default function ClassDetailPage() {
     setModalSuccess('');
     try {
       await classroomAPI.addMember(id, { email: student.email });
-      setModalSuccess(`Đã thêm ${student.full_name} vào lớp học.`);
+      setModalSuccess(tr(`Đã thêm ${student.full_name} vào lớp học.`, `Added ${student.full_name} to the class.`));
       fetchClassDetail();
       if (gradebookData) {
         fetchGradebook();
       }
     } catch (err) {
-      setModalError(err.response?.data?.error || 'Không thể thêm sinh viên này vào lớp');
+      setModalError(err.response?.data?.error || tr('Không thể thêm sinh viên này vào lớp', 'Failed to add this student to the class'));
     } finally {
       setAddingStudentId(null);
     }
@@ -238,7 +272,7 @@ export default function ClassDetailPage() {
     e.preventDefault();
     const val = addInputValue.trim();
     if (!val) {
-      setModalError('Vui lòng nhập thông tin tìm kiếm sinh viên');
+      setModalError(tr('Vui lòng nhập thông tin tìm kiếm sinh viên', 'Please enter student email or student ID'));
       return;
     }
 
@@ -254,20 +288,31 @@ export default function ClassDetailPage() {
       const { data } = await classroomAPI.addMember(id, payload);
       setShowAddModal(false);
       setAddInputValue('');
-      setSuccess(`Đã thêm sinh viên ${data.member?.student?.full_name || data.member?.full_name || val} vào lớp`);
+      const addedName = data.member?.student?.full_name || data.member?.full_name || val;
+      setSuccess(tr(`Đã thêm sinh viên ${addedName} vào lớp`, `Added student ${addedName} to the class`));
       fetchClassDetail();
       if (gradebookData) {
         fetchGradebook();
       }
     } catch (err) {
-      setModalError(err.response?.data?.error || 'Không tìm thấy sinh viên hoặc sinh viên đã trong lớp');
+      setModalError(
+        err.response?.data?.error ||
+          tr('Không tìm thấy sinh viên hoặc sinh viên đã trong lớp', 'Student not found or already enrolled in this class')
+      );
     } finally {
       setAdding(false);
     }
   };
 
   const handleRemoveMember = async (member) => {
-    if (!window.confirm(`Xác nhận xóa sinh viên "${member.full_name}" khỏi lớp học này?`)) {
+    if (
+      !window.confirm(
+        tr(
+          `Xác nhận xóa sinh viên "${member.full_name}" khỏi lớp học này?`,
+          `Remove student "${member.full_name}" from this class?`
+        )
+      )
+    ) {
       return;
     }
 
@@ -275,20 +320,20 @@ export default function ClassDetailPage() {
       setError('');
       setSuccess('');
       await classroomAPI.removeMember(id, member.student_id);
-      setSuccess(`Đã xóa sinh viên ${member.full_name} khỏi lớp`);
+      setSuccess(tr(`Đã xóa sinh viên ${member.full_name} khỏi lớp`, `Removed student ${member.full_name} from the class`));
       setMembers((prev) => prev.filter((m) => m.student_id !== member.student_id));
       if (gradebookData) {
         fetchGradebook();
       }
     } catch (err) {
-      setError(err.response?.data?.error || 'Không thể xóa sinh viên');
+      setError(err.response?.data?.error || tr('Không thể xóa sinh viên', 'Failed to remove student'));
     }
   };
 
   if (loading) {
     return (
       <div className="py-12 text-center text-slate-500 text-sm">
-        Đang tải thông tin lớp học...
+        {tr('Đang tải thông tin lớp học...', 'Loading class details...')}
       </div>
     );
   }
@@ -300,7 +345,7 @@ export default function ClassDetailPage() {
           onClick={() => navigate('/classes')}
           className="text-xs text-indigo-600 hover:text-indigo-800 font-medium"
         >
-          Quay lại danh sách lớp học
+          {tr('Quay lại danh sách lớp học', 'Back to Classes')}
         </button>
         <div className="p-4 bg-red-50 border border-red-200 text-red-700 text-sm rounded-md">
           {error}
@@ -319,7 +364,7 @@ export default function ClassDetailPage() {
           onClick={() => navigate('/classes')}
           className="text-xs text-indigo-600 hover:text-indigo-800 font-medium hover:underline inline-flex items-center gap-1"
         >
-          <span>&larr;</span> Quay lại danh sách lớp học
+          <span>&larr;</span> {tr('Quay lại danh sách lớp học', 'Back to Classes')}
         </button>
       </div>
 
@@ -350,16 +395,16 @@ export default function ClassDetailPage() {
                 type="button"
                 onClick={handleCopyCode}
                 className="text-[11px] font-semibold bg-white/15 hover:bg-white/25 backdrop-blur-md text-white border border-white/20 px-2.5 py-0.5 rounded-md transition-colors"
-                title="Sao chép mã lớp"
+                title={tr('Sao chép mã lớp', 'Copy class code')}
               >
-                {copiedCode ? '✓ Đã chép mã lớp' : 'Sao chép mã lớp'}
+                {copiedCode ? tr('✓ Đã chép mã lớp', '✓ Class code copied') : tr('Sao chép mã lớp', 'Copy class code')}
               </button>
             </div>
             <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight mt-2.5">
               {classData?.name}
             </h1>
             <p className="text-xs sm:text-sm text-sky-100/90 mt-1.5 max-w-2xl leading-relaxed">
-              {classData?.description || 'Chưa có mô tả cho lớp học phần này.'}
+              {classData?.description || tr('Chưa có mô tả cho lớp học phần này.', 'No description provided for this course class.')}
             </p>
           </div>
 
@@ -378,7 +423,9 @@ export default function ClassDetailPage() {
                 </div>
               )}
               <div className="min-w-0">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-sky-200">Giảng viên phụ trách</span>
+                <span className="text-[10px] uppercase font-bold tracking-wider text-sky-200">
+                  {tr('Giảng viên phụ trách', 'Course Lecturer')}
+                </span>
                 <h4 className="text-xs font-bold text-white truncate">{teacher.full_name}</h4>
                 <p className="text-[11px] text-sky-100/80 truncate">{teacher.email}</p>
               </div>
@@ -389,13 +436,13 @@ export default function ClassDetailPage() {
         {/* Glass Stats Strip */}
         <div className="relative z-10 flex items-center gap-6 text-xs text-sky-100/90 flex-wrap">
           <div>
-            Sinh viên: <span className="font-extrabold text-white">{members.length}</span>
+            {tr('Sinh viên:', 'Students:')} <span className="font-extrabold text-white">{members.length}</span>
           </div>
           <div>
-            Đề thi phân bổ: <span className="font-extrabold text-white">{exams.length}</span>
+            {tr('Đề thi phân bổ:', 'Assigned Exams:')} <span className="font-extrabold text-white">{exams.length}</span>
           </div>
           <div className="text-sky-200/80">
-            Ngày thành lập: {new Date(classData?.created_at).toLocaleDateString('vi-VN')}
+            {tr('Ngày thành lập:', 'Created:')} {new Date(classData?.created_at).toLocaleDateString(locale)}
           </div>
         </div>
       </div>
@@ -411,7 +458,7 @@ export default function ClassDetailPage() {
                 : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
-            Danh sách thành viên ({members.length})
+            {tr('Danh sách thành viên', 'Members')} ({members.length})
           </button>
           <button
             onClick={() => setActiveTab('exams')}
@@ -421,7 +468,7 @@ export default function ClassDetailPage() {
                 : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
-            Đề thi lớp học ({exams.length})
+            {tr('Đề thi lớp học', 'Class Exams')} ({exams.length})
           </button>
           {isTeacher && (
             <button
@@ -432,7 +479,7 @@ export default function ClassDetailPage() {
                   : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
-              Sổ điểm tổng hợp
+              {tr('Sổ điểm tổng hợp', 'Gradebook')}
             </button>
           )}
         </div>
@@ -447,7 +494,7 @@ export default function ClassDetailPage() {
               <svg className="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
               </svg>
-              Xuất Excel (CSV)
+              {tr('Xuất Excel (CSV)', 'Export CSV')}
             </button>
           )}
           {isTeacher && activeTab === 'members' && (
@@ -460,7 +507,7 @@ export default function ClassDetailPage() {
               }}
               className="btn-primary btn-sm"
             >
-              + Thêm sinh viên
+              {tr('+ Thêm sinh viên', '+ Add Student')}
             </button>
           )}
           {isTeacher && activeTab === 'exams' && (
@@ -469,7 +516,7 @@ export default function ClassDetailPage() {
               onClick={() => setShowCreateExamModal(true)}
               className="btn-primary btn-sm"
             >
-              + Tạo đề cho lớp này
+              {tr('+ Tạo đề cho lớp này', '+ Create Exam for Class')}
             </button>
           )}
         </div>
@@ -480,18 +527,18 @@ export default function ClassDetailPage() {
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
           {members.length === 0 ? (
             <div className="py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
-              Lớp học hiện chưa có sinh viên nào ghi danh.
+              {tr('Lớp học hiện chưa có sinh viên nào ghi danh.', 'No students have enrolled in this class yet.')}
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800 text-left text-sm">
                 <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 uppercase text-xs">
                   <tr>
-                    <th className="px-4 py-3 font-semibold">Sinh viên</th>
-                    <th className="px-4 py-3 font-semibold">Mã sinh viên</th>
-                    <th className="px-4 py-3 font-semibold">Khoa / Bộ môn</th>
-                    <th className="px-4 py-3 font-semibold">Ngày tham gia</th>
-                    {isTeacher && <th className="px-4 py-3 font-semibold text-right">Thao tác</th>}
+                    <th className="px-4 py-3 font-semibold">{tr('Sinh viên', 'Student')}</th>
+                    <th className="px-4 py-3 font-semibold">{tr('Mã sinh viên', 'Student ID')}</th>
+                    <th className="px-4 py-3 font-semibold">{tr('Khoa / Bộ môn', 'Faculty / Department')}</th>
+                    <th className="px-4 py-3 font-semibold">{tr('Ngày tham gia', 'Joined')}</th>
+                    {isTeacher && <th className="px-4 py-3 font-semibold text-right">{tr('Thao tác', 'Actions')}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -519,13 +566,13 @@ export default function ClassDetailPage() {
                           </div>
                         </td>
                         <td className="px-4 py-3 font-mono text-xs text-slate-700 dark:text-slate-300">
-                          {m.student_code || 'Chưa cập nhật'}
+                          {m.student_code || tr('Chưa cập nhật', 'Not updated')}
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-400">
-                          {m.department || 'Chưa cập nhật'}
+                          {m.department || tr('Chưa cập nhật', 'Not updated')}
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">
-                          {new Date(m.joined_at).toLocaleDateString('vi-VN')}
+                          {new Date(m.joined_at).toLocaleDateString(locale)}
                         </td>
                         {isTeacher && (
                           <td className="px-4 py-3 text-right">
@@ -534,7 +581,7 @@ export default function ClassDetailPage() {
                               onClick={() => handleRemoveMember(m)}
                               className="text-xs text-red-600 hover:text-red-800 font-medium hover:underline"
                             >
-                              Xóa khỏi lớp
+                              {tr('Xóa khỏi lớp', 'Remove')}
                             </button>
                           </td>
                         )}
@@ -554,7 +601,7 @@ export default function ClassDetailPage() {
           {exams.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 p-8 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-3 shadow-sm">
               <p className="text-slate-600 dark:text-slate-300 text-sm font-medium">
-                Chưa có đề thi nào được gán cho lớp học này.
+                {tr('Chưa có đề thi nào được gán cho lớp học này.', 'No exams have been assigned to this class yet.')}
               </p>
               {isTeacher && (
                 <div>
@@ -563,7 +610,7 @@ export default function ClassDetailPage() {
                     onClick={() => setShowCreateExamModal(true)}
                     className="btn-primary btn-sm"
                   >
-                    + Tạo đề thi cho lớp này
+                    {tr('+ Tạo đề thi cho lớp này', '+ Create Exam for This Class')}
                   </button>
                 </div>
               )}
@@ -597,23 +644,26 @@ export default function ClassDetailPage() {
                         }`}
                       >
                         {exam.status !== 'published'
-                          ? 'Bản nháp'
+                          ? tr('Bản nháp', 'Draft')
                           : isExpired
-                            ? 'Đã kết thúc'
+                            ? tr('Đã kết thúc', 'Ended')
                             : isUpcoming
-                              ? 'Chưa mở'
-                              : 'Đang mở'}
+                              ? tr('Chưa mở', 'Upcoming')
+                              : tr('Đang mở', 'Open')}
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 line-clamp-2 mb-3">
-                      {exam.description || 'Không có mô tả cho đề thi này.'}
+                      {exam.description || tr('Không có mô tả cho đề thi này.', 'No description provided for this exam.')}
                     </p>
                     <div className="flex items-center gap-3 text-xs text-slate-600 flex-wrap">
                       <div>
-                        Thời gian: <span className="font-semibold text-slate-800 dark:text-slate-200">{exam.duration} phút</span>
+                        {tr('Thời gian:', 'Duration:')}{' '}
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          {exam.duration} {tr('phút', 'min')}
+                        </span>
                       </div>
                       <div className="font-mono text-[11px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-1.5 py-0.5 rounded">
-                        Mã: {exam.exam_code}
+                        {tr('Mã:', 'Code:')} {exam.exam_code}
                       </div>
                     </div>
                   </div>
@@ -626,14 +676,14 @@ export default function ClassDetailPage() {
                           onClick={() => setCloningExam(exam)}
                           className="btn-secondary text-xs font-semibold px-3 py-1.5 text-indigo-700 dark:text-indigo-300"
                         >
-                          Dùng lại đề
+                          {tr('Dùng lại đề', 'Reuse Exam')}
                         </button>
                         <button
                           type="button"
                           onClick={() => navigate(`/teacher/exams/${exam.id}?tab=${exam.status === 'draft' ? 'questions' : 'scores'}`)}
                           className="btn-primary text-xs font-semibold px-3 py-1.5 bg-indigo-600 text-white rounded hover:bg-indigo-700"
                         >
-                          {exam.status === 'draft' ? 'Tiếp tục soạn' : 'Xem chi tiết đề'}
+                          {exam.status === 'draft' ? tr('Tiếp tục soạn', 'Continue Editing') : tr('Xem chi tiết đề', 'View Exam Details')}
                         </button>
                       </>
                     ) : isExpired ? (
@@ -642,17 +692,17 @@ export default function ClassDetailPage() {
                         onClick={() => navigate('/student')}
                         className="btn-secondary text-xs font-semibold px-3 py-1.5"
                       >
-                        Xem kết quả / Cổng thi
+                        {tr('Xem kết quả / Cổng thi', 'View Results / Exam Portal')}
                       </button>
                     ) : isUpcoming ? (
-                      <span className="text-xs text-slate-500 font-medium py-1">Chưa đến giờ mở đề</span>
+                      <span className="text-xs text-slate-500 font-medium py-1">{tr('Chưa đến giờ mở đề', 'Not open yet')}</span>
                     ) : (
                       <button
                         type="button"
                         onClick={() => navigate('/student')}
                         className="btn-primary text-xs font-semibold px-3 py-1.5 bg-indigo-600 text-white rounded hover:bg-indigo-700"
                       >
-                        Đi đến cổng thi
+                        {tr('Đi đến cổng thi', 'Go to Exam Portal')}
                       </button>
                     )}
                   </div>
@@ -669,7 +719,7 @@ export default function ClassDetailPage() {
         <div className="space-y-5">
           {gradebookLoading ? (
             <div className="py-16 text-center text-slate-500 text-sm">
-              Đang tải sổ điểm lớp học...
+              {tr('Đang tải sổ điểm lớp học...', 'Loading class gradebook...')}
             </div>
           ) : gradebookError ? (
             <div className="p-4 bg-red-50 dark:bg-rose-950/40 border border-red-200 dark:border-rose-800 text-red-700 dark:text-rose-300 text-sm rounded-lg">
@@ -677,7 +727,10 @@ export default function ClassDetailPage() {
             </div>
           ) : !gradebookData || (gradebookData.students?.length === 0 && gradebookData.exams?.length === 0) ? (
             <div className="bg-white dark:bg-slate-900 p-12 rounded-xl border border-slate-200 dark:border-slate-800 text-center text-slate-500 dark:text-slate-400 text-sm">
-              Lớp học hiện chưa có đủ dữ liệu (Cần có ít nhất 1 sinh viên và 1 đề thi).
+              {tr(
+                'Lớp học hiện chưa có đủ dữ liệu (Cần có ít nhất 1 sinh viên và 1 đề thi).',
+                'Not enough data yet (requires at least 1 student and 1 exam).'
+              )}
             </div>
           ) : (
             <>
@@ -685,7 +738,7 @@ export default function ClassDetailPage() {
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
                   <div className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                    Điểm trung bình lớp
+                    {tr('Điểm trung bình lớp', 'Class Average')}
                   </div>
                   <div className="mt-2 flex items-baseline gap-2">
                     <span className="text-2xl font-extrabold text-blue-600 dark:text-blue-400 font-mono">
@@ -696,33 +749,35 @@ export default function ClassDetailPage() {
                     <span className="text-xs text-slate-400 font-medium">/ 10.0</span>
                   </div>
                   <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Thang điểm hệ 10
+                    {tr('Thang điểm hệ 10', '10-point scale')}
                   </div>
                 </div>
 
                 <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
                   <div className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                    Biên độ điểm số
+                    {tr('Biên độ điểm số', 'Score Range')}
                   </div>
                   <div className="mt-2 flex items-baseline justify-between gap-2 flex-wrap">
                     <div className="flex items-baseline gap-1.5 whitespace-nowrap">
                       <span className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">
                         {Number(gradebookData.summary?.highest_average || 0).toFixed(2)}
                       </span>
-                      <span className="text-[11px] text-slate-400">cao nhất</span>
+                      <span className="text-[11px] text-slate-400">{tr('cao nhất', 'highest')}</span>
                     </div>
                     <span className="text-xs text-slate-500 dark:text-slate-400 font-mono whitespace-nowrap">
-                      Thấp: {Number(gradebookData.summary?.lowest_average || 0).toFixed(2)}
+                      {tr('Thấp:', 'Low:')} {Number(gradebookData.summary?.lowest_average || 0).toFixed(2)}
                     </span>
                   </div>
                   <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Chênh lệch: {(Number(gradebookData.summary?.highest_average || 0) - Number(gradebookData.summary?.lowest_average || 0)).toFixed(2)} điểm
+                    {tr('Chênh lệch:', 'Spread:')}{' '}
+                    {(Number(gradebookData.summary?.highest_average || 0) - Number(gradebookData.summary?.lowest_average || 0)).toFixed(2)}{' '}
+                    {tr('điểm', 'pts')}
                   </div>
                 </div>
 
                 <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
                   <div className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                    Cảnh báo học vụ
+                    {tr('Cảnh báo học vụ', 'Academic Warning')}
                   </div>
                   <div className="mt-2 flex items-baseline gap-2">
                     <span className={`text-2xl font-extrabold font-mono ${
@@ -730,25 +785,30 @@ export default function ClassDetailPage() {
                     }`}>
                       {gradebookData.summary?.at_risk_count || 0}
                     </span>
-                    <span className="text-xs text-slate-400">sinh viên</span>
+                    <span className="text-xs text-slate-400">
+                      {tr('sinh viên', (gradebookData.summary?.at_risk_count || 0) === 1 ? 'student' : 'students')}
+                    </span>
                   </div>
                   <div className="mt-1 text-xs text-rose-600 dark:text-rose-400">
-                    Điểm TB &lt; 4.0 (nguy cơ thi lại)
+                    {tr('Điểm TB < 4.0 (nguy cơ thi lại)', 'Avg < 4.0 (at risk of failing)')}
                   </div>
                 </div>
 
                 <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
                   <div className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                    Quy mô khảo thí
+                    {tr('Quy mô khảo thí', 'Assessment Scope')}
                   </div>
                   <div className="mt-2 flex items-baseline gap-2">
                     <span className="text-2xl font-extrabold text-indigo-600 dark:text-indigo-400 font-mono">
                       {gradebookData.summary?.total_students || 0}
                     </span>
-                    <span className="text-xs text-slate-400">SV / {gradebookData.summary?.total_exams || 0} đề thi</span>
+                    <span className="text-xs text-slate-400">
+                      {tr('SV', 'students')} / {gradebookData.summary?.total_exams || 0}{' '}
+                      {tr('đề thi', (gradebookData.summary?.total_exams || 0) === 1 ? 'exam' : 'exams')}
+                    </span>
                   </div>
                   <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Tổng lượt tham gia lớp
+                    {tr('Tổng lượt tham gia lớp', 'Total class enrollment')}
                   </div>
                 </div>
               </div>
@@ -759,7 +819,7 @@ export default function ClassDetailPage() {
                   <div className="relative flex-1">
                     <input
                       type="text"
-                      placeholder="Tìm theo tên, email hoặc mã số sinh viên..."
+                      placeholder={tr('Tìm theo tên, email hoặc mã số sinh viên...', 'Search by name, email, or student ID...')}
                       value={gradebookSearch}
                       onChange={(e) => setGradebookSearch(e.target.value)}
                       className="w-full text-xs px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
@@ -771,13 +831,13 @@ export default function ClassDetailPage() {
                     onChange={(e) => setGradebookRankFilter(e.target.value)}
                     className="input sm:w-52 text-xs py-2"
                   >
-                    <option value="all">Tất cả xếp loại</option>
-                    <option value="Xuất sắc">Xuất sắc (&gt;= 8.5)</option>
-                    <option value="Giỏi">Giỏi (7.0 - 8.4)</option>
-                    <option value="Khá">Khá (5.5 - 6.9)</option>
-                    <option value="Trung bình">Trung bình (4.0 - 5.4)</option>
-                    <option value="Yếu / Cảnh báo">Yếu / Cảnh báo (&lt; 4.0)</option>
-                    <option value="Chưa có điểm">Chưa có điểm</option>
+                    <option value="all">{tr('Tất cả xếp loại', 'All Classifications')}</option>
+                    <option value="Xuất sắc">{tr('Xuất sắc (>= 8.5)', 'Excellent (>= 8.5)')}</option>
+                    <option value="Giỏi">{tr('Giỏi (7.0 - 8.4)', 'Very Good (7.0 - 8.4)')}</option>
+                    <option value="Khá">{tr('Khá (5.5 - 6.9)', 'Good (5.5 - 6.9)')}</option>
+                    <option value="Trung bình">{tr('Trung bình (4.0 - 5.4)', 'Average (4.0 - 5.4)')}</option>
+                    <option value="Yếu / Cảnh báo">{tr('Yếu / Cảnh báo (< 4.0)', 'Weak / At Risk (< 4.0)')}</option>
+                    <option value="Chưa có điểm">{tr('Chưa có điểm', 'Not Graded')}</option>
                   </select>
                 </div>
 
@@ -789,7 +849,7 @@ export default function ClassDetailPage() {
                   <svg className="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                   </svg>
-                  Tải bảng điểm CSV (Excel)
+                  {tr('Tải bảng điểm CSV (Excel)', 'Download Gradebook CSV')}
                 </button>
               </div>
 
@@ -799,25 +859,25 @@ export default function ClassDetailPage() {
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-800 uppercase tracking-wider text-[11px]">
                       <tr>
-                        <th className="px-2.5 py-3 whitespace-nowrap text-center w-10">STT</th>
-                        <th className="px-3 py-3 whitespace-nowrap min-w-[170px]">Sinh viên</th>
-                        <th className="px-2.5 py-3 whitespace-nowrap text-center">Mã SV</th>
-                        <th className="px-2.5 py-3 whitespace-nowrap">Khoa</th>
+                        <th className="px-2.5 py-3 whitespace-nowrap text-center w-10">{tr('STT', '#')}</th>
+                        <th className="px-3 py-3 whitespace-nowrap min-w-[170px]">{tr('Sinh viên', 'Student')}</th>
+                        <th className="px-2.5 py-3 whitespace-nowrap text-center">{tr('Mã SV', 'Student ID')}</th>
+                        <th className="px-2.5 py-3 whitespace-nowrap">{tr('Khoa', 'Faculty')}</th>
                         {(gradebookData.exams || []).map((ex) => (
                           <th key={ex.id} className="px-2.5 py-3 whitespace-nowrap text-center min-w-[100px]">
                             <div className="font-bold text-slate-800 dark:text-slate-200 truncate max-w-[115px] mx-auto" title={ex.title}>
                               {ex.title}
                             </div>
                             <div className="font-mono text-[10px] text-slate-400">
-                              {ex.exam_code}{ex.max_points > 0 ? ` (${ex.max_points}đ)` : ''}
+                              {ex.exam_code}{ex.max_points > 0 ? ` (${ex.max_points}${tr('đ', ' pts')})` : ''}
                             </div>
                           </th>
                         ))}
                         <th className="px-2.5 py-3 whitespace-nowrap text-center bg-blue-50/60 dark:bg-blue-950/30 text-blue-900 dark:text-blue-300 font-bold">
-                          Điểm TB
+                          {tr('Điểm TB', 'Avg Score')}
                         </th>
                         <th className="px-2.5 py-3 whitespace-nowrap text-center">
-                          Xếp loại
+                          {tr('Xếp loại', 'Classification')}
                         </th>
                       </tr>
                     </thead>
@@ -842,7 +902,7 @@ export default function ClassDetailPage() {
                                 colSpan={6 + (gradebookData.exams?.length || 0)}
                                 className="py-12 text-center text-slate-500 dark:text-slate-400"
                               >
-                                Không tìm thấy sinh viên nào khớp với điều kiện lọc.
+                                {tr('Không tìm thấy sinh viên nào khớp với điều kiện lọc.', 'No students match your current filter.')}
                               </td>
                             </tr>
                           );
@@ -894,7 +954,7 @@ export default function ClassDetailPage() {
                                   return (
                                     <td key={ex.id} className="px-4 py-3 text-center whitespace-nowrap">
                                       <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
-                                        Đang thi
+                                        {tr('Đang thi', 'In Progress')}
                                       </span>
                                     </td>
                                   );
@@ -911,12 +971,21 @@ export default function ClassDetailPage() {
                                         className={`font-mono font-bold hover:underline ${
                                           isFail ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-slate-100'
                                         }`}
-                                        title={`Xem bảng điểm chi tiết (Vi phạm: ${scoreEntry.violation_count})`}
+                                        title={tr(
+                                          `Xem bảng điểm chi tiết (Vi phạm: ${scoreEntry.violation_count})`,
+                                          `View detailed results (Violations: ${scoreEntry.violation_count})`
+                                        )}
                                       >
                                         {sNum.toFixed(2)}
                                       </button>
                                       {scoreEntry.violation_count > 0 && (
-                                        <span className="ml-1 text-[10px] text-rose-500 font-bold" title={`${scoreEntry.violation_count} lần vi phạm quy chế`}>
+                                        <span
+                                          className="ml-1 text-[10px] text-rose-500 font-bold"
+                                          title={tr(
+                                            `${scoreEntry.violation_count} lần vi phạm quy chế`,
+                                            `${scoreEntry.violation_count} integrity violation(s)`
+                                          )}
+                                        >
                                           (!{scoreEntry.violation_count})
                                         </span>
                                       )}
@@ -938,7 +1007,7 @@ export default function ClassDetailPage() {
                               {/* Academic Rank Column */}
                               <td className="px-3 py-3 text-center whitespace-nowrap">
                                 <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${rankBadgeClass}`}>
-                                  {st.academic_rank}
+                                  {translateRank(st.academic_rank)}
                                 </span>
                               </td>
                             </tr>
@@ -960,9 +1029,12 @@ export default function ClassDetailPage() {
           <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-lg w-full max-h-[90vh] flex flex-col border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
               <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Thêm sinh viên vào lớp</h2>
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">{tr('Thêm sinh viên vào lớp', 'Add Student to Class')}</h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Tìm nhanh theo tên/email để bấm thêm ngay, hoặc nhập mã SV thủ công.
+                  {tr(
+                    'Tìm nhanh theo tên/email để bấm thêm ngay, hoặc nhập mã SV thủ công.',
+                    'Search quickly by name/email to add right away, or enter email/student ID manually.'
+                  )}
                 </p>
               </div>
               <button
@@ -991,7 +1063,7 @@ export default function ClassDetailPage() {
                     : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
                 }`}
               >
-                Chọn từ danh sách sinh viên
+                {tr('Chọn từ danh sách sinh viên', 'Pick from Student Directory')}
               </button>
               <button
                 type="button"
@@ -1006,7 +1078,7 @@ export default function ClassDetailPage() {
                     : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
                 }`}
               >
-                Nhập Email / Mã SV thủ công
+                {tr('Nhập Email / Mã SV thủ công', 'Enter Email / Student ID')}
               </button>
             </div>
 
@@ -1028,17 +1100,17 @@ export default function ClassDetailPage() {
                     type="text"
                     value={studentSearch}
                     onChange={(e) => setStudentSearch(e.target.value)}
-                    placeholder="Gõ họ tên, email hoặc mã sinh viên để tìm..."
+                    placeholder={tr('Gõ họ tên, email hoặc mã sinh viên để tìm...', 'Type name, email, or student ID to search...')}
                     className="input text-sm"
                   />
 
                   {directoryLoading ? (
                     <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                      Đang tìm sinh viên...
+                      {tr('Đang tìm sinh viên...', 'Searching students...')}
                     </div>
                   ) : directoryStudents.length === 0 ? (
                     <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-200 dark:border-slate-700">
-                      Không tìm thấy sinh viên phù hợp.
+                      {tr('Không tìm thấy sinh viên phù hợp.', 'No matching students found.')}
                     </div>
                   ) : (
                     <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg max-h-72 overflow-y-auto">
@@ -1067,7 +1139,7 @@ export default function ClassDetailPage() {
                             </div>
                             {alreadyInClass ? (
                               <span className="px-2.5 py-1 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800 flex-shrink-0">
-                                ✓ Đã trong lớp
+                                {tr('✓ Đã trong lớp', '✓ Enrolled')}
                               </span>
                             ) : (
                               <button
@@ -1076,7 +1148,7 @@ export default function ClassDetailPage() {
                                 onClick={() => handleQuickAddStudent(st)}
                                 className="btn-primary btn-sm flex-shrink-0"
                               >
-                                {isAddingThis ? 'Đang thêm...' : '+ Thêm'}
+                                {isAddingThis ? tr('Đang thêm...', 'Adding...') : tr('+ Thêm', '+ Add')}
                               </button>
                             )}
                           </div>
@@ -1095,7 +1167,7 @@ export default function ClassDetailPage() {
                       }}
                       className="btn-secondary btn-sm"
                     >
-                      Xong
+                      {tr('Xong', 'Done')}
                     </button>
                   </div>
                 </div>
@@ -1109,7 +1181,7 @@ export default function ClassDetailPage() {
                         addMode === 'email' ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400' : 'border-transparent text-slate-500 dark:text-slate-400'
                       }`}
                     >
-                      Theo địa chỉ Email
+                      {tr('Theo địa chỉ Email', 'By Email Address')}
                     </button>
                     <button
                       type="button"
@@ -1118,13 +1190,13 @@ export default function ClassDetailPage() {
                         addMode === 'student_code' ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400' : 'border-transparent text-slate-500 dark:text-slate-400'
                       }`}
                     >
-                      Theo Mã sinh viên
+                      {tr('Theo Mã sinh viên', 'By Student ID')}
                     </button>
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
-                      {addMode === 'email' ? 'Email sinh viên *' : 'Mã sinh viên *'}
+                      {addMode === 'email' ? tr('Email sinh viên *', 'Student Email *') : tr('Mã sinh viên *', 'Student ID *')}
                     </label>
                     <input
                       type={addMode === 'email' ? 'email' : 'text'}
@@ -1145,14 +1217,14 @@ export default function ClassDetailPage() {
                       }}
                       className="btn-secondary btn-sm"
                     >
-                      Hủy
+                      {tr('Hủy', 'Cancel')}
                     </button>
                     <button
                       type="submit"
                       disabled={adding}
                       className="btn-primary btn-sm"
                     >
-                      {adding ? 'Đang thêm...' : 'Thêm sinh viên'}
+                      {adding ? tr('Đang thêm...', 'Adding...') : tr('Thêm sinh viên', 'Add Student')}
                     </button>
                   </div>
                 </form>

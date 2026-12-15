@@ -1,11 +1,12 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { scheduleAPI, teacherAPI } from '../api/endpoints';
 import { getServerNowMs } from '../api/axios';
 import { useAuth } from '../contexts/useAuth';
+import { useLanguage } from '../contexts/useLanguage';
 import { PageBannerHeader } from '../components/CmcBrand';
 
-function formatCountdown(totalSeconds) {
+function formatCountdown(totalSeconds, tr) {
   if (totalSeconds <= 0) return '00:00:00';
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);
@@ -13,15 +14,16 @@ function formatCountdown(totalSeconds) {
   const seconds = totalSeconds % 60;
 
   if (days > 0) {
-    return `${days} ngày ${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+    const dayUnit = days === 1 ? tr('ngày', 'day') : tr('ngày', 'days');
+    return `${days} ${dayUnit} ${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
   }
   return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
 }
 
-function formatDateTime(isoString) {
+function formatDateTime(isoString, locale) {
   if (!isoString) return '';
   const d = new Date(isoString);
-  return d.toLocaleString('vi-VN', {
+  return d.toLocaleString(locale, {
     hour: '2-digit',
     minute: '2-digit',
     day: '2-digit',
@@ -32,6 +34,11 @@ function formatDateTime(isoString) {
 
 export default function ExamSchedulePage() {
   const { user } = useAuth();
+  const { locale, tr } = useLanguage();
+  const trRef = useRef(tr);
+  useEffect(() => {
+    trRef.current = tr;
+  }, [tr]);
   const navigate = useNavigate();
   const [data, setData] = useState({ ongoing: [], upcoming: [], past: [], summary: {} });
   const [loading, setLoading] = useState(true);
@@ -49,7 +56,7 @@ export default function ExamSchedulePage() {
       setNow(getServerNowMs());
       setData(res.data);
     } catch {
-      setError('Không thể tải lịch thi. Vui lòng thử lại sau.');
+      setError(trRef.current('Không thể tải lịch thi. Vui lòng thử lại sau.', 'Failed to load exam schedule. Please try again later.'));
     } finally {
       setLoading(false);
     }
@@ -85,7 +92,7 @@ export default function ExamSchedulePage() {
       const { data: resData } = await teacherAPI.cloneExam(examId, {});
       navigate(`/teacher/exams/${resData.exam.id}`);
     } catch (err) {
-      setError(err.response?.data?.error || 'Không thể tạo bản sao đề thi.');
+      setError(err.response?.data?.error || tr('Không thể tạo bản sao đề thi.', 'Failed to clone the exam.'));
     } finally {
       setCloningExamId(null);
     }
@@ -134,7 +141,7 @@ export default function ExamSchedulePage() {
       const remainingSec = Math.max(0, Math.floor((new Date(item.start_time).getTime() - now) / 1000));
       return (
         <span className="font-mono text-[#0055B8] bg-[#EBF5FF] border border-[#CBE6FF] dark:bg-[#0055B8]/30 dark:text-[#7CC9FF] dark:border-[#0072CE]/50 px-2.5 py-0.5 rounded-full font-semibold text-xs whitespace-nowrap">
-          Mở sau: {formatCountdown(remainingSec)}
+          {tr('Mở sau:', 'Opens in:')} {formatCountdown(remainingSec, tr)}
         </span>
       );
     }
@@ -142,13 +149,13 @@ export default function ExamSchedulePage() {
       const remainingSec = Math.max(0, Math.floor((new Date(item.end_time).getTime() - now) / 1000));
       return (
         <span className="font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-700/60 px-2.5 py-0.5 rounded-full font-semibold text-xs whitespace-nowrap">
-          Còn lại: {formatCountdown(remainingSec)}
+          {tr('Còn lại:', 'Time left:')} {formatCountdown(remainingSec, tr)}
         </span>
       );
     }
     return (
       <span className="text-slate-600 bg-slate-100 border border-slate-200 dark:bg-[#13223A] dark:text-slate-300 dark:border-[#243B5E] px-2.5 py-0.5 rounded-full text-xs font-medium whitespace-nowrap">
-        Đã kết thúc
+        {tr('Đã kết thúc', 'Ended')}
       </span>
     );
   };
@@ -184,37 +191,37 @@ export default function ExamSchedulePage() {
 
           <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-400 mt-3 border-t border-slate-100 dark:border-[#182A46] pt-3">
             <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">Phạm vi:</span>
+              <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">{tr('Phạm vi:', 'Scope:')}</span>
               <span className="font-medium text-slate-800 dark:text-slate-200 text-right truncate" title={`${item.classroom_name} ${item.classroom_code ? `(${item.classroom_code})` : ''}`}>
                 {item.classroom_name} {item.classroom_code && `(${item.classroom_code})`}
               </span>
             </div>
             {!isTeacher && (
               <div className="flex items-center justify-between gap-3">
-                <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">Giảng viên:</span>
+                <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">{tr('Giảng viên:', 'Lecturer:')}</span>
                 <span className="font-medium text-slate-800 dark:text-slate-200 text-right truncate">{item.teacher_name}</span>
               </div>
             )}
             <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">Thời lượng:</span>
-              <span className="font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">{item.duration} phút</span>
+              <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">{tr('Thời lượng:', 'Duration:')}</span>
+              <span className="font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">{item.duration} {tr('phút', 'min')}</span>
             </div>
             <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">Quy mô:</span>
+              <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">{tr('Quy mô:', 'Size:')}</span>
               <span className="font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                {item.question_count} câu ({item.total_points} điểm)
+                {item.question_count} {tr('câu', item.question_count === 1 ? 'question' : 'questions')} ({item.total_points} {tr('điểm', 'pts')})
               </span>
             </div>
             <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">Thời gian mở:</span>
+              <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">{tr('Thời gian mở:', 'Opens at:')}</span>
               <span className="font-medium text-slate-800 dark:text-slate-200 text-[11px] whitespace-nowrap tabular-nums">
-                {formatDateTime(item.start_time)}
+                {formatDateTime(item.start_time, locale)}
               </span>
             </div>
             <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">Thời gian đóng:</span>
+              <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">{tr('Thời gian đóng:', 'Closes at:')}</span>
               <span className="font-medium text-slate-800 dark:text-slate-200 text-[11px] whitespace-nowrap tabular-nums">
-                {formatDateTime(item.end_time)}
+                {formatDateTime(item.end_time, locale)}
               </span>
             </div>
           </div>
@@ -228,13 +235,13 @@ export default function ExamSchedulePage() {
                   to={`/teacher/exams/${item.id}`}
                   className="btn-secondary btn-sm whitespace-nowrap text-center"
                 >
-                  Chi tiết đề
+                  {tr('Chi tiết đề', 'Exam Details')}
                 </Link>
                 <Link
                   to={`/teacher/exams/${item.id}/results`}
                   className="btn-primary btn-sm whitespace-nowrap text-center"
                 >
-                  Kết quả ({item.total_attempts})
+                  {tr('Kết quả', 'Results')} ({item.total_attempts})
                 </Link>
               </div>
               <button
@@ -243,7 +250,7 @@ export default function ExamSchedulePage() {
                 disabled={cloningExamId === item.id}
                 className="w-full text-center text-xs font-semibold px-3 py-1.5 rounded-xl border border-[#CBE6FF] dark:border-[#1E3F73] text-[#0055B8] dark:text-[#56C8FF] hover:bg-[#F0F8FF] dark:hover:bg-[#102038] transition-colors disabled:opacity-50 whitespace-nowrap"
               >
-                {cloningExamId === item.id ? 'Đang sao chép...' : 'Dùng lại đề cho ca thi mới'}
+                {cloningExamId === item.id ? tr('Đang sao chép...', 'Cloning...') : tr('Dùng lại đề cho ca thi mới', 'Reuse Exam for New Session')}
               </button>
             </div>
           ) : (
@@ -253,14 +260,14 @@ export default function ExamSchedulePage() {
                   {item.attempt_status === 'submitted' ? (
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
-                        Đã nộp bài (Điểm: {item.score ?? 'N/A'})
+                        {tr('Đã nộp bài', 'Submitted')} ({tr('Điểm:', 'Score:')} {item.score ?? 'N/A'})
                       </span>
                       {item.attempt_id && (
                         <Link
                           to={`/student/attempts/${item.attempt_id}/result`}
                           className="text-xs font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline whitespace-nowrap"
                         >
-                          Xem chi tiết
+                          {tr('Xem chi tiết', 'View Details')}
                         </Link>
                       )}
                     </div>
@@ -269,19 +276,19 @@ export default function ExamSchedulePage() {
                       to={`/student/exam/${item.id}/take`}
                       className="btn-success btn-sm w-full font-bold animate-pulse"
                     >
-                      Tiếp tục làm bài
+                      {tr('Tiếp tục làm bài', 'Resume Exam')}
                     </Link>
                   ) : item.attempt_status === 'time_up' ? (
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs text-rose-600 dark:text-rose-400 font-medium">
-                        Hết thời gian làm bài
+                        {tr('Hết thời gian làm bài', 'Time Expired')}
                       </span>
                       {item.attempt_id && (
                         <Link
                           to={`/student/attempts/${item.attempt_id}/result`}
                           className="text-xs font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline whitespace-nowrap"
                         >
-                          Xem kết quả
+                          {tr('Xem kết quả', 'View Result')}
                         </Link>
                       )}
                     </div>
@@ -290,7 +297,7 @@ export default function ExamSchedulePage() {
                       to={`/student/exam/${item.id}/take`}
                       className="btn-primary btn-sm w-full font-bold"
                     >
-                      Vào phòng thi ngay
+                      {tr('Vào phòng thi ngay', 'Enter Exam Room')}
                     </Link>
                   )}
                 </>
@@ -298,7 +305,7 @@ export default function ExamSchedulePage() {
 
               {item.time_status === 'upcoming' && (
                 <div className="text-center text-xs text-slate-500 dark:text-slate-400 font-medium py-1.5 bg-slate-50 dark:bg-[#0F1E36] rounded-xl border border-dashed border-slate-200 dark:border-[#243B5E]">
-                  Chưa tới giờ thi
+                  {tr('Chưa tới giờ thi', 'Not open yet')}
                 </div>
               )}
 
@@ -307,18 +314,18 @@ export default function ExamSchedulePage() {
                   {(item.attempt_status === 'submitted' || item.attempt_status === 'time_up' || item.attempt_status === 'in_progress') && item.attempt_id ? (
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs text-slate-700 dark:text-slate-200 font-semibold">
-                        Điểm: {item.score !== undefined && item.score !== null ? Number(item.score).toFixed(2) : 'Đã hết giờ'}
+                        {tr('Điểm:', 'Score:')} {item.score !== undefined && item.score !== null ? Number(item.score).toFixed(2) : tr('Đã hết giờ', 'Time expired')}
                       </span>
                       <Link
                         to={`/student/attempts/${item.attempt_id}/result`}
                         className="text-xs font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline whitespace-nowrap"
                       >
-                        Xem bài làm
+                        {tr('Xem bài làm', 'Review Attempt')}
                       </Link>
                     </div>
                   ) : (
                     <div className="text-center text-xs text-slate-400 font-medium py-1">
-                      Không tham gia ca thi này
+                      {tr('Không tham gia ca thi này', 'Did not attend this session')}
                     </div>
                   )}
                 </>
@@ -333,9 +340,9 @@ export default function ExamSchedulePage() {
   return (
     <div className="space-y-5">
       <PageBannerHeader
-        eyebrow="CMC UNIVERSITY · LỊCH KHẢO THÍ"
-        title="Lịch thi & Thời khóa biểu"
-        description="Theo dõi danh sách ca thi đang mở, sắp diễn ra và lịch sử các kỳ thi của lớp học phần."
+        eyebrow={tr('CMC UNIVERSITY · LỊCH KHẢO THÍ', 'CMC UNIVERSITY · EXAM SCHEDULE')}
+        title={tr('Lịch thi & Thời khóa biểu', 'Exam Schedule & Timetable')}
+        description={tr('Theo dõi danh sách ca thi đang mở, sắp diễn ra và lịch sử các kỳ thi của lớp học phần.', 'Track live, upcoming, and past exam sessions across your courses.')}
         icon={
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.85}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
@@ -347,7 +354,7 @@ export default function ExamSchedulePage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm theo tên, mã đề, lớp..."
+              placeholder={tr('Tìm theo tên, mã đề, lớp...', 'Search by title, code, class...')}
               className="input text-xs py-1.5 w-52"
             />
             <button
@@ -355,7 +362,7 @@ export default function ExamSchedulePage() {
               onClick={fetchSchedule}
               className="btn-secondary btn-sm"
             >
-              Làm mới
+              {tr('Làm mới', 'Refresh')}
             </button>
           </div>
         }
@@ -372,10 +379,10 @@ export default function ExamSchedulePage() {
         <div className="pointer-events-none absolute inset-0 cmc-circuit-grid opacity-60" aria-hidden="true" />
         <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
           {[
-            { id: 'all', label: 'Tổng ca thi', value: totalAll, sub: 'Tất cả lịch thi', dot: 'bg-[#FFE84D]' },
-            { id: 'ongoing', label: 'Đang diễn ra', value: allOngoing.length, sub: 'Đang mở phòng thi', dot: 'bg-emerald-400 animate-pulse' },
-            { id: 'upcoming', label: 'Sắp diễn ra', value: allUpcoming.length, sub: 'Chờ tới giờ mở', dot: 'bg-[#7DD3FC]' },
-            { id: 'past', label: 'Đã kết thúc', value: allPast.length, sub: 'Lưu trữ kết quả', dot: 'bg-slate-300' },
+            { id: 'all', label: tr('Tổng ca thi', 'Total Sessions'), value: totalAll, sub: tr('Tất cả lịch thi', 'All exam sessions'), dot: 'bg-[#FFE84D]' },
+            { id: 'ongoing', label: tr('Đang diễn ra', 'Ongoing'), value: allOngoing.length, sub: tr('Đang mở phòng thi', 'Exam room is open'), dot: 'bg-emerald-400 animate-pulse' },
+            { id: 'upcoming', label: tr('Sắp diễn ra', 'Upcoming'), value: allUpcoming.length, sub: tr('Chờ tới giờ mở', 'Waiting to open'), dot: 'bg-[#7DD3FC]' },
+            { id: 'past', label: tr('Đã kết thúc', 'Ended'), value: allPast.length, sub: tr('Lưu trữ kết quả', 'Archived results'), dot: 'bg-slate-300' },
           ].map((m) => {
             const active = activeTab === m.id;
             return (
@@ -415,7 +422,7 @@ export default function ExamSchedulePage() {
             : 'text-slate-600 dark:text-slate-400 hover:bg-[#F0F8FF] hover:text-[#0055B8] dark:hover:bg-[#102038] dark:hover:text-slate-100'
             }`}
         >
-          Tất cả ({totalAll})
+          {tr('Tất cả', 'All')} ({totalAll})
         </button>
         <button
           type="button"
@@ -425,7 +432,7 @@ export default function ExamSchedulePage() {
             : 'text-slate-600 dark:text-slate-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-700 dark:hover:text-emerald-300'
             }`}
         >
-          <span>Đang diễn ra</span>
+          <span>{tr('Đang diễn ra', 'Ongoing')}</span>
           <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${activeTab === 'ongoing'
             ? 'bg-white/20 text-white'
             : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
@@ -441,7 +448,7 @@ export default function ExamSchedulePage() {
             : 'text-slate-600 dark:text-slate-400 hover:bg-[#F0F8FF] dark:hover:bg-[#102038] hover:text-[#0055B8] dark:hover:text-[#7CD4FF]'
             }`}
         >
-          <span>Sắp diễn ra</span>
+          <span>{tr('Sắp diễn ra', 'Upcoming')}</span>
           <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${activeTab === 'upcoming'
             ? 'bg-white/20 text-white'
             : 'bg-[#EBF5FF] text-[#0055B8] dark:bg-[#0F264A] dark:text-[#7CD4FF]'
@@ -457,7 +464,7 @@ export default function ExamSchedulePage() {
             : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#102038]'
             }`}
         >
-          <span>Đã kết thúc</span>
+          <span>{tr('Đã kết thúc', 'Ended')}</span>
           <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${activeTab === 'past'
             ? 'bg-white/20 text-white'
             : 'bg-slate-200 text-slate-700 dark:bg-[#13223A] dark:text-slate-300'
@@ -469,7 +476,7 @@ export default function ExamSchedulePage() {
 
       {loading ? (
         <div className="py-16 text-center text-xs text-slate-500 dark:text-slate-400">
-          Đang tải lịch thi...
+          {tr('Đang tải lịch thi...', 'Loading exam schedule...')}
         </div>
       ) : (
         <div className="mt-6 space-y-8">
@@ -481,12 +488,12 @@ export default function ExamSchedulePage() {
                   <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
                 </span>
                 <h2 className="text-sm font-extrabold text-[#002B5C] dark:text-slate-100 uppercase tracking-wide">
-                  Ca thi đang diễn ra ({ongoingList.length})
+                  {tr('Ca thi đang diễn ra', 'Ongoing Exam Sessions')} ({ongoingList.length})
                 </h2>
               </div>
               {ongoingList.length === 0 ? (
                 <div className="p-6 bg-white dark:bg-[#0B1628] rounded-2xl border border-dashed border-slate-200 dark:border-[#1E3557] text-center text-xs text-slate-500 dark:text-slate-400 shadow-sm">
-                  Hiện tại không có ca thi nào đang diễn ra.
+                  {tr('Hiện tại không có ca thi nào đang diễn ra.', 'There are currently no ongoing exam sessions.')}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -501,12 +508,12 @@ export default function ExamSchedulePage() {
               <div className="flex items-center gap-2 mb-3">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#009FE3]" />
                 <h2 className="text-sm font-extrabold text-[#002B5C] dark:text-slate-100 uppercase tracking-wide">
-                  Ca thi sắp diễn ra ({upcomingList.length})
+                  {tr('Ca thi sắp diễn ra', 'Upcoming Exam Sessions')} ({upcomingList.length})
                 </h2>
               </div>
               {upcomingList.length === 0 ? (
                 <div className="p-6 bg-white dark:bg-[#0B1628] rounded-2xl border border-dashed border-slate-200 dark:border-[#1E3557] text-center text-xs text-slate-500 dark:text-slate-400 shadow-sm">
-                  Không có ca thi nào sắp diễn ra trong danh sách.
+                  {tr('Không có ca thi nào sắp diễn ra trong danh sách.', 'No upcoming exam sessions found.')}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -521,12 +528,12 @@ export default function ExamSchedulePage() {
               <div className="flex items-center gap-2 mb-3">
                 <span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
                 <h2 className="text-sm font-extrabold text-[#002B5C] dark:text-slate-100 uppercase tracking-wide">
-                  Ca thi đã kết thúc ({pastList.length})
+                  {tr('Ca thi đã kết thúc', 'Ended Exam Sessions')} ({pastList.length})
                 </h2>
               </div>
               {pastList.length === 0 ? (
                 <div className="p-6 bg-white dark:bg-[#0B1628] rounded-2xl border border-dashed border-slate-200 dark:border-[#1E3557] text-center text-xs text-slate-500 dark:text-slate-400 shadow-sm">
-                  Chưa có ca thi nào trong danh sách kết thúc.
+                  {tr('Chưa có ca thi nào trong danh sách kết thúc.', 'No ended exam sessions yet.')}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

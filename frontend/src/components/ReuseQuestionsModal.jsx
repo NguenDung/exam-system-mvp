@@ -1,14 +1,17 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { teacherAPI, fetchAllPages } from '../api/endpoints';
+import { useLanguage } from '../contexts/useLanguage';
 import Spinner from './Spinner';
 import PaginationBar from './PaginationBar';
-import { OPTION_LABELS, DIFFICULTY_OPTIONS, getDifficultyMeta } from '../utils/questionParser';
+import { OPTION_LABELS, getDifficultyOptions, getDifficultyMeta } from '../utils/questionParser';
 
 function normalizePrompt(text) {
   return String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCopied, onClose }) {
+  const { lang, isEn, tr } = useLanguage();
+  const difficultyOptions = useMemo(() => getDifficultyOptions(lang), [lang]);
   const [activeTab, setActiveTab] = useState('bank'); // 'bank' | 'exams'
 
   const existingPromptSet = useMemo(() => {
@@ -89,11 +92,11 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
       setCategories(data.categories || []);
       setBankPagination(data.pagination || { page: targetPage, page_size: 10, total: (data.items || []).length, total_pages: 1 });
     } catch (err) {
-      setError(err.response?.data?.error || 'Không thể tải Kho câu hỏi.');
+      setError(err.response?.data?.error || tr('Không thể tải Kho câu hỏi.', 'Unable to load the Question Bank.'));
     } finally {
       setBankLoading(false);
     }
-  }, [bankPage, bankQuery, bankCategory, bankDifficulty]);
+  }, [bankPage, bankQuery, bankCategory, bankDifficulty, tr]);
 
   const fetchExamQuestions = useCallback(async (targetPage = examQPage) => {
     setExamQLoading(true);
@@ -106,11 +109,11 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
       setExamQuestions(data.questions || []);
       setExamQPagination(data.pagination || { page: targetPage, page_size: 10, total: (data.questions || []).length, total_pages: 1 });
     } catch (err) {
-      setError(err.response?.data?.error || 'Không thể tải danh sách câu hỏi từ đề cũ.');
+      setError(err.response?.data?.error || tr('Không thể tải danh sách câu hỏi từ đề cũ.', 'Unable to load questions from other exams.'));
     } finally {
       setExamQLoading(false);
     }
-  }, [examId, examQPage, examQuery, filterExamId]);
+  }, [examId, examQPage, examQuery, filterExamId, tr]);
 
   useEffect(() => {
     if (activeTab === 'bank') {
@@ -231,7 +234,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
       // Keep drawer open so teacher can click + Thêm on multiple questions effortlessly
       onCopied(copied, { keepOpen: true });
     } catch (err) {
-      setError(err.response?.data?.error || 'Không thể thêm câu hỏi vào đề thi.');
+      setError(err.response?.data?.error || tr('Không thể thêm câu hỏi vào đề thi.', 'Unable to add question to exam.'));
     } finally {
       setQuickAddingKey(null);
     }
@@ -248,7 +251,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
       });
       onCopied(data.questions || [], { keepOpen: false });
     } catch (err) {
-      setError(err.response?.data?.error || 'Không thể sao chép câu hỏi vào đề thi.');
+      setError(err.response?.data?.error || tr('Không thể sao chép câu hỏi vào đề thi.', 'Unable to copy questions into exam.'));
     } finally {
       setSubmitting(false);
     }
@@ -271,23 +274,31 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                Kho câu hỏi &amp; Đề cũ
+                {tr('Kho câu hỏi & Đề cũ', 'Question Bank & Past Exams')}
               </h3>
               {sessionAddedCount > 0 && (
                 <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800">
-                  +{sessionAddedCount} vừa thêm
+                  {tr(`+${sessionAddedCount} vừa thêm`, `+${sessionAddedCount} added`)}
                 </span>
               )}
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Bấm <strong>+ Thêm</strong> để đưa ngay 1 câu vào đề, hoặc tích chọn nhiều câu để thêm cùng lúc.
+              {isEn ? (
+                <>
+                  Click <strong>+ Add</strong> to insert a question immediately, or check multiple to add them all at once.
+                </>
+              ) : (
+                <>
+                  Bấm <strong>+ Thêm</strong> để đưa ngay 1 câu vào đề, hoặc tích chọn nhiều câu để thêm cùng lúc.
+                </>
+              )}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-xl leading-none p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            aria-label="Đóng ngăn kéo"
+            aria-label={tr('Đóng ngăn kéo', 'Close drawer')}
           >
             &times;
           </button>
@@ -305,7 +316,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                   : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
               }`}
             >
-              Kho câu hỏi {selectedBankIds.size > 0 && `(${selectedBankIds.size})`}
+              {tr('Kho câu hỏi', 'Question Bank')} {selectedBankIds.size > 0 && `(${selectedBankIds.size})`}
             </button>
             <button
               type="button"
@@ -316,7 +327,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                   : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
               }`}
             >
-              Từ đề thi khác {selectedQuestionIds.size > 0 && `(${selectedQuestionIds.size})`}
+              {tr('Từ đề thi khác', 'From Other Exams')} {selectedQuestionIds.size > 0 && `(${selectedQuestionIds.size})`}
             </button>
           </div>
 
@@ -329,7 +340,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
               }}
               className="text-xs text-rose-600 dark:text-rose-400 hover:underline pb-2 font-medium"
             >
-              Bỏ chọn ({totalSelected})
+              {tr(`Bỏ chọn (${totalSelected})`, `Clear selection (${totalSelected})`)}
             </button>
           )}
         </div>
@@ -359,7 +370,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                     type="text"
                     value={bankQueryInput}
                     onChange={(e) => setBankQueryInput(e.target.value)}
-                    placeholder="Gõ để tìm nội dung câu hỏi, đáp án hoặc chủ đề..."
+                    placeholder={tr('Gõ để tìm nội dung câu hỏi, đáp án hoặc chủ đề...', 'Search by prompt, option, or category...')}
                     className="input pl-9 text-xs"
                   />
                 </div>
@@ -373,7 +384,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                     }}
                     className="input w-auto min-w-[160px] flex-1 text-xs py-1.5"
                   >
-                    <option value="">Tất cả chủ đề ({categories.length})</option>
+                    <option value="">{tr(`Tất cả chủ đề (${categories.length})`, `All categories (${categories.length})`)}</option>
                     {categories.map((cat) => (
                       <option key={cat} value={cat}>
                         {cat}
@@ -388,8 +399,8 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                     }}
                     className="input w-36 text-xs py-1.5"
                   >
-                    <option value="">Mọi độ khó</option>
-                    {DIFFICULTY_OPTIONS.map((opt) => (
+                    <option value="">{tr('Mọi độ khó', 'All difficulties')}</option>
+                    {difficultyOptions.map((opt) => (
                       <option key={opt.value} value={opt.value}>
                         {opt.label}
                       </option>
@@ -407,7 +418,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                       }}
                       className="btn-secondary btn-sm"
                     >
-                      Xóa lọc
+                      {tr('Xóa lọc', 'Clear filters')}
                     </button>
                   )}
                 </div>
@@ -417,12 +428,12 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                 <div className="flex items-center justify-between text-xs text-slate-500">
                   <button type="button" onClick={toggleAllCurrentBankPage} className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline">
                     {(selectableBankItems.length > 0 ? selectableBankItems : bankItems).every((i) => selectedBankIds.has(i.id))
-                      ? 'Bỏ chọn trang này'
+                      ? tr('Bỏ chọn trang này', 'Deselect this page')
                       : selectableBankItems.length < bankItems.length && selectableBankItems.length > 0
-                        ? `Chọn nhanh ${selectableBankItems.length} câu chưa có`
-                        : 'Chọn tất cả trang này'}
+                        ? tr(`Chọn nhanh ${selectableBankItems.length} câu chưa có`, `Select ${selectableBankItems.length} new questions`)
+                        : tr('Chọn tất cả trang này', 'Select all on this page')}
                   </button>
-                  <span>Hiển thị {bankItems.length} / {bankPagination.total} câu</span>
+                  <span>{tr(`Hiển thị ${bankItems.length} / ${bankPagination.total} câu`, `Showing ${bankItems.length} of ${bankPagination.total}`)}</span>
                 </div>
               )}
 
@@ -434,8 +445,8 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                 <div className="text-center py-10 space-y-3">
                   <p className="text-sm text-slate-500 dark:text-slate-400">
                     {hasBankFilter
-                      ? 'Không có câu hỏi nào trong Kho khớp bộ lọc.'
-                      : 'Kho câu hỏi hiện chưa có câu hỏi nào.'}
+                      ? tr('Không có câu hỏi nào trong Kho khớp bộ lọc.', 'No bank questions match your filters.')
+                      : tr('Kho câu hỏi hiện chưa có câu hỏi nào.', 'Your Question Bank is currently empty.')}
                   </p>
                   {!hasBankFilter && otherExams.length > 0 && (
                     <button
@@ -443,7 +454,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                       onClick={() => setActiveTab('exams')}
                       className="btn-secondary btn-sm text-indigo-700 dark:text-indigo-300"
                     >
-                      Chuyển sang lấy từ đề thi khác &rarr;
+                      {tr('Chuyển sang lấy từ đề thi khác →', 'Switch to other exams →')}
                     </button>
                   )}
                 </div>
@@ -453,7 +464,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                     const checked = selectedBankIds.has(item.id);
                     const alreadyInExam = existingPromptSet.has(normalizePrompt(item.prompt));
                     const isAddingThis = quickAddingKey === `bank:${item.id}`;
-                    const diffMeta = getDifficultyMeta(item.difficulty);
+                    const diffMeta = getDifficultyMeta(item.difficulty, lang);
                     return (
                       <div
                         key={item.id}
@@ -470,7 +481,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                             type="checkbox"
                             checked={checked}
                             onChange={() => toggleBankId(item.id)}
-                            aria-label={`Chọn câu hỏi ${item.id}`}
+                            aria-label={tr(`Chọn câu hỏi ${item.id}`, `Select question ${item.id}`)}
                             className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer flex-shrink-0"
                           />
                           <div
@@ -486,7 +497,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                               <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${diffMeta.badgeClass}`}>
                                 {diffMeta.label}
                               </span>
-                              <span className="text-[11px] text-slate-500">{item.points} điểm</span>
+                              <span className="text-[11px] text-slate-500">{tr(`${item.points} điểm`, `${item.points} pts`)}</span>
                             </div>
                             <p className="text-sm font-medium text-slate-900 dark:text-slate-100 mb-2 leading-snug">{item.prompt}</p>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
@@ -507,7 +518,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                           <div className="flex-shrink-0">
                             {alreadyInExam ? (
                               <span className="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
-                                ✓ Đã có
+                                {tr('✓ Đã có', '✓ Added')}
                               </span>
                             ) : (
                               <button
@@ -516,7 +527,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                                 onClick={() => handleQuickAddSingle('bank', item.id)}
                                 className="btn-secondary btn-sm text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 whitespace-nowrap"
                               >
-                                {isAddingThis ? <Spinner size="sm" /> : '+ Thêm'}
+                                {isAddingThis ? <Spinner size="sm" /> : tr('+ Thêm', '+ Add')}
                               </button>
                             )}
                           </div>
@@ -527,7 +538,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                 </div>
               )}
 
-              <PaginationBar pagination={bankPagination} onPageChange={setBankPage} itemLabel="câu hỏi" loading={bankLoading} />
+              <PaginationBar pagination={bankPagination} onPageChange={setBankPage} itemLabel={tr('câu hỏi', 'questions')} loading={bankLoading} />
             </>
           ) : (
             <>
@@ -546,7 +557,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                     type="text"
                     value={examQueryInput}
                     onChange={(e) => setExamQueryInput(e.target.value)}
-                    placeholder="Gõ để tìm câu hỏi, mã đề hoặc tên đề..."
+                    placeholder={tr('Gõ để tìm câu hỏi, mã đề hoặc tên đề...', 'Search by question, exam code, or title...')}
                     className="input pl-9 text-xs"
                   />
                 </div>
@@ -559,7 +570,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                     }}
                     className="input flex-1 text-xs py-1.5"
                   >
-                    <option value="">Tất cả đề thi khác ({otherExams.length})</option>
+                    <option value="">{tr(`Tất cả đề thi khác (${otherExams.length})`, `All other exams (${otherExams.length})`)}</option>
                     {otherExams.map((ex) => (
                       <option key={ex.id} value={ex.id}>
                         [{ex.exam_code}] {ex.title}
@@ -577,7 +588,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                       }}
                       className="btn-secondary btn-sm"
                     >
-                      Xóa lọc
+                      {tr('Xóa lọc', 'Clear filters')}
                     </button>
                   )}
                 </div>
@@ -587,12 +598,12 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                 <div className="flex items-center justify-between text-xs text-slate-500">
                   <button type="button" onClick={toggleAllCurrentExamPage} className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline">
                     {(selectableExamQuestions.length > 0 ? selectableExamQuestions : examQuestions).every((q) => selectedQuestionIds.has(q.id))
-                      ? 'Bỏ chọn trang này'
+                      ? tr('Bỏ chọn trang này', 'Deselect this page')
                       : selectableExamQuestions.length < examQuestions.length && selectableExamQuestions.length > 0
-                        ? `Chọn nhanh ${selectableExamQuestions.length} câu chưa có`
-                        : 'Chọn tất cả trang này'}
+                        ? tr(`Chọn nhanh ${selectableExamQuestions.length} câu chưa có`, `Select ${selectableExamQuestions.length} new questions`)
+                        : tr('Chọn tất cả trang này', 'Select all on this page')}
                   </button>
-                  <span>Hiển thị {examQuestions.length} / {examQPagination.total} câu</span>
+                  <span>{tr(`Hiển thị ${examQuestions.length} / ${examQPagination.total} câu`, `Showing ${examQuestions.length} of ${examQPagination.total}`)}</span>
                 </div>
               )}
 
@@ -602,7 +613,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                 </div>
               ) : examQuestions.length === 0 ? (
                 <p className="text-center py-10 text-sm text-slate-500 dark:text-slate-400">
-                  Không tìm thấy câu hỏi nào từ các đề thi khác.
+                  {tr('Không tìm thấy câu hỏi nào từ các đề thi khác.', 'No questions found from other exams.')}
                 </p>
               ) : (
                 <div className="space-y-2.5">
@@ -626,7 +637,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                             type="checkbox"
                             checked={checked}
                             onChange={() => toggleQuestionId(q.id)}
-                            aria-label={`Chọn câu hỏi ${q.id}`}
+                            aria-label={tr(`Chọn câu hỏi ${q.id}`, `Select question ${q.id}`)}
                             className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer flex-shrink-0"
                           />
                           <div
@@ -640,7 +651,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                               <span className="text-xs text-slate-600 dark:text-slate-400 truncate max-w-[200px]">
                                 {q.exam_title}
                               </span>
-                              <span className="text-[11px] text-slate-500">{q.points} điểm</span>
+                              <span className="text-[11px] text-slate-500">{tr(`${q.points} điểm`, `${q.points} pts`)}</span>
                             </div>
                             <p className="text-sm font-medium text-slate-900 dark:text-slate-100 mb-2 leading-snug">{q.prompt}</p>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
@@ -661,7 +672,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                           <div className="flex-shrink-0">
                             {alreadyInExam ? (
                               <span className="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
-                                ✓ Đã có
+                                {tr('✓ Đã có', '✓ Added')}
                               </span>
                             ) : (
                               <button
@@ -670,7 +681,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                                 onClick={() => handleQuickAddSingle('exam', q.id)}
                                 className="btn-secondary btn-sm text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 whitespace-nowrap"
                               >
-                                {isAddingThis ? <Spinner size="sm" /> : '+ Thêm'}
+                                {isAddingThis ? <Spinner size="sm" /> : tr('+ Thêm', '+ Add')}
                               </button>
                             )}
                           </div>
@@ -681,7 +692,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                 </div>
               )}
 
-              <PaginationBar pagination={examQPagination} onPageChange={setExamQPage} itemLabel="câu hỏi" loading={examQLoading} />
+              <PaginationBar pagination={examQPagination} onPageChange={setExamQPage} itemLabel={tr('câu hỏi', 'questions')} loading={examQLoading} />
             </>
           )}
         </div>
@@ -690,20 +701,26 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
         <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex-shrink-0">
           <span className="text-xs text-slate-600 dark:text-slate-300">
             {totalSelected > 0 ? (
-              <>
-                Đã tích chọn <strong>{totalSelected}</strong> câu ({selectedBankIds.size} từ Kho, {selectedQuestionIds.size} từ đề khác)
-              </>
+              isEn ? (
+                <>
+                  Selected <strong>{totalSelected}</strong> questions ({selectedBankIds.size} from Bank, {selectedQuestionIds.size} from other exams)
+                </>
+              ) : (
+                <>
+                  Đã tích chọn <strong>{totalSelected}</strong> câu ({selectedBankIds.size} từ Kho, {selectedQuestionIds.size} từ đề khác)
+                </>
+              )
             ) : sessionAddedCount > 0 ? (
               <span className="text-emerald-700 dark:text-emerald-300 font-medium">
-                Đã thêm nhanh {sessionAddedCount} câu vào đề thi.
+                {tr(`Đã thêm nhanh ${sessionAddedCount} câu vào đề thi.`, `Quick-added ${sessionAddedCount} question(s) to the exam.`)}
               </span>
             ) : (
-              'Chọn từng câu hoặc tích nhiều câu để thêm một lượt'
+              tr('Chọn từng câu hoặc tích nhiều câu để thêm một lượt', 'Quick-add one by one or select multiple to add together')
             )}
           </span>
           <div className="flex gap-2">
             <button type="button" onClick={onClose} disabled={submitting} className="btn-secondary btn-sm">
-              {sessionAddedCount > 0 && totalSelected === 0 ? 'Xong' : 'Đóng'}
+              {sessionAddedCount > 0 && totalSelected === 0 ? tr('Xong', 'Done') : tr('Đóng', 'Close')}
             </button>
             {totalSelected > 0 && (
               <button
@@ -712,7 +729,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                 disabled={submitting}
                 className="btn-primary btn-sm"
               >
-                {submitting ? <Spinner size="sm" /> : null} Thêm {totalSelected} câu vào đề
+                {submitting ? <Spinner size="sm" /> : null} {tr(`Thêm ${totalSelected} câu vào đề`, `Add ${totalSelected} questions`)}
               </button>
             )}
           </div>

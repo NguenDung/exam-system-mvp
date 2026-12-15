@@ -1,9 +1,13 @@
+import { useLanguage } from '../contexts/useLanguage';
+
 export default function PaginationBar({
   pagination,
   onPageChange,
-  itemLabel = 'mục',
+  itemLabel,
   loading = false,
 }) {
+  const { tr } = useLanguage();
+  const resolvedLabel = itemLabel ?? tr('mục', 'items');
   const page = Number(pagination?.page) || 1;
   const pageSize = Number(pagination?.page_size) || 20;
   const total = Number(pagination?.total) || 0;
@@ -18,7 +22,9 @@ export default function PaginationBar({
   return (
     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 text-xs sm:text-sm text-slate-600 dark:text-slate-400 shadow-sm">
       <span>
-        Tổng số: <strong className="text-slate-900 dark:text-slate-100">{total}</strong> {itemLabel} · Trang{' '}
+        {tr('Tổng số:', 'Total:')}{' '}
+        <strong className="text-slate-900 dark:text-slate-100">{total}</strong>{' '}
+        {resolvedLabel} · {tr('Trang', 'Page')}{' '}
         <strong className="text-slate-900 dark:text-slate-100">{page}</strong>/{totalPages}
       </span>
       <div className="flex items-center gap-2">
@@ -28,7 +34,7 @@ export default function PaginationBar({
           onClick={() => onPageChange(page - 1)}
           className="btn-secondary btn-sm disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          Trước
+          {tr('Trước', 'Previous')}
         </button>
         <button
           type="button"
@@ -36,7 +42,7 @@ export default function PaginationBar({
           onClick={() => onPageChange(page + 1)}
           className="btn-secondary btn-sm disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          Sau
+          {tr('Sau', 'Next')}
         </button>
       </div>
     </div>

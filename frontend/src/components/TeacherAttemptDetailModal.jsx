@@ -1,11 +1,13 @@
 import { useState, useEffect, useMemo } from 'react';
 import { teacherAPI } from '../api/endpoints';
+import { useLanguage } from '../contexts/useLanguage';
 import Spinner from './Spinner';
 
 const OPTIONS = ['A', 'B', 'C', 'D'];
 const OPTION_FIELDS = { A: 'option_a', B: 'option_b', C: 'option_c', D: 'option_d' };
 
 export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
+  const { locale, tr } = useLanguage();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -22,7 +24,7 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
         setData(res);
       } catch (err) {
         if (!active) return;
-        setError(err.response?.data?.error || 'Không thể tải chi tiết bài làm của sinh viên.');
+        setError(err.response?.data?.error || tr('Không thể tải chi tiết bài làm của sinh viên.', 'Unable to load student attempt details.'));
       } finally {
         if (active) setLoading(false);
       }
@@ -36,7 +38,7 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
       active = false;
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [attemptId, onClose]);
+  }, [attemptId, onClose, tr]);
 
   const indexedAnswers = useMemo(
     () => (data?.answers || []).map((item, idx) => ({ ...item, _index: idx + 1 })),
@@ -94,7 +96,7 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
           <div className="min-w-0">
             <div className="flex items-center gap-2.5 flex-wrap">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                Chi tiết bài làm sinh viên
+                {tr('Chi tiết bài làm sinh viên', 'Student Attempt Details')}
               </h3>
               {attempt && (
                 <span
@@ -104,23 +106,25 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
                       : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
                   }`}
                 >
-                  {isCompleted ? 'Đã nộp bài' : 'Đang làm bài'}
+                  {isCompleted ? tr('Đã nộp bài', 'Submitted') : tr('Đang làm bài', 'In progress')}
                 </span>
               )}
             </div>
             {student && (
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                <span className="font-semibold text-slate-800 dark:text-slate-200">{student.full_name || `SV #${student.id}`}</span>
+                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                  {student.full_name || tr(`SV #${student.id}`, `Student #${student.id}`)}
+                </span>
                 {student.email ? ` • ${student.email}` : ''}
-                {student.student_code ? ` • MSSV: ${student.student_code}` : ''}
-                {exam ? ` • Đề: ${exam.exam_code}` : ''}
+                {student.student_code ? ` • ${tr('MSSV', 'ID')}: ${student.student_code}` : ''}
+                {exam ? ` • ${tr('Đề', 'Exam')}: ${exam.exam_code}` : ''}
               </p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng chi tiết bài làm"
+            aria-label={tr('Đóng chi tiết bài làm', 'Close attempt details')}
             className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-2xl leading-none px-1"
           >
             &times;
@@ -145,39 +149,45 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
                   <div className="text-lg font-extrabold text-slate-900 dark:text-slate-100">
                     {isCompleted ? `${Number(attempt.score).toFixed(2)} / ${totalPoints.toFixed(2)}` : '—'}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Điểm số</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">{tr('Điểm số', 'Score')}</div>
                 </div>
                 <div className="rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 p-3 text-center">
                   <div className="text-lg font-bold text-emerald-700 dark:text-emerald-400">{summary.correct}</div>
-                  <div className="text-[11px] text-emerald-700/80 dark:text-emerald-300">{isCompleted ? 'Đúng' : 'Đúng (tạm tính)'}</div>
+                  <div className="text-[11px] text-emerald-700/80 dark:text-emerald-300">
+                    {isCompleted ? tr('Đúng', 'Correct') : tr('Đúng (tạm tính)', 'Correct (provisional)')}
+                  </div>
                 </div>
                 <div className="rounded-lg bg-red-50/70 dark:bg-rose-950/30 border border-red-200 dark:border-rose-900 p-3 text-center">
                   <div className="text-lg font-bold text-red-600 dark:text-rose-400">{summary.wrong}</div>
-                  <div className="text-[11px] text-red-700/80 dark:text-rose-300">{isCompleted ? 'Chọn sai' : 'Sai (tạm tính)'}</div>
+                  <div className="text-[11px] text-red-700/80 dark:text-rose-300">
+                    {isCompleted ? tr('Chọn sai', 'Incorrect') : tr('Sai (tạm tính)', 'Incorrect (provisional)')}
+                  </div>
                 </div>
                 <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3 text-center">
                   <div className="text-lg font-bold text-slate-600 dark:text-slate-300">{summary.skipped}</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">{isCompleted ? 'Bỏ trống' : 'Chưa chọn'}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {isCompleted ? tr('Bỏ trống', 'Skipped') : tr('Chưa chọn', 'Unanswered')}
+                  </div>
                 </div>
                 <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3 text-center">
                   <div className={`text-lg font-bold ${attempt.violation_count > 0 ? 'text-red-600 dark:text-rose-400' : 'text-slate-700 dark:text-slate-300'}`}>
                     {attempt.violation_count || 0}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Vi phạm</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">{tr('Vi phạm', 'Violations')}</div>
                 </div>
               </div>
 
               {/* Timestamps & teacher note */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/40 px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-800">
                 <div className="flex flex-wrap gap-x-4 gap-y-1">
-                  <span>Bắt đầu: <strong className="text-slate-700 dark:text-slate-200">{new Date(attempt.started_at).toLocaleString('vi-VN')}</strong></span>
+                  <span>{tr('Bắt đầu:', 'Started:')} <strong className="text-slate-700 dark:text-slate-200">{new Date(attempt.started_at).toLocaleString(locale)}</strong></span>
                   {attempt.submitted_at && (
-                    <span>Nộp bài: <strong className="text-slate-700 dark:text-slate-200">{new Date(attempt.submitted_at).toLocaleString('vi-VN')}</strong></span>
+                    <span>{tr('Nộp bài:', 'Submitted:')} <strong className="text-slate-700 dark:text-slate-200">{new Date(attempt.submitted_at).toLocaleString(locale)}</strong></span>
                   )}
                 </div>
                 {attempt.teacher_note && (
                   <span className="text-indigo-700 dark:text-indigo-300 font-medium">
-                    Ghi chú GV: {attempt.teacher_note}
+                    {tr('Ghi chú GV:', 'Teacher note:')} {attempt.teacher_note}
                   </span>
                 )}
               </div>
@@ -185,10 +195,10 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
               {/* Filter tabs */}
               <div className="flex items-center gap-2 flex-wrap">
                 {[
-                  { id: 'all', label: `Tất cả (${summary.total})` },
-                  { id: 'correct', label: `Đúng (${summary.correct})` },
-                  { id: 'wrong', label: `Sai (${summary.wrong})` },
-                  { id: 'skipped', label: `Bỏ trống (${summary.skipped})` },
+                  { id: 'all', label: tr(`Tất cả (${summary.total})`, `All (${summary.total})`) },
+                  { id: 'correct', label: tr(`Đúng (${summary.correct})`, `Correct (${summary.correct})`) },
+                  { id: 'wrong', label: tr(`Sai (${summary.wrong})`, `Incorrect (${summary.wrong})`) },
+                  { id: 'skipped', label: tr(`Bỏ trống (${summary.skipped})`, `Skipped (${summary.skipped})`) },
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -208,7 +218,7 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
               {/* Questions list */}
               {filteredAnswers.length === 0 ? (
                 <p className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                  Không có câu hỏi nào trong nhóm lọc này.
+                  {tr('Không có câu hỏi nào trong nhóm lọc này.', 'No questions match this filter.')}
                 </p>
               ) : (
                 <div className="space-y-3">
@@ -238,7 +248,7 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
                               {a.prompt}
                             </p>
                             <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-                              Trọng số: {a.points} điểm
+                              {tr(`Trọng số: ${a.points} điểm`, `Weight: ${a.points} pts`)}
                             </p>
                           </div>
                           {isCompleted ? (
@@ -253,7 +263,7 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
                             </span>
                           ) : (
                             <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 flex-shrink-0">
-                              Chưa nộp
+                              {tr('Chưa nộp', 'In progress')}
                             </span>
                           )}
                         </div>
@@ -288,12 +298,12 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
                                 <span className="flex-1 break-words">{a[field]}</span>
                                 {isChosen && (
                                   <span className="ml-auto text-[11px] font-semibold flex-shrink-0">
-                                    {isAnswer ? '(SV chọn • Đúng)' : '(SV chọn)'}
+                                    {isAnswer ? tr('(SV chọn • Đúng)', '(Selected • Correct)') : tr('(SV chọn)', '(Selected)')}
                                   </span>
                                 )}
                                 {isAnswer && !isChosen && (
                                   <span className="ml-auto text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 flex-shrink-0">
-                                    (Đáp án)
+                                    {tr('(Đáp án)', '(Answer)')}
                                   </span>
                                 )}
                               </div>
@@ -302,7 +312,7 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
                         </div>
                         {isUnanswered && (
                           <p className="text-xs text-slate-400 dark:text-slate-500 mt-2 italic">
-                            Sinh viên chưa chọn đáp án cho câu này.
+                            {tr('Sinh viên chưa chọn đáp án cho câu này.', 'The student did not select an answer for this question.')}
                           </p>
                         )}
                       </div>
@@ -317,7 +327,7 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
         {/* Footer */}
         <div className="flex justify-end px-6 py-3 border-t border-slate-200 dark:border-slate-800">
           <button type="button" onClick={onClose} className="btn-secondary btn-sm">
-            Đóng
+            {tr('Đóng', 'Close')}
           </button>
         </div>
       </div>

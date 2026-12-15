@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useLocation, NavLink, Outlet, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
+import { useLanguage } from '../contexts/useLanguage';
 import NotificationDropdown from './NotificationDropdown';
 import ThemeToggle from './ThemeToggle';
 import { CmcLogoMark } from './CmcBrand';
@@ -119,31 +120,32 @@ function IconX({ className }) {
 
 export default function TeacherLayout() {
   const { user, logout } = useAuth();
+  const { locale, tr } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [clockText, setClockText] = useState(() =>
-    new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
-  );
+  const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
     const t = setInterval(() => {
-      setClockText(new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }));
+      setNow(new Date());
     }, 30000);
     return () => clearInterval(t);
   }, []);
 
+  const clockText = now.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+
   const pageLabel = (() => {
     const p = location.pathname;
-    if (p === '/teacher') return 'Đề thi & Kết quả';
-    if (p.startsWith('/teacher/question-bank')) return 'Kho câu hỏi';
-    if (p.startsWith('/teacher/exams/')) return 'Chi tiết & soạn đề thi';
-    if (p.startsWith('/teacher/students')) return 'Tài khoản sinh viên';
-    if (p.startsWith('/classes')) return 'Lớp học phần';
-    if (p.startsWith('/schedule')) return 'Lịch thi';
-    if (p.startsWith('/directory')) return 'Danh bạ trường';
-    if (p.startsWith('/profile')) return 'Hồ sơ cá nhân';
-    return 'Phân hệ Giảng viên';
+    if (p === '/teacher') return tr('Đề thi & Kết quả', 'Exams & Results');
+    if (p.startsWith('/teacher/question-bank')) return tr('Kho câu hỏi', 'Question Bank');
+    if (p.startsWith('/teacher/exams/')) return tr('Chi tiết & soạn đề thi', 'Exam Details & Editor');
+    if (p.startsWith('/teacher/students')) return tr('Tài khoản sinh viên', 'Student Accounts');
+    if (p.startsWith('/classes')) return tr('Lớp học phần', 'Course Classes');
+    if (p.startsWith('/schedule')) return tr('Lịch thi', 'Exam Schedule');
+    if (p.startsWith('/directory')) return tr('Danh bạ trường', 'University Directory');
+    if (p.startsWith('/profile')) return tr('Hồ sơ cá nhân', 'My Profile');
+    return tr('Phân hệ Giảng viên', 'Lecturer Portal');
   })();
 
   const handleLogout = () => {
@@ -151,63 +153,87 @@ export default function TeacherLayout() {
     navigate('/login');
   };
 
-  const initial = (user?.full_name || 'G').charAt(0).toUpperCase();
+  const initial = (user?.full_name || tr('G', 'L')).charAt(0).toUpperCase();
 
   const navSections = [
     {
-      title: 'KHẢO THÍ',
+      key: 'assessment',
+      title: tr('KHẢO THÍ', 'ASSESSMENT'),
       links: [
         {
           to: '/teacher',
-          label: 'Đề thi & Kết quả',
-          title: 'Tạo, xuất bản đề thi, xem bảng điểm và xử lý đơn phúc khảo',
+          label: tr('Đề thi & Kết quả', 'Exams & Results'),
+          title: tr(
+            'Tạo, xuất bản đề thi, xem bảng điểm và xử lý đơn phúc khảo',
+            'Create and publish exams, view scoreboards, and handle score appeals'
+          ),
           end: true,
           icon: IconExam,
         },
         {
           to: '/teacher/question-bank',
-          label: 'Kho câu hỏi',
-          title: 'Lưu trữ, phân loại và tái sử dụng câu hỏi trắc nghiệm',
+          label: tr('Kho câu hỏi', 'Question Bank'),
+          title: tr(
+            'Lưu trữ, phân loại và tái sử dụng câu hỏi trắc nghiệm',
+            'Store, categorize, and reuse multiple-choice questions'
+          ),
           icon: IconQuestionBank,
         },
         {
           to: '/schedule',
-          label: 'Lịch thi',
-          title: 'Theo dõi các ca thi đang diễn ra, sắp mở và đã kết thúc',
+          label: tr('Lịch thi', 'Exam Schedule'),
+          title: tr(
+            'Theo dõi các ca thi đang diễn ra, sắp mở và đã kết thúc',
+            'Track live, upcoming, and completed exam sessions'
+          ),
           icon: IconCalendar,
         },
       ],
     },
     {
-      title: 'LỚP & SINH VIÊN',
+      key: 'classes',
+      title: tr('LỚP & SINH VIÊN', 'CLASSES & STUDENTS'),
       links: [
         {
           to: '/classes',
-          label: 'Lớp học phần',
-          title: 'Quản lý lớp học, mã lớp, thành viên và sổ điểm lớp',
+          label: tr('Lớp học phần', 'Course Classes'),
+          title: tr(
+            'Quản lý lớp học, mã lớp, thành viên và sổ điểm lớp',
+            'Manage course classes, join codes, rosters, and class gradebooks'
+          ),
           icon: IconClassroom,
         },
         {
           to: '/teacher/students',
-          label: 'Tài khoản sinh viên',
-          title: 'Tạo mới, chỉnh sửa, đặt lại mật khẩu và quản lý tài khoản sinh viên',
+          label: tr('Tài khoản sinh viên', 'Student Accounts'),
+          title: tr(
+            'Tạo mới, chỉnh sửa, đặt lại mật khẩu và quản lý tài khoản sinh viên',
+            'Create, edit, reset passwords, and manage student accounts'
+          ),
           icon: IconStudents,
         },
       ],
     },
     {
-      title: 'TIỆN ÍCH & CÁ NHÂN',
+      key: 'utilities',
+      title: tr('TIỆN ÍCH & CÁ NHÂN', 'UTILITIES & ACCOUNT'),
       links: [
         {
           to: '/directory',
-          label: 'Danh bạ trường',
-          title: 'Tra cứu giảng viên, sinh viên và phân quyền (nếu là Admin)',
+          label: tr('Danh bạ trường', 'University Directory'),
+          title: tr(
+            'Tra cứu giảng viên, sinh viên và phân quyền (nếu là Admin)',
+            'Search lecturers, students, and manage roles (for Admins)'
+          ),
           icon: IconDirectory,
         },
         {
           to: '/profile',
-          label: 'Hồ sơ cá nhân',
-          title: 'Cập nhật thông tin cá nhân, ảnh đại diện và đổi mật khẩu',
+          label: tr('Hồ sơ cá nhân', 'My Profile'),
+          title: tr(
+            'Cập nhật thông tin cá nhân, ảnh đại diện và đổi mật khẩu',
+            'Update personal info, avatar, and change password'
+          ),
           icon: IconProfile,
         },
       ],
@@ -224,7 +250,7 @@ export default function TeacherLayout() {
             CMC UNIVERSITY
           </span>
           <span className="text-[11px] text-[#0072CE] dark:text-[#36B3FF] font-semibold mt-1 truncate">
-            CUni Exam · Giảng viên
+            CUni Exam · {tr('Giảng viên', 'Lecturer')}
           </span>
         </div>
         <span className="pointer-events-none absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#0055B8] via-[#009FE3] to-transparent opacity-70" />
@@ -258,7 +284,7 @@ export default function TeacherLayout() {
       {/* Navigation Groups */}
       <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
         {navSections.map((section) => (
-          <div key={section.title}>
+          <div key={section.key}>
             <div className="px-3 mb-2 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
               {section.title}
             </div>
@@ -294,7 +320,7 @@ export default function TeacherLayout() {
           className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50/60 dark:hover:bg-rose-950/30 rounded-xl border border-slate-200 dark:border-[#243B5E] transition-colors"
         >
           <IconLogout className="w-4 h-4" />
-          <span>Đăng xuất tài khoản</span>
+          <span>{tr('Đăng xuất tài khoản', 'Sign Out')}</span>
         </button>
       </div>
     </div>
@@ -324,6 +350,7 @@ export default function TeacherLayout() {
         <div className="absolute top-4 right-3">
           <button
             onClick={() => setMobileMenuOpen(false)}
+            aria-label={tr('Đóng menu', 'Close menu')}
             className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <IconX className="w-5 h-5" />
@@ -343,12 +370,12 @@ export default function TeacherLayout() {
             <button
               onClick={() => setMobileMenuOpen(true)}
               className="p-2 -ml-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 md:hidden"
-              aria-label="Mở menu"
+              aria-label={tr('Mở menu', 'Open menu')}
             >
               <IconBars className="w-5 h-5" />
             </button>
             <div className="hidden sm:flex items-center gap-2 text-xs">
-              <span className="font-bold text-[#0055B8] dark:text-[#36B3FF]">CUni Giảng viên</span>
+              <span className="font-bold text-[#0055B8] dark:text-[#36B3FF]">{tr('CUni Giảng viên', 'CUni Lecturer')}</span>
               <span className="text-slate-300 dark:text-slate-700">/</span>
               <span className="font-semibold text-slate-700 dark:text-slate-200">{pageLabel}</span>
             </div>
@@ -373,7 +400,7 @@ export default function TeacherLayout() {
             <Link
               to="/profile"
               className="flex items-center gap-2 p-1.5 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              title="Hồ sơ cá nhân"
+              title={tr('Hồ sơ cá nhân', 'My Profile')}
             >
               {user?.avatar_url ? (
                 <img

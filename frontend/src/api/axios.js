@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getStoredLanguage } from '../i18n/storage';
 
 export const AUTH_NOTICE_KEY = 'auth_notice';
 
@@ -23,12 +24,11 @@ const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '/api' : 'http://localhost:8081/api'),
   headers: {
     'Content-Type': 'application/json',
-    'Accept-Language': 'vi',
   },
   timeout: 10000,
 });
 
-// Attach bearer JWT token and Accept-Language header on every request.
+// Attach bearer JWT token and dynamic Accept-Language header on every request.
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('token');
@@ -36,7 +36,7 @@ api.interceptors.request.use(
       config.headers.Authorization = `Bearer ${token}`;
     }
     if (!config.headers['Accept-Language']) {
-      config.headers['Accept-Language'] = 'vi';
+      config.headers['Accept-Language'] = getStoredLanguage();
     }
     return config;
   },
@@ -59,10 +59,14 @@ api.interceptors.response.use(
       error.response?.headers?.['x-trace-id'] ||
       error.response?.headers?.['x-request-id'];
 
+    const isEn = getStoredLanguage() === 'en';
+
     if (error.response?.status >= 500 && payload && typeof payload === 'object') {
-      const baseMsg = payload.error || 'Lỗi hệ thống nội bộ. Vui lòng thử lại sau.';
+      const baseMsg =
+        payload.error ||
+        (isEn ? 'Internal server error. Please try again later.' : 'Lỗi hệ thống nội bộ. Vui lòng thử lại sau.');
       if (traceId && !String(baseMsg).includes(traceId)) {
-        payload.error = `${baseMsg} (Mã tra cứu: ${traceId})`;
+        payload.error = isEn ? `${baseMsg} (Trace ID: ${traceId})` : `${baseMsg} (Mã tra cứu: ${traceId})`;
       }
     }
 
@@ -71,8 +75,14 @@ api.interceptors.response.use(
       if (!reqUrl.includes('/auth/login')) {
         const notice =
           payload?.code === 'AUTH_SESSION_REVOKED'
-            ? (payload?.error || 'Phiên đăng nhập đã hết hiệu lực do đăng nhập trên thiết bị khác hoặc mật khẩu đã được thay đổi. Vui lòng đăng nhập lại.')
-            : (payload?.error || 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+            ? (payload?.error ||
+                (isEn
+                  ? 'Your session has been revoked because you signed in on another device or changed your password. Please sign in again.'
+                  : 'Phiên đăng nhập đã hết hiệu lực do đăng nhập trên thiết bị khác hoặc mật khẩu đã được thay đổi. Vui lòng đăng nhập lại.'))
+            : (payload?.error ||
+                (isEn
+                  ? 'Your session has expired. Please sign in again.'
+                  : 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'));
         try {
           sessionStorage.setItem(AUTH_NOTICE_KEY, notice);
         } catch {
