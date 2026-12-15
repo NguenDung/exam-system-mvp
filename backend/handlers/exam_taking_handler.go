@@ -245,15 +245,22 @@ func (h *ExamTakingHandler) StudentSubmitExam(c *gin.Context) {
 		return
 	}
 
-	attempt, err := h.takingService.SubmitExam(c.Request.Context(), userID, attemptID, req)
+	res, err := h.takingService.SubmitExam(c.Request.Context(), userID, attemptID, req)
 	if err != nil {
 		response.FromError(c, err)
 		return
 	}
 
+	msgKey := "msg.taking.exam_submitted"
+	if res.SubmittedAfterGrace {
+		msgKey = "msg.taking.exam_submitted_late"
+	}
+
 	response.OK(c, dto.AttemptEnvelope{
-		Message: response.T(c, "msg.taking.exam_submitted"),
-		Attempt: attempt,
+		Message:               response.T(c, msgKey),
+		Attempt:               res.Attempt,
+		SubmittedAfterGrace:   res.SubmittedAfterGrace,
+		UnappliedAnswersCount: res.UnappliedAnswersCount,
 	})
 }
 

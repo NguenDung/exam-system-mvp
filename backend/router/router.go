@@ -87,7 +87,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 	auth := api.Group("/auth")
 	{
 		auth.POST("/register", h.Auth.Register)
-		auth.POST("/login", middleware.IPRateLimit(cfg.RateLimit.LoginMax, cfg.RateLimit.LoginWindow, cfg.RateLimit.Disabled), h.Auth.Login)
+		auth.POST("/login", middleware.LoginRateLimit(cfg.RateLimit.LoginMax, cfg.RateLimit.LoginWindow, cfg.RateLimit.Disabled), h.Auth.Login)
 	}
 
 	authMiddleware := middleware.AuthRequired(cfg.JWT.Secret, db)
@@ -121,6 +121,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		teacher.POST("/question-bank/bulk", h.Exam.TeacherBulkCreateQuestionBankItems)
 		teacher.PUT("/question-bank/:id", h.Exam.TeacherUpdateQuestionBankItem)
 		teacher.DELETE("/question-bank/:id", h.Exam.TeacherDeleteQuestionBankItem)
+		teacher.GET("/attempts/:id", h.Exam.TeacherGetAttemptDetail)
 		teacher.PATCH("/attempts/:id/score", h.Exam.TeacherUpdateAttemptScore)
 		teacher.DELETE("/attempts/:id", h.Exam.TeacherResetAttempt)
 		teacher.GET("/audit-logs", h.Exam.TeacherGetAuditLogs)
@@ -141,7 +142,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 	student.Use(authMiddleware, middleware.RequireRole(models.RoleStudent))
 	{
 		student.GET("/exams/available", h.ExamTaking.StudentGetAvailableExams)
-		student.GET("/exams/lookup", middleware.IPRateLimit(cfg.RateLimit.LookupMax, cfg.RateLimit.LookupWindow, cfg.RateLimit.Disabled), h.ExamTaking.StudentLookupExam)
+		student.GET("/exams/lookup", middleware.UserOrIPRateLimit(cfg.RateLimit.LookupMax, cfg.RateLimit.LookupWindow, cfg.RateLimit.Disabled), h.ExamTaking.StudentLookupExam)
 		student.GET("/history", h.Appeal.StudentGetHistory)
 		student.GET("/history/:submissionId", h.Appeal.StudentGetHistoryDetail)
 		student.POST("/appeals", h.Appeal.StudentCreateAppeal)

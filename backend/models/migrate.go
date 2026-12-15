@@ -67,5 +67,40 @@ func Migrate(db *gorm.DB) error {
 		return fmt.Errorf("create unique index idx_appeals_submission_unique: %w", err)
 	}
 
+	if err := db.Exec(`
+		CREATE INDEX IF NOT EXISTS idx_exam_attempts_status_started_at
+		ON exam_attempts (status, started_at)
+	`).Error; err != nil {
+		return fmt.Errorf("create index idx_exam_attempts_status_started_at: %w", err)
+	}
+
+	if err := db.Exec(`
+		CREATE INDEX IF NOT EXISTS idx_exam_attempts_user_status
+		ON exam_attempts (user_id, status)
+	`).Error; err != nil {
+		return fmt.Errorf("create index idx_exam_attempts_user_status: %w", err)
+	}
+
+	if err := db.Exec(`
+		CREATE INDEX IF NOT EXISTS idx_notifications_user_read_created
+		ON notifications (user_id, is_read, created_at)
+	`).Error; err != nil {
+		return fmt.Errorf("create index idx_notifications_user_read_created: %w", err)
+	}
+
+	if err := db.Exec(`
+		CREATE INDEX IF NOT EXISTS idx_notifications_user_created
+		ON notifications (user_id, created_at DESC, id DESC)
+	`).Error; err != nil {
+		return fmt.Errorf("create index idx_notifications_user_created: %w", err)
+	}
+
+	if err := db.Exec(`
+		CREATE INDEX IF NOT EXISTS idx_exams_status_classroom_start
+		ON exams (status, classroom_id, start_time)
+	`).Error; err != nil {
+		return fmt.Errorf("create index idx_exams_status_classroom_start: %w", err)
+	}
+
 	return nil
 }

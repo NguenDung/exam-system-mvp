@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { getServerNowMs } from '../../api/axios';
 import { teacherAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
+import TeacherAttemptDetailModal from '../../components/TeacherAttemptDetailModal';
 
 function StatCard({ label, value }) {
   return (
@@ -12,17 +14,22 @@ function StatCard({ label, value }) {
   );
 }
 
-function EditScoreModal({ attempt, onClose, onUpdated }) {
+function EditScoreModal({ attempt, maxPoints, onClose, onUpdated }) {
   const [score, setScore] = useState(attempt.score !== undefined ? attempt.score : 0);
   const [teacherNote, setTeacherNote] = useState(attempt.teacher_note || '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const hasMaxCap = typeof maxPoints === 'number' && !Number.isNaN(maxPoints) && maxPoints > 0;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     const parsedScore = parseFloat(score);
     if (score === '' || Number.isNaN(parsedScore) || parsedScore < 0) {
       setError('Điểm số phải là số không âm');
+      return;
+    }
+    if (hasMaxCap && parsedScore > maxPoints + 1e-6) {
+      setError(`Điểm số không được vượt quá tổng điểm tối đa của đề thi (${maxPoints.toFixed(2)} điểm)`);
       return;
     }
     setLoading(true);
@@ -53,12 +60,17 @@ function EditScoreModal({ attempt, onClose, onUpdated }) {
         </p>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="label">Điểm số mới *</label>
+            <div className="flex items-center justify-between">
+              <label className="label">Điểm số mới *</label>
+              {hasMaxCap && (
+                <span className="text-xs text-slate-500 dark:text-slate-400">Tối đa: {maxPoints.toFixed(2)} điểm</span>
+              )}
+            </div>
             <input
               type="number"
               step="0.01"
               min="0"
-              max="1000"
+              max={hasMaxCap ? maxPoints : 10000}
               value={score}
               onChange={(e) => setScore(e.target.value)}
               className="input"
@@ -101,17 +113,25 @@ export default function TeacherResultsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [editingAttempt, setEditingAttempt] = useState(null);
+  const [viewingAttemptId, setViewingAttemptId] = useState(null);
   const [resettingAttempt, setResettingAttempt] = useState(null);
   const [resetLoading, setResetLoading] = useState(false);
   const [resetError, setResetError] = useState('');
   const [feedbackMsg, setFeedbackMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [exportingCSV, setExportingCSV] = useState(false);
+  const [nowMs, setNowMs] = useState(() => getServerNowMs());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(getServerNowMs()), 15000);
+    return () => clearInterval(timer);
+  }, []);
 
   const fetchResults = useCallback(async () => {
     setLoadError('');
     try {
       const { data: d } = await teacherAPI.getResults(id);
+      setNowMs(getServerNowMs());
       setData(d);
     } catch (err) {
       setLoadError(err.response?.data?.error || 'Không thể tải bảng điểm bài thi.');
@@ -188,6 +208,11 @@ export default function TeacherResultsPage() {
   if (!data) return null;
 
   const { exam, statistics: stats, results } = data;
+  const totalExamPoints = Number(data.total_points || 0);
+  const isExamEnded =
+    exam?.status === 'published' &&
+    Boolean(exam?.end_time) &&
+    nowMs > new Date(exam.end_time).getTime();
   const completedCount = data.stats?.completed ?? results.filter((r) => r.status === 'completed').length;
 
   return (
@@ -298,7 +323,13 @@ export default function TeacherResultsPage() {
                     <td className="px-5 py-3.5 text-slate-500 text-xs max-w-xs truncate">
                       {r.teacher_note || '—'}
                     </td>
-                    <td className="px-5 py-3.5 text-right space-x-2">
+                    <td className="px-5 py-3.5 text-right whitespace-nowrap space-x-2">
+                      <button
+                        onClick={() => setViewingAttemptId(r.attempt_id)}
+                        className="btn-secondary btn-sm text-xs py-1 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                      >
+                        Xem bài làm
+                      </button>
                       {r.status === 'completed' && (
                         <button
                           onClick={() => setEditingAttempt(r)}
@@ -312,7 +343,9 @@ export default function TeacherResultsPage() {
                           setResetError('');
                           setResettingAttempt(r);
                         }}
-                        className="btn-secondary btn-sm text-xs py-1 text-red-600 hover:bg-red-50 hover:border-red-200"
+                        disabled={isExamEnded}
+                        title={isExamEnded ? 'Kỳ thi đã kết thúc, không thể xóa lượt thi' : 'Xóa lượt thi để cho sinh viên thi lại'}
+                        className="btn-secondary btn-sm text-xs py-1 text-red-600 hover:bg-red-50 hover:border-red-200 disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         Cho thi lại
                       </button>
@@ -325,10 +358,19 @@ export default function TeacherResultsPage() {
         )}
       </div>
 
+      {/* Modal: View Student Attempt Detail */}
+      {viewingAttemptId && (
+        <TeacherAttemptDetailModal
+          attemptId={viewingAttemptId}
+          onClose={() => setViewingAttemptId(null)}
+        />
+      )}
+
       {/* Modal: Edit Score */}
       {editingAttempt && (
         <EditScoreModal
           attempt={editingAttempt}
+          maxPoints={totalExamPoints}
           onClose={() => setEditingAttempt(null)}
           onUpdated={() => {
             setFeedbackMsg('Đã cập nhật điểm thi thành công');

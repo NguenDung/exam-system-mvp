@@ -47,6 +47,7 @@ export const teacherAPI = {
   deleteQuestionBankItem: (itemId) => api.delete(`/teacher/question-bank/${itemId}`),
   publishExam: (id) => api.patch(`/teacher/exams/${id}/publish`),
   getResults: (id) => api.get(`/teacher/exams/${id}/results`),
+  getAttemptDetail: (attemptId) => api.get(`/teacher/attempts/${attemptId}`),
   updateAttemptScore: (attemptId, data) => api.patch(`/teacher/attempts/${attemptId}/score`, data),
   resetAttempt: (attemptId) => api.delete(`/teacher/attempts/${attemptId}`),
   listAppeals: (examId, params) => api.get(`/teacher/exams/${examId}/appeals`, { params }),

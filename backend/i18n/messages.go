@@ -20,7 +20,8 @@ var catalog = map[string]map[string]string{
 		"err.too_many_requests":     "Quá nhiều yêu cầu. Vui lòng thử lại sau.",
 		"err.internal":              "Lỗi hệ thống nội bộ. Vui lòng thử lại sau.",
 		"err.database":              "Lỗi xử lý cơ sở dữ liệu. Vui lòng thử lại sau.",
-		"err.bad_gateway":           "Lỗi kết nối dịch vụ phụ thuộc. Vui lòng thử lại sau.",
+		"err.bad_gateway":            "Lỗi kết nối dịch vụ phụ thuộc. Vui lòng thử lại sau.",
+		"err.code_generation_failed": "Không thể sinh mã định danh duy nhất. Vui lòng thử lại.",
 
 		// Auth errors
 		"err.auth.header_required":      "Thiếu tiêu đề xác thực Authorization",
@@ -61,6 +62,7 @@ var catalog = map[string]map[string]string{
 		"err.classroom.empty_code":           "Mã lớp học là bắt buộc",
 		"err.classroom.missing_student":      "Vui lòng cung cấp student_id, email hoặc student_code",
 		"err.classroom.has_active_exams":     "Không thể xóa lớp học khi vẫn còn đề thi đã công bố hoặc đã có sinh viên làm bài",
+		"err.classroom.member_active_exam":   "Không thể xóa sinh viên khỏi lớp trong lúc sinh viên đang làm bài thi của lớp này",
 
 		// Exam, Question & Attempt (Teacher) errors
 		"err.exam.not_found":            "Không tìm thấy đề thi hoặc bạn không có quyền truy cập",
@@ -84,8 +86,11 @@ var catalog = map[string]map[string]string{
 		"err.exam.invalid_question":     "Nội dung câu hỏi và cả 4 phương án A, B, C, D đều bắt buộc",
 		"err.exam.invalid_correct_opt":  "Đáp án đúng phải là A, B, C hoặc D",
 		"err.exam.invalid_difficulty":   "Độ khó phải là 'easy', 'medium' hoặc 'hard'",
-		"err.exam.invalid_score":        "Điểm số không được âm",
-		"err.exam.attempt_not_complete": "Không thể sửa điểm cho bài thi chưa nộp",
+		"err.exam.invalid_score":               "Điểm số không được âm",
+		"err.exam.score_exceeds_max":           "Điểm số vượt quá tổng điểm tối đa của đề thi (%.2f điểm)",
+		"err.exam.attempt_not_complete":        "Không thể sửa điểm cho bài thi chưa nộp",
+		"err.exam.reset_in_progress_forbidden": "Không thể xóa lượt thi khi sinh viên đang trong quá trình làm bài",
+		"err.exam.reset_ended_forbidden":       "Không thể xóa lượt thi sau khi kỳ thi đã kết thúc vì sinh viên không thể thi lại",
 		"err.exam.invalid_student_name": "Họ và tên sinh viên không được để trống",
 
 		// Exam Taking (Student) errors
@@ -151,6 +156,7 @@ var catalog = map[string]map[string]string{
 		"msg.taking.answers_saved":         "Đã lưu đáp án thành công",
 		"msg.taking.violation_recorded":    "Đã ghi nhận vi phạm quy chế",
 		"msg.taking.exam_submitted":        "Nộp bài thi thành công",
+		"msg.taking.exam_submitted_late":   "Đã quá thời gian nộp bài cho phép; bài thi đã được chấm theo các đáp án đã lưu trước khi hết giờ.",
 		"msg.taking.exam_auto_submitted":   "Đã hết thời gian làm bài. Bài thi đã được tự động nộp.",
 		"msg.appeal.submitted":             "Gửi đơn phúc khảo thành công",
 		"msg.appeal.replied":               "Đã gửi phản hồi phúc khảo",
@@ -180,7 +186,8 @@ var catalog = map[string]map[string]string{
 		"err.too_many_requests":     "Too many requests. Please try again later.",
 		"err.internal":              "Internal server error",
 		"err.database":              "Database error. Please try again later.",
-		"err.bad_gateway":           "Upstream service error. Please try again later.",
+		"err.bad_gateway":            "Upstream service error. Please try again later.",
+		"err.code_generation_failed": "Failed to generate a unique code. Please try again.",
 
 		// Auth errors
 		"err.auth.header_required":      "Authorization header required",
@@ -221,6 +228,7 @@ var catalog = map[string]map[string]string{
 		"err.classroom.empty_code":           "Class code is required",
 		"err.classroom.missing_student":      "Please provide student_id, email, or student_code",
 		"err.classroom.has_active_exams":     "Cannot delete classroom while it still has published exams or student attempts",
+		"err.classroom.member_active_exam":   "Cannot remove student from classroom while they have an active exam in progress",
 
 		// Exam, Question & Attempt (Teacher) errors
 		"err.exam.not_found":            "Exam not found or you do not have permission",
@@ -244,8 +252,11 @@ var catalog = map[string]map[string]string{
 		"err.exam.invalid_question":     "Question prompt and all four options are required",
 		"err.exam.invalid_correct_opt":  "correct_option must be A, B, C, or D",
 		"err.exam.invalid_difficulty":   "difficulty must be 'easy', 'medium', or 'hard'",
-		"err.exam.invalid_score":        "score must be non-negative",
-		"err.exam.attempt_not_complete": "Cannot update score for an attempt that has not been submitted",
+		"err.exam.invalid_score":               "score must be non-negative",
+		"err.exam.score_exceeds_max":           "Score exceeds the exam's maximum total points (%.2f)",
+		"err.exam.attempt_not_complete":        "Cannot update score for an attempt that has not been submitted",
+		"err.exam.reset_in_progress_forbidden": "Cannot reset an attempt while the student is actively taking the exam",
+		"err.exam.reset_ended_forbidden":       "Cannot reset an attempt after the exam has ended because the student can no longer retake it",
 		"err.exam.invalid_student_name": "full_name cannot be empty",
 
 		// Exam Taking (Student) errors
@@ -311,6 +322,7 @@ var catalog = map[string]map[string]string{
 		"msg.taking.answers_saved":         "Answers saved successfully",
 		"msg.taking.violation_recorded":    "Violation recorded",
 		"msg.taking.exam_submitted":        "Exam submitted successfully",
+		"msg.taking.exam_submitted_late":   "Submitted after the allowed grace window; your exam was graded using answers saved before time expired.",
 		"msg.taking.exam_auto_submitted":   "Time is up. Your exam has been automatically submitted.",
 		"msg.appeal.submitted":             "Appeal submitted successfully",
 		"msg.appeal.replied":               "Response submitted",

@@ -251,6 +251,11 @@ func setupTestServer(t *testing.T) *gin.Engine {
 	db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_aa_attempt_question ON attempt_answers(attempt_id, question_id)`)
 	db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_classroom_members_class_student ON classroom_members(classroom_id, student_id)`)
 	db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_appeals_submission_unique ON appeals(submission_id)`)
+	db.Exec(`CREATE INDEX IF NOT EXISTS idx_exam_attempts_status_started_at ON exam_attempts(status, started_at)`)
+	db.Exec(`CREATE INDEX IF NOT EXISTS idx_exam_attempts_user_status ON exam_attempts(user_id, status)`)
+	db.Exec(`CREATE INDEX IF NOT EXISTS idx_notifications_user_read_created ON notifications(user_id, is_read, created_at)`)
+	db.Exec(`CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC, id DESC)`)
+	db.Exec(`CREATE INDEX IF NOT EXISTS idx_exams_status_classroom_start ON exams(status, classroom_id, start_time)`)
 
 	models.SeedData(db)
 
@@ -1894,7 +1899,7 @@ func TestTeacher_AuditLogsAndCSVExport(t *testing.T) {
 
 	// Teacher modifies score -> generates AuditLog
 	w = do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/attempts/%d/score", attID), teacherToken, map[string]interface{}{
-		"score": 9.5,
+		"score": 4.5,
 		"note":  "Audit log test score change",
 	})
 	if w.Code != http.StatusOK {
@@ -2060,7 +2065,7 @@ func TestNotifications_FullWorkflow(t *testing.T) {
 
 	// 5. Teacher updates student score -> Student should receive another notification
 	do(t, srv, "PATCH", "/api/teacher/attempts/1/score", teacherToken, gin.H{
-		"score": 9.5,
+		"score": 4.5,
 		"note":  "Cộng thêm điểm phúc khảo",
 	})
 

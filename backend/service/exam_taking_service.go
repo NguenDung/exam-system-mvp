@@ -33,13 +33,19 @@ var (
 	ErrInvalidChosenOption       = apperror.ErrInvalidChosenOption
 )
 
+type SubmitExamResult struct {
+	Attempt               *models.ExamAttempt
+	SubmittedAfterGrace   bool
+	UnappliedAnswersCount int
+}
+
 type ExamTakingService interface {
 	GetAvailableExams(ctx context.Context, studentID uint, query dto.PaginationQuery) ([]dto.AvailableExamItem, int64, error)
 	LookupExam(ctx context.Context, studentID uint, query dto.LookupExamQuery) (*dto.LookupExamResponse, error)
 	StartExam(ctx context.Context, studentID, examID uint, req dto.StartExamRequest) (*dto.StartExamResponse, error)
 	SaveAnswers(ctx context.Context, studentID, attemptID uint, req dto.SaveAnswersRequest) error
 	RecordViolation(ctx context.Context, studentID, attemptID uint, req dto.ViolationRequest) (*dto.ViolationResponse, error)
-	SubmitExam(ctx context.Context, studentID, attemptID uint, req dto.SubmitExamRequest) (*models.ExamAttempt, error)
+	SubmitExam(ctx context.Context, studentID, attemptID uint, req dto.SubmitExamRequest) (*SubmitExamResult, error)
 	GetResult(ctx context.Context, studentID, attemptID uint) (*dto.StudentExamResultResponse, error)
 	ListAttempts(ctx context.Context, studentID uint, query dto.PaginationQuery) ([]dto.StudentAttemptListItem, int64, error)
 	AutoSubmitExpiredAttempts(ctx context.Context) error
@@ -83,12 +89,18 @@ func NewExamTakingService(
 	}
 }
 
+const autoSubmitBatchLimit = 100
+
 func attemptDeadline(startedAt time.Time, exam models.Exam) time.Time {
-	durationDeadline := startedAt.Add(time.Duration(exam.Duration) * time.Minute)
-	if durationDeadline.Before(exam.EndTime) {
+	return attemptDeadlineFromFields(startedAt, exam.Duration, exam.EndTime)
+}
+
+func attemptDeadlineFromFields(startedAt time.Time, durationMinutes int, endTime time.Time) time.Time {
+	durationDeadline := startedAt.Add(time.Duration(durationMinutes) * time.Minute)
+	if durationDeadline.Before(endTime) {
 		return durationDeadline
 	}
-	return exam.EndTime
+	return endTime
 }
 
 func (s *examTakingService) gradeAttemptInTransaction(ctx context.Context, attemptID uint) error {
@@ -99,14 +111,15 @@ func (s *examTakingService) gradeAttemptInTransaction(ctx context.Context, attem
 func (s *examTakingService) GetAvailableExams(ctx context.Context, studentID uint, query dto.PaginationQuery) ([]dto.AvailableExamItem, int64, error) {
 	query.Normalize(20)
 
-	inProgress, _ := s.examRepo.FindAllInProgressAttempts(ctx)
-	for _, a := range inProgress {
-		if a.UserID == studentID {
-			exam, err := s.examRepo.FindExamByID(ctx, a.ExamID)
-			if err == nil {
-				if time.Now().After(attemptDeadline(a.StartedAt, *exam).Add(s.examCfg.SaveGracePeriod)) {
-					_ = s.gradeAttemptInTransaction(ctx, a.ID)
-				}
+	inProgress, err := s.examRepo.FindInProgressAttemptsByUserID(ctx, studentID)
+	if err == nil && len(inProgress) > 0 {
+		nowCheck := time.Now()
+		for _, a := range inProgress {
+			if a.Exam.ID == 0 {
+				continue
+			}
+			if nowCheck.After(attemptDeadline(a.StartedAt, a.Exam).Add(s.examCfg.SaveGracePeriod)) {
+				_ = s.gradeAttemptInTransaction(ctx, a.ID)
 			}
 		}
 	}
@@ -120,6 +133,19 @@ func (s *examTakingService) GetAvailableExams(ctx context.Context, studentID uin
 	exams, total, err := s.examRepo.GetPublishedExamsPaginated(ctx, classIDs, query.Page, query.EffectivePageSize())
 	if err != nil {
 		return nil, 0, err
+	}
+
+	examIDs := make([]uint, 0, len(exams))
+	for _, exam := range exams {
+		examIDs = append(examIDs, exam.ID)
+	}
+	attemptMap, err := s.examRepo.FindAttemptsByExamIDsAndUser(ctx, examIDs, studentID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to load student attempts: %w", err)
+	}
+	qStatsMap, err := s.examRepo.GetQuestionStatsByExamIDs(ctx, examIDs)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to load exam question stats: %w", err)
 	}
 
 	now := time.Now()
@@ -136,8 +162,12 @@ func (s *examTakingService) GetAvailableExams(ctx context.Context, studentID uin
 			examTimeStatus = "open"
 		}
 
-		attempt, err := s.examRepo.FindAttemptByExamAndUser(ctx, exam.ID, studentID)
-		hasAttempt := (err == nil && attempt != nil)
+		attemptVal, hasAttempt := attemptMap[exam.ID]
+		var attempt *models.ExamAttempt
+		if hasAttempt {
+			attemptCopy := attemptVal
+			attempt = &attemptCopy
+		}
 
 		var attemptStatus string
 		if hasAttempt {
@@ -155,7 +185,7 @@ func (s *examTakingService) GetAvailableExams(ctx context.Context, studentID uin
 			attemptStatus = "not_attempted"
 		}
 
-		qCount, qPoints, _ := s.examRepo.GetQuestionStats(ctx, exam.ID)
+		stats := qStatsMap[exam.ID]
 
 		item := dto.AvailableExamItem{
 			ID:            exam.ID,
@@ -165,8 +195,8 @@ func (s *examTakingService) GetAvailableExams(ctx context.Context, studentID uin
 			Duration:      exam.Duration,
 			StartTime:     exam.StartTime,
 			EndTime:       exam.EndTime,
-			QuestionCount: qCount,
-			TotalPoints:   qPoints,
+			QuestionCount: stats.Count,
+			TotalPoints:   stats.Points,
 			ExamStatus:    examTimeStatus,
 			AttemptStatus: attemptStatus,
 		}
@@ -408,7 +438,7 @@ func (s *examTakingService) RecordViolation(ctx context.Context, studentID, atte
 	}, nil
 }
 
-func (s *examTakingService) SubmitExam(ctx context.Context, studentID, attemptID uint, req dto.SubmitExamRequest) (*models.ExamAttempt, error) {
+func (s *examTakingService) SubmitExam(ctx context.Context, studentID, attemptID uint, req dto.SubmitExamRequest) (*SubmitExamResult, error) {
 	var finalAnswers []models.AttemptAnswer
 	for _, a := range req.Answers {
 		if a.ChosenOption != nil && *a.ChosenOption != "" {
@@ -430,22 +460,30 @@ func (s *examTakingService) SubmitExam(ctx context.Context, studentID, attemptID
 	}
 
 	finalAnswers = dedupAttemptAnswers(finalAnswers)
-	updated, exam, err := s.examRepo.SubmitAttemptAtomic(ctx, attemptID, studentID, finalAnswers, s.examCfg.SaveGracePeriod)
+	outcome, err := s.examRepo.SubmitAttemptAtomic(ctx, attemptID, studentID, finalAnswers, s.examCfg.SaveGracePeriod)
 	if err != nil {
 		return nil, err
 	}
 
-	if updated != nil && exam != nil {
+	if outcome.Attempt != nil && outcome.Exam != nil {
+		details := fmt.Sprintf("Sinh viên nộp bài thi %s (Điểm: %.2f, Đúng: %d, Sai: %d)", outcome.Exam.ExamCode, outcome.Attempt.Score, outcome.Attempt.CorrectCount, outcome.Attempt.WrongCount)
+		if outcome.SubmittedAfterGrace {
+			details += fmt.Sprintf(" [Nộp trễ sau thời gian ân hạn; bỏ qua %d đáp án chưa lưu]", outcome.UnappliedAnswersCount)
+		}
 		_ = s.examRepo.CreateAuditLog(ctx, &models.AuditLog{
 			ActorID:   studentID,
 			Action:    "STUDENT_SUBMIT_EXAM",
 			TargetID:  attemptID,
-			Details:   fmt.Sprintf("Sinh viên nộp bài thi %s (Điểm: %.2f, Đúng: %d, Sai: %d)", exam.ExamCode, updated.Score, updated.CorrectCount, updated.WrongCount),
+			Details:   details,
 			CreatedAt: time.Now(),
 		})
 	}
 
-	return updated, nil
+	return &SubmitExamResult{
+		Attempt:               outcome.Attempt,
+		SubmittedAfterGrace:   outcome.SubmittedAfterGrace,
+		UnappliedAnswersCount: outcome.UnappliedAnswersCount,
+	}, nil
 }
 
 func (s *examTakingService) GetResult(ctx context.Context, studentID, attemptID uint) (*dto.StudentExamResultResponse, error) {
@@ -547,7 +585,15 @@ func (s *examTakingService) ListAttempts(ctx context.Context, studentID uint, qu
 		return nil, 0, err
 	}
 	now := time.Now()
-	pointsCache := make(map[uint]float64)
+	examIDs := make([]uint, 0, len(attempts))
+	for _, a := range attempts {
+		examIDs = append(examIDs, a.ExamID)
+	}
+	qStatsMap, err := s.examRepo.GetQuestionStatsByExamIDs(ctx, examIDs)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to load attempt question stats: %w", err)
+	}
+
 	res := make([]dto.StudentAttemptListItem, 0, len(attempts))
 	for _, a := range attempts {
 		if a.Status != "completed" && a.Exam.ID > 0 && !now.Before(attemptDeadline(a.StartedAt, a.Exam)) {
@@ -559,12 +605,7 @@ func (s *examTakingService) ListAttempts(ctx context.Context, studentID uint, qu
 				a.SubmittedAt = graded.SubmittedAt
 			}
 		}
-		totalPoints, ok := pointsCache[a.ExamID]
-		if !ok {
-			_, pts, _ := s.examRepo.GetQuestionStats(ctx, a.ExamID)
-			totalPoints = pts
-			pointsCache[a.ExamID] = pts
-		}
+		totalPoints := qStatsMap[a.ExamID].Points
 		item := dto.StudentAttemptListItem{
 			ID:             a.ID,
 			ExamID:         a.ExamID,
@@ -589,20 +630,32 @@ func (s *examTakingService) ListAttempts(ctx context.Context, studentID uint, qu
 }
 
 func (s *examTakingService) AutoSubmitExpiredAttempts(ctx context.Context) error {
-	attempts, err := s.examRepo.FindAllInProgressAttempts(ctx)
+	rows, err := s.examRepo.FindInProgressAttemptDeadlines(ctx)
 	if err != nil {
 		return err
 	}
 	now := time.Now()
-	for _, a := range attempts {
-		exam, err := s.examRepo.FindExamByID(ctx, a.ExamID)
-		if err == nil {
-			if now.After(attemptDeadline(a.StartedAt, *exam).Add(s.examCfg.SaveGracePeriod)) {
-				_ = s.gradeAttemptInTransaction(ctx, a.ID)
+	expiredIDs := make([]uint, 0)
+	for _, row := range rows {
+		deadline := attemptDeadlineFromFields(row.StartedAt, row.ExamDuration, row.ExamEndTime)
+		if now.After(deadline.Add(s.examCfg.SaveGracePeriod)) {
+			expiredIDs = append(expiredIDs, row.ID)
+			if len(expiredIDs) >= autoSubmitBatchLimit {
+				break
 			}
 		}
 	}
-	return nil
+
+	var firstErr error
+	for _, attemptID := range expiredIDs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := s.gradeAttemptInTransaction(ctx, attemptID); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 func (s *examTakingService) GetExamSchedule(ctx context.Context, userID uint, role string) (*dto.ExamScheduleResponse, error) {
@@ -628,22 +681,62 @@ func (s *examTakingService) GetExamSchedule(ctx context.Context, userID uint, ro
 	upcoming := make([]dto.ExamScheduleItem, 0)
 	past := make([]dto.ExamScheduleItem, 0)
 
-	classrooms, _ := s.examRepo.GetAllClassrooms(ctx)
-	classMap := make(map[uint]models.Classroom)
+	examIDs := make([]uint, 0, len(exams))
+	referencedClassIDs := make([]uint, 0, len(exams))
+	teacherIDs := make([]uint, 0, len(exams))
+	for _, exam := range exams {
+		examIDs = append(examIDs, exam.ID)
+		teacherIDs = append(teacherIDs, exam.TeacherID)
+		if exam.ClassroomID != nil {
+			referencedClassIDs = append(referencedClassIDs, *exam.ClassroomID)
+		}
+	}
+
+	classrooms, err := s.examRepo.FindClassroomsByIDs(ctx, referencedClassIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load schedule classrooms: %w", err)
+	}
+	classMap := make(map[uint]models.Classroom, len(classrooms))
 	for _, c := range classrooms {
 		classMap[c.ID] = c
 	}
 
-	teacherNameMap := make(map[uint]string)
+	teachers, err := s.userRepo.FindByIDs(ctx, teacherIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load schedule teachers: %w", err)
+	}
+	teacherNameMap := make(map[uint]string, len(teachers))
+	for _, tUser := range teachers {
+		if tUser.FullName != "" {
+			teacherNameMap[tUser.ID] = tUser.FullName
+		}
+	}
+
+	qStatsMap, err := s.examRepo.GetQuestionStatsByExamIDs(ctx, examIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load schedule question stats: %w", err)
+	}
+
+	var (
+		attemptCountsMap  map[uint]int64
+		studentAttemptMap map[uint]models.ExamAttempt
+	)
+	if role == models.RoleTeacher {
+		attemptCountsMap, err = s.examRepo.CountAttemptsByExamIDs(ctx, examIDs)
+		if err != nil {
+			return nil, fmt.Errorf("failed to count exam attempts: %w", err)
+		}
+	} else {
+		studentAttemptMap, err = s.examRepo.FindAttemptsByExamIDsAndUser(ctx, examIDs, userID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load student schedule attempts: %w", err)
+		}
+	}
 
 	for _, exam := range exams {
-		teacherName, ok := teacherNameMap[exam.TeacherID]
-		if !ok {
+		teacherName := teacherNameMap[exam.TeacherID]
+		if teacherName == "" {
 			teacherName = "Giảng viên"
-			if tUser, err := s.userRepo.FindByID(ctx, exam.TeacherID); err == nil && tUser != nil && tUser.FullName != "" {
-				teacherName = tUser.FullName
-			}
-			teacherNameMap[exam.TeacherID] = teacherName
 		}
 
 		var timeStatus string
@@ -666,7 +759,7 @@ func (s *examTakingService) GetExamSchedule(ctx context.Context, userID uint, ro
 			}
 		}
 
-		qCount, qPoints, _ := s.examRepo.GetQuestionStats(ctx, exam.ID)
+		stats := qStatsMap[exam.ID]
 
 		className := "Toàn trường"
 		classCode := ""
@@ -691,23 +784,22 @@ func (s *examTakingService) GetExamSchedule(ctx context.Context, userID uint, ro
 			ClassroomCode:    classCode,
 			TeacherID:        exam.TeacherID,
 			TeacherName:      teacherName,
-			QuestionCount:    qCount,
-			TotalPoints:      qPoints,
+			QuestionCount:    stats.Count,
+			TotalPoints:      stats.Points,
 			CountdownSeconds: countdownSeconds,
 			TimeStatus:       timeStatus,
 		}
 
 		if role == models.RoleTeacher {
-			attemptsCount, _ := s.examRepo.CountAttemptsByExamID(ctx, exam.ID)
+			attemptsCount := attemptCountsMap[exam.ID]
 			item.TotalAttempts = &attemptsCount
 		} else {
-			attempt, err := s.examRepo.FindAttemptByExamAndUser(ctx, exam.ID, userID)
-			if err == nil && attempt != nil {
+			attemptVal, hasAttempt := studentAttemptMap[exam.ID]
+			if hasAttempt {
+				attempt := &attemptVal
 				if attempt.Status != "completed" && now.After(attemptDeadline(attempt.StartedAt, exam).Add(s.examCfg.SaveGracePeriod)) {
-					if gErr := s.gradeAttemptInTransaction(ctx, attempt.ID); gErr == nil {
-						if reloaded, rErr := s.examRepo.FindAttemptByID(ctx, attempt.ID); rErr == nil {
-							attempt = reloaded
-						}
+					if graded, _, gErr := s.examRepo.GradeAttemptAtomic(ctx, attempt.ID); gErr == nil && graded != nil {
+						attempt = graded
 					}
 				}
 				attemptID := attempt.ID

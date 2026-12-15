@@ -280,12 +280,12 @@ func TestRule4B_TeacherHorizontalIsolation_StudentsAndAuditLogs(t *testing.T) {
 	wStartA := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examAID), stuAToken, gin.H{"confirmed": true})
 	attAID := uint(parseJSON(t, wStartA)["attempt"].(map[string]interface{})["id"].(float64))
 	do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/submit", attAID), stuAToken, gin.H{})
-	do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/attempts/%d/score", attAID), teacherAToken, gin.H{"score": 5, "note": "Teacher A audit"})
+	do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/attempts/%d/score", attAID), teacherAToken, gin.H{"score": 1.5, "note": "Teacher A audit"})
 
 	wStartB := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examBID), stuBToken, gin.H{"confirmed": true})
 	attBID := uint(parseJSON(t, wStartB)["attempt"].(map[string]interface{})["id"].(float64))
 	do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/submit", attBID), stuBToken, gin.H{})
-	do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/attempts/%d/score", attBID), teacherBToken, gin.H{"score": 8, "note": "Teacher B audit"})
+	do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/attempts/%d/score", attBID), teacherBToken, gin.H{"score": 2.0, "note": "Teacher B audit"})
 
 	wLogsB := do(t, srv, "GET", "/api/teacher/audit-logs?page=1&page_size=50", teacherBToken, nil)
 	if wLogsB.Code != http.StatusOK {
@@ -1266,5 +1266,162 @@ func TestQuestionBank_AndQuestionReuse_WithLiveLockAndHorizontalIsolation(t *tes
 	wADelForeign := do(t, srv, "DELETE", fmt.Sprintf("/api/teacher/question-bank/%d", bBankID), teacherAToken, nil)
 	if wADelForeign.Code != http.StatusForbidden || parseJSON(t, wADelForeign)["code"] != "PERMISSION_DENIED" {
 		t.Fatalf("teacher A deleting Teacher B's bank item: want 403 PERMISSION_DENIED, got %d (%s)", wADelForeign.Code, wADelForeign.Body.String())
+	}
+}
+
+func TestMediumPriorityFixes_GuardsScoreCapLateSubmitAndTeacherAttemptDetail(t *testing.T) {
+	srv := setupTestServer(t)
+	teacherAToken := loginUser(t, srv, "teacher@test.com", "123456")
+	studentToken := loginUser(t, srv, "student@test.com", "123456")
+
+	// Create Teacher B for Rule 4B isolation on GET /api/teacher/attempts/:id
+	hashB, _ := bcrypt.GenerateFromPassword([]byte("123456"), bcrypt.DefaultCost)
+	teacherB := models.User{
+		Email:        "teacher-med-b@test.com",
+		PasswordHash: string(hashB),
+		FullName:     "Teacher Medium B",
+		Role:         models.RoleTeacher,
+		TokenVersion: 1,
+	}
+	testDB.Create(&teacherB)
+	teacherBToken := loginUser(t, srv, "teacher-med-b@test.com", "123456")
+
+	// 1. Create a classroom, enroll student@test.com, create & publish a 2-question (4.0 pts total) class exam.
+	wCls := do(t, srv, "POST", "/api/teacher/classes", teacherAToken, gin.H{"name": "Lớp Guard Thi"})
+	if wCls.Code != http.StatusCreated {
+		t.Fatalf("create class: want 201, got %d (%s)", wCls.Code, wCls.Body.String())
+	}
+	clsID := uint(parseJSON(t, wCls)["class"].(map[string]interface{})["id"].(float64))
+
+	var stuUser models.User
+	testDB.Where("email = ?", "student@test.com").First(&stuUser)
+	wAdd := do(t, srv, "POST", fmt.Sprintf("/api/teacher/classes/%d/members", clsID), teacherAToken, gin.H{"student_id": stuUser.ID})
+	if wAdd.Code != http.StatusCreated {
+		t.Fatalf("add member: want 201, got %d (%s)", wAdd.Code, wAdd.Body.String())
+	}
+
+	now := time.Now()
+	wExam := do(t, srv, "POST", "/api/teacher/exams", teacherAToken, gin.H{
+		"title":        "Medium Guard Exam",
+		"duration":     30,
+		"classroom_id": clsID,
+		"start_time":   now.Add(-time.Minute),
+		"end_time":     now.Add(2 * time.Hour),
+	})
+	examID := uint(parseJSON(t, wExam)["exam"].(map[string]interface{})["id"].(float64))
+	wQs := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions", examID), teacherAToken, gin.H{
+		"questions": []gin.H{
+			{"prompt": "Q1?", "option_a": "A1", "option_b": "B1", "option_c": "C1", "option_d": "D1", "correct_option": "A", "points": 2.0},
+			{"prompt": "Q2?", "option_a": "A2", "option_b": "B2", "option_c": "C2", "option_d": "D2", "correct_option": "B", "points": 2.0},
+		},
+	})
+	rawQs := parseJSON(t, wQs)["questions"].([]interface{})
+	q1ID := uint(rawQs[0].(map[string]interface{})["id"].(float64))
+	q2ID := uint(rawQs[1].(map[string]interface{})["id"].(float64))
+	do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/exams/%d/publish", examID), teacherAToken, nil)
+
+	// Student starts exam and saves Q1=A
+	wStart := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examID), studentToken, gin.H{"confirmed": true})
+	if wStart.Code != http.StatusOK {
+		t.Fatalf("start exam: want 200, got %d (%s)", wStart.Code, wStart.Body.String())
+	}
+	attemptID := uint(parseJSON(t, wStart)["attempt"].(map[string]interface{})["id"].(float64))
+	do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/save", attemptID), studentToken, gin.H{
+		"question_id": q1ID, "chosen_option": "A",
+	})
+
+	// 2. Guard: Teacher CANNOT reset an attempt while student is actively taking the exam.
+	wResetActive := do(t, srv, "DELETE", fmt.Sprintf("/api/teacher/attempts/%d", attemptID), teacherAToken, nil)
+	if wResetActive.Code != http.StatusConflict || parseJSON(t, wResetActive)["code"] != "ATTEMPT_IN_PROGRESS_RESET_FORBIDDEN" {
+		t.Fatalf("reset active attempt: want 409 ATTEMPT_IN_PROGRESS_RESET_FORBIDDEN, got %d (%s)", wResetActive.Code, wResetActive.Body.String())
+	}
+
+	// 3. Guard: Teacher CANNOT remove student from classroom while student has an active in-progress exam.
+	wRemoveActive := do(t, srv, "DELETE", fmt.Sprintf("/api/teacher/classes/%d/members/%d", clsID, stuUser.ID), teacherAToken, nil)
+	if wRemoveActive.Code != http.StatusConflict || parseJSON(t, wRemoveActive)["code"] != "CLASSROOM_MEMBER_ACTIVE_EXAM" {
+		t.Fatalf("remove active member: want 409 CLASSROOM_MEMBER_ACTIVE_EXAM, got %d (%s)", wRemoveActive.Code, wRemoveActive.Body.String())
+	}
+
+	// 4. Late submission past gracePeriod returns 200 with explicit submitted_after_grace=true & unapplied_answers_count=1.
+	//    Q1=A was already saved; Q2=B is sent after deadline+5s so Q2 is NOT applied (only Q1 graded -> score 2.0).
+	testDB.Model(&models.ExamAttempt{}).Where("id = ?", attemptID).
+		Update("started_at", time.Now().Add(-35*time.Minute))
+	wLateSubmit := do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/submit", attemptID), studentToken, gin.H{
+		"answers": []gin.H{
+			{"question_id": q1ID, "chosen_option": "A"},
+			{"question_id": q2ID, "chosen_option": "B"},
+		},
+	})
+	if wLateSubmit.Code != http.StatusOK {
+		t.Fatalf("late submit: want 200, got %d (%s)", wLateSubmit.Code, wLateSubmit.Body.String())
+	}
+	lateBody := parseJSON(t, wLateSubmit)
+	if lateBody["submitted_after_grace"] != true || lateBody["unapplied_answers_count"].(float64) != 1 {
+		t.Fatalf("expected submitted_after_grace=true and unapplied_answers_count=1, got %+v", lateBody)
+	}
+	if lateBody["attempt"].(map[string]interface{})["score"].(float64) != 2.0 {
+		t.Fatalf("expected late submit to grade only previously saved Q1 (score=2.0), got %+v", lateBody["attempt"])
+	}
+
+	// 5. After student finishes exam, removing student from class succeeds (200).
+	wRemoveAfter := do(t, srv, "DELETE", fmt.Sprintf("/api/teacher/classes/%d/members/%d", clsID, stuUser.ID), teacherAToken, nil)
+	if wRemoveAfter.Code != http.StatusOK {
+		t.Fatalf("remove member after submit: want 200, got %d (%s)", wRemoveAfter.Code, wRemoveAfter.Body.String())
+	}
+
+	// 6. Score cap: max points is 4.0 -> 4.01 rejected with 422 SCORE_EXCEEDS_MAX_POINTS; 4.0 succeeds.
+	wOverScore := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/attempts/%d/score", attemptID), teacherAToken, gin.H{
+		"score": 4.01, "teacher_note": "Typo over max",
+	})
+	if wOverScore.Code != http.StatusUnprocessableEntity || parseJSON(t, wOverScore)["code"] != "SCORE_EXCEEDS_MAX_POINTS" {
+		t.Fatalf("score over max: want 422 SCORE_EXCEEDS_MAX_POINTS, got %d (%s)", wOverScore.Code, wOverScore.Body.String())
+	}
+	wExactMax := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/attempts/%d/score", attemptID), teacherAToken, gin.H{
+		"score": 4.0, "teacher_note": "Adjusted to max",
+	})
+	if wExactMax.Code != http.StatusOK {
+		t.Fatalf("score at exact max 4.0: want 200, got %d (%s)", wExactMax.Code, wExactMax.Body.String())
+	}
+
+	// 7. GET /api/teacher/exams/:id/results returns total_points = 4.0
+	wResults := do(t, srv, "GET", fmt.Sprintf("/api/teacher/exams/%d/results", examID), teacherAToken, nil)
+	if wResults.Code != http.StatusOK || parseJSON(t, wResults)["total_points"].(float64) != 4.0 {
+		t.Fatalf("expected results total_points=4.0, got %d (%s)", wResults.Code, wResults.Body.String())
+	}
+
+	// 8. GET /api/teacher/attempts/:id returns full student/question/answer breakdown for owning teacher.
+	wDetail := do(t, srv, "GET", fmt.Sprintf("/api/teacher/attempts/%d", attemptID), teacherAToken, nil)
+	if wDetail.Code != http.StatusOK {
+		t.Fatalf("teacher get attempt detail: want 200, got %d (%s)", wDetail.Code, wDetail.Body.String())
+	}
+	detailJSON := parseJSON(t, wDetail)
+	if detailJSON["total_points"].(float64) != 4.0 {
+		t.Fatalf("attempt detail total_points: want 4.0, got %v", detailJSON["total_points"])
+	}
+	stuSummary := detailJSON["student"].(map[string]interface{})
+	if stuSummary["email"] != "student@test.com" {
+		t.Fatalf("attempt detail student mismatch: %+v", stuSummary)
+	}
+	ansList := detailJSON["answers"].([]interface{})
+	if len(ansList) != 2 {
+		t.Fatalf("expected 2 answers in attempt detail, got %d", len(ansList))
+	}
+	a0 := ansList[0].(map[string]interface{})
+	a1 := ansList[1].(map[string]interface{})
+	if a0["chosen_option"] != "A" || a0["correct_option"] != "A" || a0["is_correct"] != true {
+		t.Fatalf("unexpected Q1 detail: %+v", a0)
+	}
+	if a1["chosen_option"] != nil || a1["correct_option"] != "B" || a1["is_correct"] != false {
+		t.Fatalf("unexpected Q2 detail: %+v", a1)
+	}
+
+	// Rule 4B horizontal isolation: Teacher B gets 403 PERMISSION_DENIED; Student gets 403 AUTH_INSUFFICIENT_ROLE.
+	wDetailForeign := do(t, srv, "GET", fmt.Sprintf("/api/teacher/attempts/%d", attemptID), teacherBToken, nil)
+	if wDetailForeign.Code != http.StatusForbidden || parseJSON(t, wDetailForeign)["code"] != "PERMISSION_DENIED" {
+		t.Fatalf("foreign teacher attempt detail: want 403 PERMISSION_DENIED, got %d (%s)", wDetailForeign.Code, wDetailForeign.Body.String())
+	}
+	wDetailStudent := do(t, srv, "GET", fmt.Sprintf("/api/teacher/attempts/%d", attemptID), studentToken, nil)
+	if wDetailStudent.Code != http.StatusForbidden {
+		t.Fatalf("student calling teacher attempt detail: want 403, got %d", wDetailStudent.Code)
 	}
 }

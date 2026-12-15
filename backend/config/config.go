@@ -44,7 +44,7 @@ const (
 	defaultRateLimitLoginWindowSec    = 60
 	defaultRateLimitLookupMax         = 15
 	defaultRateLimitLookupWindowSec   = 60
-	defaultAutoSubmitIntervalSeconds  = 1
+	defaultAutoSubmitIntervalSeconds  = 5
 	defaultExamSaveGracePeriodSeconds = 5
 	defaultExamMaxViolations          = 3
 	defaultAppealWindowDays           = 14

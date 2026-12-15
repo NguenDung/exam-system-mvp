@@ -176,6 +176,7 @@ func (h *ClassroomHandler) TeacherAddClassMember(c *gin.Context) {
 // @Param studentId path int true "ID sinh viên"
 // @Success 200 {object} dto.MessageResponse
 // @Failure 404 {object} dto.ErrorResponse
+// @Failure 409 {object} dto.ErrorResponse
 // @Router /api/teacher/classes/{id}/members/{studentId} [delete]
 func (h *ClassroomHandler) TeacherRemoveClassMember(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")

@@ -57,6 +57,10 @@ definitions:
         $ref: '#/definitions/models.ExamAttempt'
       message:
         type: string
+      submitted_after_grace:
+        type: boolean
+      unapplied_answers_count:
+        type: integer
     type: object
   dto.AuditLogsResponse:
     properties:
@@ -501,6 +505,8 @@ definitions:
         $ref: '#/definitions/dto.ExamResultsStatistics'
       stats:
         $ref: '#/definitions/dto.ExamResultsStatsSummary'
+      total_points:
+        type: number
     type: object
   dto.ExamResultsStatistics:
     properties:
@@ -1297,6 +1303,32 @@ definitions:
         type: array
       pagination:
         $ref: '#/definitions/dto.PaginationMeta'
+    type: object
+  dto.TeacherAttemptDetailResponse:
+    properties:
+      answers:
+        items:
+          $ref: '#/definitions/dto.ExamResultAnswerDetail'
+        type: array
+      attempt:
+        $ref: '#/definitions/models.ExamAttempt'
+      exam:
+        $ref: '#/definitions/models.Exam'
+      student:
+        $ref: '#/definitions/dto.TeacherAttemptStudentSummary'
+      total_points:
+        type: number
+    type: object
+  dto.TeacherAttemptStudentSummary:
+    properties:
+      email:
+        type: string
+      full_name:
+        type: string
+      id:
+        type: integer
+      student_code:
+        type: string
     type: object
   dto.TeacherQuestionsListResponse:
     properties:
@@ -2676,9 +2708,40 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Xóa lượt làm bài để cho phép sinh viên thi lại
+      tags:
+      - Teacher Results & Audit
+    get:
+      parameters:
+      - description: ID lượt thi
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.TeacherAttemptDetailResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Xem chi tiết từng câu hỏi và đáp án bài làm của sinh viên
       tags:
       - Teacher Results & Audit
   /api/teacher/attempts/{id}/score:
@@ -2718,6 +2781,10 @@ paths:
             $ref: '#/definitions/dto.ErrorResponse'
         "409":
           description: Conflict
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
       security:
@@ -2928,6 +2995,10 @@ paths:
             $ref: '#/definitions/dto.MessageResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/dto.ErrorResponse'
       security:

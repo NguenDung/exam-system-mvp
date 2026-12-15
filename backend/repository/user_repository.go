@@ -22,6 +22,8 @@ type UserRepository interface {
 	FindByEmail(ctx context.Context, email string) (*models.User, error)
 	FindByEmailUnscoped(ctx context.Context, email string) (*models.User, error)
 	FindByID(ctx context.Context, id uint) (*models.User, error)
+	FindByIDUnscoped(ctx context.Context, id uint) (*models.User, error)
+	FindByIDs(ctx context.Context, ids []uint) ([]models.User, error)
 	FindByStudentCode(ctx context.Context, code string) (*models.User, error)
 	Create(ctx context.Context, user *models.User) error
 	UpdateFields(ctx context.Context, user *models.User, updates map[string]interface{}) error
@@ -64,6 +66,24 @@ func (r *gormUserRepository) FindByID(ctx context.Context, id uint) (*models.Use
 		return nil, err
 	}
 	return &user, nil
+}
+
+func (r *gormUserRepository) FindByIDUnscoped(ctx context.Context, id uint) (*models.User, error) {
+	var user models.User
+	if err := r.db.WithContext(ctx).Unscoped().First(&user, id).Error; err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+func (r *gormUserRepository) FindByIDs(ctx context.Context, ids []uint) ([]models.User, error) {
+	uniqueIDs := dedupUintIDs(ids)
+	if len(uniqueIDs) == 0 {
+		return []models.User{}, nil
+	}
+	var users []models.User
+	err := r.db.WithContext(ctx).Where("id IN ?", uniqueIDs).Find(&users).Error
+	return users, err
 }
 
 func (r *gormUserRepository) FindByStudentCode(ctx context.Context, code string) (*models.User, error) {

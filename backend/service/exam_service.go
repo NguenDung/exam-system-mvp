@@ -45,6 +45,21 @@ var (
 	ErrInvalidPasswordLen       = apperror.ErrInvalidPassword
 )
 
+const maxCodeGenerateAttempts = 12
+
+func isUniqueConstraintError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unique constraint failed") ||
+		strings.Contains(msg, "duplicate key value violates unique constraint") ||
+		strings.Contains(msg, "sqlstate 23505")
+}
+
 func isValidOption(opt string) bool {
 	return opt == "A" || opt == "B" || opt == "C" || opt == "D"
 }
@@ -83,6 +98,7 @@ type ExamService interface {
 	SaveExamQuestionsToBank(ctx context.Context, teacherID, examID uint, req dto.SaveExamQuestionsToBankRequest) ([]models.QuestionBankItem, error)
 
 	GetResults(ctx context.Context, teacherID, examID uint) (*dto.ExamResultsResponse, error)
+	GetAttemptDetail(ctx context.Context, teacherID, attemptID uint) (*dto.TeacherAttemptDetailResponse, error)
 	ExportResultsCSV(ctx context.Context, teacherID, examID uint) ([]byte, string, error)
 
 	UpdateAttemptScore(ctx context.Context, teacherID, attemptID uint, req dto.UpdateScoreRequest) (*models.ExamAttempt, error)
@@ -146,37 +162,28 @@ func (s *examService) CreateExam(ctx context.Context, teacherID uint, req dto.Cr
 		classroomID = req.ClassroomID
 	}
 
-	var examCode string
-	for {
-		examCode = utils.GenerateExamCode()
-		existing, err := s.examRepo.FindExamByCode(ctx, examCode)
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				break
+	desc := strings.TrimSpace(req.Description)
+	for attempt := 0; attempt < maxCodeGenerateAttempts; attempt++ {
+		exam := models.Exam{
+			TeacherID:   teacherID,
+			ExamCode:    utils.GenerateExamCode(),
+			Title:       title,
+			Description: desc,
+			Duration:    duration,
+			StartTime:   req.StartTime,
+			EndTime:     req.EndTime,
+			Status:      "draft",
+			ClassroomID: classroomID,
+		}
+		if err := s.examRepo.CreateExam(ctx, &exam); err != nil {
+			if isUniqueConstraintError(err) {
+				continue
 			}
-			return nil, fmt.Errorf("failed to check exam code uniqueness: %w", err)
+			return nil, err
 		}
-		if existing == nil {
-			break
-		}
+		return &exam, nil
 	}
-
-	exam := models.Exam{
-		TeacherID:   teacherID,
-		ExamCode:    examCode,
-		Title:       title,
-		Description: strings.TrimSpace(req.Description),
-		Duration:    duration,
-		StartTime:   req.StartTime,
-		EndTime:     req.EndTime,
-		Status:      "draft",
-		ClassroomID: classroomID,
-	}
-
-	if err := s.examRepo.CreateExam(ctx, &exam); err != nil {
-		return nil, err
-	}
-	return &exam, nil
+	return nil, apperror.ErrCodeGenerationFailed
 }
 
 func (s *examService) CloneExam(ctx context.Context, teacherID, sourceExamID uint, req dto.CloneExamRequest) (*models.Exam, error) {
@@ -274,34 +281,28 @@ func (s *examService) CloneExam(ctx context.Context, teacherID, sourceExamID uin
 		}
 	}
 
-	var examCode string
-	for {
-		examCode = utils.GenerateExamCode()
-		existing, err := s.examRepo.FindExamByCode(ctx, examCode)
+	for attempt := 0; attempt < maxCodeGenerateAttempts; attempt++ {
+		clone := &models.Exam{
+			TeacherID:   teacherID,
+			ExamCode:    utils.GenerateExamCode(),
+			Title:       title,
+			Description: description,
+			Duration:    duration,
+			StartTime:   startTime,
+			EndTime:     endTime,
+			Status:      "draft",
+			ClassroomID: classroomID,
+		}
+		created, err := s.examRepo.CloneExamAtomic(ctx, teacherID, sourceExamID, clone)
 		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				break
+			if isUniqueConstraintError(err) {
+				continue
 			}
-			return nil, fmt.Errorf("failed to check exam code uniqueness: %w", err)
+			return nil, err
 		}
-		if existing == nil {
-			break
-		}
+		return created, nil
 	}
-
-	clone := &models.Exam{
-		TeacherID:   teacherID,
-		ExamCode:    examCode,
-		Title:       title,
-		Description: description,
-		Duration:    duration,
-		StartTime:   startTime,
-		EndTime:     endTime,
-		Status:      "draft",
-		ClassroomID: classroomID,
-	}
-
-	return s.examRepo.CloneExamAtomic(ctx, teacherID, sourceExamID, clone)
+	return nil, apperror.ErrCodeGenerationFailed
 }
 
 func (s *examService) GetExam(ctx context.Context, teacherID, examID uint) (*models.Exam, error) {
@@ -674,6 +675,8 @@ func (s *examService) GetResults(ctx context.Context, teacherID, examID uint) (*
 		return nil, ErrExamNotFound
 	}
 
+	_, totalPoints, _ := s.examRepo.GetQuestionStats(ctx, examID)
+
 	attempts, err := s.examRepo.ListAttemptsByExamID(ctx, examID)
 	if err != nil {
 		return nil, err
@@ -723,8 +726,9 @@ func (s *examService) GetResults(ctx context.Context, teacherID, examID uint) (*
 	}
 
 	return &dto.ExamResultsResponse{
-		Exam:       exam,
-		Statistics: stats,
+		Exam:        exam,
+		TotalPoints: totalPoints,
+		Statistics:  stats,
 		Stats: dto.ExamResultsStatsSummary{
 			TotalAttempts: len(attempts),
 			Completed:     len(completed),
@@ -733,6 +737,89 @@ func (s *examService) GetResults(ctx context.Context, teacherID, examID uint) (*
 			LowestScore:   stats.MinScore,
 		},
 		Results: resultsList,
+	}, nil
+}
+
+func (s *examService) GetAttemptDetail(ctx context.Context, teacherID, attemptID uint) (*dto.TeacherAttemptDetailResponse, error) {
+	attempt, err := s.examRepo.FindAttemptByID(ctx, attemptID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrAttemptNotFound
+		}
+		return nil, fmt.Errorf("failed to find attempt: %w", err)
+	}
+
+	exam, err := s.examRepo.FindExamByID(ctx, attempt.ExamID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrPermissionDenied
+		}
+		return nil, fmt.Errorf("failed to find exam: %w", err)
+	}
+	if exam.TeacherID != teacherID {
+		return nil, ErrPermissionDenied
+	}
+
+	studentSummary := dto.TeacherAttemptStudentSummary{ID: attempt.UserID}
+	if student, err := s.userRepo.FindByIDUnscoped(ctx, attempt.UserID); err == nil && student != nil {
+		studentSummary.FullName = student.FullName
+		studentSummary.Email = student.Email
+		studentSummary.StudentCode = student.StudentCode
+	}
+
+	questions, err := s.examRepo.GetQuestionsByExamID(ctx, attempt.ExamID)
+	if err != nil {
+		return nil, err
+	}
+
+	savedAnswers, err := s.examRepo.GetAttemptAnswers(ctx, attemptID)
+	if err != nil {
+		return nil, err
+	}
+	ansMap := make(map[uint]models.AttemptAnswer, len(savedAnswers))
+	for _, a := range savedAnswers {
+		ansMap[a.QuestionID] = a
+	}
+
+	isCompleted := attempt.Status == "completed"
+	var totalPoints float64
+	answers := make([]dto.ExamResultAnswerDetail, 0, len(questions))
+	for _, q := range questions {
+		totalPoints += q.Points
+		cOpt := q.CorrectOption
+		detail := dto.ExamResultAnswerDetail{
+			QuestionID:    q.ID,
+			Prompt:        q.Prompt,
+			OptionA:       q.OptionA,
+			OptionB:       q.OptionB,
+			OptionC:       q.OptionC,
+			OptionD:       q.OptionD,
+			CorrectOption: &cOpt,
+			Points:        q.Points,
+		}
+		ans, has := ansMap[q.ID]
+		if has {
+			detail.ChosenOption = ans.ChosenOption
+		}
+		if isCompleted {
+			isCorrect := false
+			var ptsAwarded float64
+			if has {
+				isCorrect = ans.IsCorrect
+				ptsAwarded = ans.PointsAwarded
+			}
+			detail.IsCorrect = &isCorrect
+			detail.PointsAwarded = &ptsAwarded
+		}
+		answers = append(answers, detail)
+	}
+
+	return &dto.TeacherAttemptDetailResponse{
+		Attempt:     attempt,
+		Student:     studentSummary,
+		Exam:        exam,
+		TotalPoints: totalPoints,
+		Answers:     answers,
 	}, nil
 }
 
@@ -861,15 +948,17 @@ func (s *examService) ListStudents(ctx context.Context, teacherID uint, query dt
 		return nil, 0, err
 	}
 
+	userIDs := make([]uint, 0, len(users))
+	for _, u := range users {
+		userIDs = append(userIDs, u.ID)
+	}
+	examsTakenMap, err := s.examRepo.CountAttemptsByUserIDsForTeacher(ctx, userIDs, teacherID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to count student attempts: %w", err)
+	}
+
 	res := make([]dto.StudentListItem, 0, len(users))
 	for _, u := range users {
-		attempts, _ := s.examRepo.ListAttemptsByUserID(ctx, u.ID)
-		scopedCount := 0
-		for _, a := range attempts {
-			if a.Exam.TeacherID == teacherID {
-				scopedCount++
-			}
-		}
 		res = append(res, dto.StudentListItem{
 			ID:          u.ID,
 			FullName:    u.FullName,
@@ -877,7 +966,7 @@ func (s *examService) ListStudents(ctx context.Context, teacherID uint, query dt
 			StudentCode: u.StudentCode,
 			Department:  u.Department,
 			AvatarURL:   u.AvatarURL,
-			ExamsTaken:  scopedCount,
+			ExamsTaken:  examsTakenMap[u.ID],
 			CreatedAt:   u.CreatedAt,
 		})
 	}

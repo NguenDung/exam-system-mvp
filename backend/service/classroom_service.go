@@ -61,25 +61,18 @@ func NewClassroomService(
 	}
 }
 
-func generateClassCode(ctx context.Context, repo repository.ClassroomRepository) string {
+func randomClassCode() string {
 	const charset = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	for attempt := 0; attempt < 20; attempt++ {
-		b := make([]byte, 6)
-		for i := range b {
-			n, err := rand.Int(rand.Reader, big.NewInt(int64(len(charset))))
-			if err != nil {
-				b[i] = charset[i%len(charset)]
-			} else {
-				b[i] = charset[n.Int64()]
-			}
-		}
-		code := string(b)
-		exists, err := repo.IsCodeExists(ctx, code)
-		if err == nil && !exists {
-			return code
+	b := make([]byte, 6)
+	for i := range b {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(charset))))
+		if err != nil {
+			b[i] = charset[i%len(charset)]
+		} else {
+			b[i] = charset[n.Int64()]
 		}
 	}
-	return fmt.Sprintf("C%05d", time.Now().UnixNano()%100000)
+	return string(b)
 }
 
 func (s *classroomService) CreateClass(ctx context.Context, teacherID uint, req dto.CreateClassRequest) (*models.Classroom, error) {
@@ -88,17 +81,23 @@ func (s *classroomService) CreateClass(ctx context.Context, teacherID uint, req 
 		return nil, ErrEmptyClassName
 	}
 
-	class := models.Classroom{
-		Name:        name,
-		Code:        generateClassCode(ctx, s.classRepo),
-		Description: strings.TrimSpace(req.Description),
-		TeacherID:   teacherID,
+	desc := strings.TrimSpace(req.Description)
+	for attempt := 0; attempt < maxCodeGenerateAttempts; attempt++ {
+		class := models.Classroom{
+			Name:        name,
+			Code:        randomClassCode(),
+			Description: desc,
+			TeacherID:   teacherID,
+		}
+		if err := s.classRepo.Create(ctx, &class); err != nil {
+			if isUniqueConstraintError(err) {
+				continue
+			}
+			return nil, err
+		}
+		return &class, nil
 	}
-
-	if err := s.classRepo.Create(ctx, &class); err != nil {
-		return nil, err
-	}
-	return &class, nil
+	return nil, apperror.ErrCodeGenerationFailed
 }
 
 func (s *classroomService) UpdateClass(ctx context.Context, teacherID, classID uint, req dto.UpdateClassRequest) (*models.Classroom, error) {
@@ -216,25 +215,7 @@ func (s *classroomService) AddMember(ctx context.Context, teacherID, classID uin
 }
 
 func (s *classroomService) RemoveMember(ctx context.Context, teacherID, classID, studentID uint) error {
-	class, err := s.classRepo.FindByID(ctx, classID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrClassroomNotFound
-		}
-		return fmt.Errorf("failed to find classroom: %w", err)
-	}
-	if class.TeacherID != teacherID {
-		return ErrClassroomNotFound
-	}
-
-	rows, err := s.classRepo.RemoveMember(ctx, classID, studentID)
-	if err != nil {
-		return err
-	}
-	if rows == 0 {
-		return ErrStudentNotInClass
-	}
-	return nil
+	return s.classRepo.RemoveMemberAtomic(ctx, teacherID, classID, studentID)
 }
 
 func (s *classroomService) JoinClass(ctx context.Context, studentID uint, req dto.JoinClassRequest) (*models.Classroom, error) {
@@ -303,11 +284,21 @@ func (s *classroomService) ListClasses(ctx context.Context, userID uint, role st
 		return nil, 0, err
 	}
 
+	classIDs := make([]uint, 0, len(classes))
+	for _, cl := range classes {
+		classIDs = append(classIDs, cl.ID)
+	}
+	memberCounts, err := s.classRepo.CountMembersByClassIDs(ctx, classIDs)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to count classroom members: %w", err)
+	}
+	examCounts, err := s.classRepo.CountExamsByClassIDs(ctx, classIDs)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to count classroom exams: %w", err)
+	}
+
 	items := make([]dto.ClassListItem, 0, len(classes))
 	for _, cl := range classes {
-		memberCount, _ := s.classRepo.CountMembers(ctx, cl.ID)
-		examCount, _ := s.classRepo.CountExams(ctx, cl.ID)
-
 		items = append(items, dto.ClassListItem{
 			ID:          cl.ID,
 			Name:        cl.Name,
@@ -315,8 +306,8 @@ func (s *classroomService) ListClasses(ctx context.Context, userID uint, role st
 			Description: cl.Description,
 			TeacherID:   cl.TeacherID,
 			TeacherName: cl.Teacher.FullName,
-			MemberCount: memberCount,
-			ExamCount:   examCount,
+			MemberCount: memberCounts[cl.ID],
+			ExamCount:   examCounts[cl.ID],
 			CreatedAt:   cl.CreatedAt,
 		})
 	}

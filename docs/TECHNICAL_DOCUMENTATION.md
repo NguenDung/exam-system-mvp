@@ -46,11 +46,12 @@ flowchart LR
     Recovery --> CORS["CORS Middleware (gin-contrib/cors)"]
     CORS --> Sec["SecurityMiddleware (Headers & MaxBytesReader 2MB)"]
     Sec --> RouteCheck{"Route & Auth Policy"}
-    RouteCheck -->|"/api/auth/login & /api/student/exams/lookup"| RateLimit["IPRateLimit (Sliding Window per IP)"]
+    RouteCheck -->|"/api/auth/login"| RateLimit["LoginRateLimit (IP+Email + Campus NAT IP Ceiling)"]
     RouteCheck -->|"/api/teacher/*, /api/student/*, /api/profile, /api/notifications/*"| Auth["AuthRequired (JWT + DB SessionID + TokenVersion)"]
     RateLimit -->|"/api/auth/login"| Handler
-    RateLimit -->|"/api/student/exams/lookup"| Auth
     Auth --> Role["RequireRole (teacher / student)"]
+    Role -->|"/api/student/exams/lookup"| LookupRL["UserOrIPRateLimit (Sliding Window per UserID/IP)"]
+    LookupRL --> Handler
     Role --> Handler["Handler Layer (Binding & DTO Validation)"]
     Handler --> Service["Service Layer (Business Rules 1A-6A & i18n)"]
     Service --> Repo["Repository Layer (GORM Transactions & Locking)"]
@@ -433,7 +434,7 @@ sequenceDiagram
   - **Frontend** (`escapeCsvCell` trong `frontend/src/pages/ClassDetailPage.jsx`): Thực hiện kiểm tra regex `/^[\t\r=+\-@]/.test(str) || /^\s+[=+\-@]/.test(str)` để thêm `'`, escape dấu ngoặc kép `"` và xuất sổ điểm lớp CSV kèm `\uFEFF` BOM.
 - **Trusted Proxies & IP Rate Limiting**:
   - `router.go` cấu hình `r.SetTrustedProxies(cfg.Security.TrustedProxies)` (mặc định rỗng `nil` — không tin cậy header `X-Forwarded-For` giả mạo nếu chưa cấu hình proxy CIDR; trong `docker-compose.yml` cấu hình `172.16.0.0/12,10.0.0.0/8,127.0.0.1`).
-  - `IPRateLimit` dùng sliding window theo `c.ClientIP()` trên `/api/auth/login` và `/api/student/exams/lookup` (miễn trừ khi `gin.Mode() == gin.TestMode` hoặc `RATE_LIMIT_DISABLED=true`), kèm goroutine cleanup định kỳ mỗi `2 * window`.
+  - `LoginRateLimit` dùng sliding window theo cặp `(IP, email)` cho `/api/auth/login` (chặn brute-force trên từng tài khoản nhưng vẫn cho phép nhiều sinh viên dùng chung IP NAT phòng thi đăng nhập đồng thời nhờ ngưỡng IP tổng lớn hơn `max(LoginMax*20, 300)`), còn `UserOrIPRateLimit` giới hạn `/api/student/exams/lookup` theo `user_id` đã xác thực (fallback theo IP nếu chưa xác thực). Cả hai đều miễn trừ khi `gin.Mode() == gin.TestMode` hoặc `RATE_LIMIT_DISABLED=true`, và dọn bộ nhớ theo cơ chế lazy cleanup (không spawn goroutine nền gây rò rỉ).
 - **Chặn cấu hình yếu ở Production (`Config.Validate()`)**:
   - Khi `APP_ENV` là `production` hoặc `prod`, `Config.Validate()` từ chối khởi động nếu `JWT_SECRET` nằm trong danh sách cấm (`exam_mvp_super_secret_key_2026`, `change_me_in_production`, `changeme`, `secret`) hoặc ngắn hơn `32` ký tự.
 - **HTTP Security Headers & Body Limit**:
@@ -477,11 +478,11 @@ sequenceDiagram
 | | `TRUSTED_PROXIES` | *(rỗng)* | Danh sách IP/CIDR proxy tin cậy (rỗng = không tin proxy nào). |
 | | `PRIMARY_TEACHER_EMAIL` | `teacher@test.com` | Email tài khoản giảng viên quản trị (`is_admin=true`) khi seed. |
 | **Rate Limit** | `RATE_LIMIT_DISABLED` | `false` | Tắt rate limit khi đặt `true`. |
-| | `RATE_LIMIT_LOGIN_MAX` | `15` | Số lần gọi `/api/auth/login` tối đa mỗi cửa sổ/IP. |
+| | `RATE_LIMIT_LOGIN_MAX` | `15` | Số lần gọi `/api/auth/login` tối đa mỗi cửa sổ theo cặp `(IP, email)` (kèm ngưỡng IP NAT `max(LoginMax*20, 300)`). |
 | | `RATE_LIMIT_LOGIN_WINDOW_SECONDS` | `60` | Độ dài cửa sổ rate limit login (giây). |
-| | `RATE_LIMIT_LOOKUP_MAX` | `15` | Số lần gọi `/api/student/exams/lookup` tối đa mỗi cửa sổ/IP. |
+| | `RATE_LIMIT_LOOKUP_MAX` | `15` | Số lần gọi `/api/student/exams/lookup` tối đa mỗi cửa sổ theo `user_id` (hoặc IP). |
 | | `RATE_LIMIT_LOOKUP_WINDOW_SECONDS` | `60` | Độ dài cửa sổ rate limit lookup (giây). |
-| **Worker & Exam** | `AUTO_SUBMIT_INTERVAL_SECONDS` | `1` | Chu kỳ chạy worker tự động thu bài hết giờ (giây). |
+| **Worker & Exam** | `AUTO_SUBMIT_INTERVAL_SECONDS` | `5` | Chu kỳ chạy worker tự động thu bài hết giờ (giây). |
 | | `EXAM_SAVE_GRACE_PERIOD_SECONDS` | `5` | Thời gian ân hạn cho lưu/nộp bài sát giờ (giây). |
 | | `EXAM_MAX_VIOLATIONS` | `3` | Số lần vi phạm chuyển tab tối đa trước khi tự động thu bài. |
 | | `APPEAL_WINDOW_DAYS` | `14` | Số ngày cho phép gửi phúc khảo sau `exam.EndTime`. |

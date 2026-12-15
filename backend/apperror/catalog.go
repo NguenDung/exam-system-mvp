@@ -131,9 +131,10 @@ var (
 	ErrPreconditionRequired = clientErr("PRECONDITION_REQUIRED", http.StatusPreconditionRequired, "err.precondition_required")
 	ErrTooManyRequests      = clientErr("TOO_MANY_REQUESTS", http.StatusTooManyRequests, "err.too_many_requests")
 
-	ErrInternal   = internalErr("INTERNAL_ERROR", http.StatusInternalServerError, "err.internal")
-	ErrDatabase   = internalErr("DATABASE_ERROR", http.StatusInternalServerError, "err.database")
-	ErrBadGateway = internalErr("BAD_GATEWAY", http.StatusBadGateway, "err.bad_gateway")
+	ErrInternal             = internalErr("INTERNAL_ERROR", http.StatusInternalServerError, "err.internal")
+	ErrDatabase             = internalErr("DATABASE_ERROR", http.StatusInternalServerError, "err.database")
+	ErrBadGateway           = internalErr("BAD_GATEWAY", http.StatusBadGateway, "err.bad_gateway")
+	ErrCodeGenerationFailed = internalErr("CODE_GENERATION_FAILED", http.StatusInternalServerError, "err.code_generation_failed")
 )
 
 // Auth Error Catalog
@@ -181,6 +182,7 @@ var (
 	ErrEmptyClassCode          = clientErr("CLASSROOM_EMPTY_CODE", http.StatusBadRequest, "err.classroom.empty_code")
 	ErrMissingStudentParam     = clientErr("CLASSROOM_MISSING_STUDENT_PARAM", http.StatusBadRequest, "err.classroom.missing_student")
 	ErrClassroomHasActiveExams = clientErr("CLASSROOM_HAS_ACTIVE_EXAMS", http.StatusConflict, "err.classroom.has_active_exams")
+	ErrMemberHasActiveExam     = clientErr("CLASSROOM_MEMBER_ACTIVE_EXAM", http.StatusConflict, "err.classroom.member_active_exam")
 )
 
 // Exam, Question & Attempt (Teacher) Error Catalog
@@ -206,9 +208,12 @@ var (
 	ErrInvalidQuestion          = clientErr("EXAM_INVALID_QUESTION", http.StatusBadRequest, "err.exam.invalid_question")
 	ErrInvalidCorrectOpt        = clientErr("EXAM_INVALID_CORRECT_OPTION", http.StatusBadRequest, "err.exam.invalid_correct_opt")
 	ErrInvalidDifficulty        = clientErr("EXAM_INVALID_DIFFICULTY", http.StatusBadRequest, "err.exam.invalid_difficulty")
-	ErrInvalidScore             = clientErr("EXAM_INVALID_SCORE", http.StatusBadRequest, "err.exam.invalid_score")
-	ErrAttemptNotCompleted      = clientErr("ATTEMPT_NOT_COMPLETED", http.StatusConflict, "err.exam.attempt_not_complete")
-	ErrInvalidStudentName       = clientErr("STUDENT_INVALID_NAME", http.StatusBadRequest, "err.exam.invalid_student_name")
+	ErrInvalidScore                    = clientErr("EXAM_INVALID_SCORE", http.StatusBadRequest, "err.exam.invalid_score")
+	ErrScoreExceedsMaxPoints           = clientErr("SCORE_EXCEEDS_MAX_POINTS", http.StatusUnprocessableEntity, "err.exam.score_exceeds_max")
+	ErrAttemptNotCompleted             = clientErr("ATTEMPT_NOT_COMPLETED", http.StatusConflict, "err.exam.attempt_not_complete")
+	ErrAttemptInProgressResetForbidden = clientErr("ATTEMPT_IN_PROGRESS_RESET_FORBIDDEN", http.StatusConflict, "err.exam.reset_in_progress_forbidden")
+	ErrExamEndedResetForbidden         = clientErr("EXAM_ENDED_RESET_FORBIDDEN", http.StatusConflict, "err.exam.reset_ended_forbidden")
+	ErrInvalidStudentName              = clientErr("STUDENT_INVALID_NAME", http.StatusBadRequest, "err.exam.invalid_student_name")
 )
 
 // Exam Taking (Student) Error Catalog

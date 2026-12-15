@@ -136,7 +136,7 @@ func (s *Server) Engine() *gin.Engine {
 func (s *Server) StartWorkers(ctx context.Context) {
 	interval := s.cfg.Worker.AutoSubmitInterval
 	if interval <= 0 {
-		interval = time.Second
+		interval = 5 * time.Second
 	}
 
 	workerRootCtx, cancel := context.WithCancel(ctx)

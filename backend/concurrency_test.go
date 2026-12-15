@@ -151,7 +151,16 @@ func TestResetAttempt_WithAppeals_ForeignKeyIntegrity(t *testing.T) {
 		t.Fatalf("create appeal: want 201, got %d (%s)", wAppeal.Code, wAppeal.Body.String())
 	}
 
-	// ResetAttempt must cleanly delete related Appeals & AttemptAnswers in the same transaction without FK 500.
+	// ResetAttempt must refuse deleting attempts once the exam window has already ended.
+	wResetEnded := do(t, srv, "DELETE", fmt.Sprintf("/api/teacher/attempts/%d", attemptID), teacherToken, nil)
+	if wResetEnded.Code != http.StatusConflict || parseJSON(t, wResetEnded)["code"] != "EXAM_ENDED_RESET_FORBIDDEN" {
+		t.Fatalf("reset attempt after exam ended: want 409 EXAM_ENDED_RESET_FORBIDDEN, got %d (%s)", wResetEnded.Code, wResetEnded.Body.String())
+	}
+
+	// Re-open exam window; ResetAttempt must cleanly delete related Appeals & AttemptAnswers
+	// in the same transaction without FK 500.
+	testDB.Model(&models.Exam{}).Where("id = ?", examID).Update("end_time", time.Now().Add(time.Hour))
+
 	wReset := do(t, srv, "DELETE", fmt.Sprintf("/api/teacher/attempts/%d", attemptID), teacherToken, nil)
 	if wReset.Code != http.StatusOK {
 		t.Fatalf("reset attempt with appeal: want 200, got %d (%s)", wReset.Code, wReset.Body.String())
@@ -165,9 +174,6 @@ func TestResetAttempt_WithAppeals_ForeignKeyIntegrity(t *testing.T) {
 		t.Fatalf("expected 0 attempts/answers/appeals after reset, got attempts=%d answers=%d appeals=%d",
 			attemptCount, answerCount, appealCount)
 	}
-
-	// Re-open exam window so student can start a fresh attempt after reset.
-	testDB.Model(&models.Exam{}).Where("id = ?", examID).Update("end_time", time.Now().Add(time.Hour))
 
 	// Student can start a fresh attempt after reset.
 	wRestart := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examID), studentToken, gin.H{"confirmed": true})
@@ -733,7 +739,7 @@ func TestConcurrency_ResetAttempt_And_UpdateScore_Atomic(t *testing.T) {
 	var scoreErrs []string
 	for i := 1; i <= 4; i++ {
 		wgScore.Add(1)
-		sc := float64(i)
+		sc := float64(i) * 0.5
 		go func() {
 			defer wgScore.Done()
 			<-startScore
@@ -846,5 +852,105 @@ func TestConcurrency_PublishExam_Vs_DeleteClassroom_Rule6A(t *testing.T) {
 		if exam.Status == "published" && exam.ClassroomID != nil && *exam.ClassroomID == clsID && clsCount == 0 {
 			t.Fatalf("round %d: Rule 6A violated — published exam points to deleted classroom (pub=%d del=%d)", round, pubCode, delCode)
 		}
+	}
+}
+
+func TestAutoSubmitAndAvailableExams_SingleQueryAndUserScoped(t *testing.T) {
+	srv := setupConcurrentFileTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+	studentAToken := loginUser(t, srv, "student@test.com", "123456")
+
+	// Register a second student (Student B)
+	wReg := do(t, srv, "POST", "/api/auth/register", "", gin.H{
+		"email":     "studentb_autosubmit@test.com",
+		"password":  "123456",
+		"full_name": "Student B",
+	})
+	if wReg.Code != http.StatusCreated {
+		t.Fatalf("register student B: want 201, got %d (%s)", wReg.Code, wReg.Body.String())
+	}
+	studentBToken := loginUser(t, srv, "studentb_autosubmit@test.com", "123456")
+
+	exam1ID, q1IDs := createPublishedExamForConcurrency(t, srv, teacherToken, 1, 1)
+	exam2ID, _ := createPublishedExamForConcurrency(t, srv, teacherToken, 30, 1)
+
+	// Student A starts exam 1 (will expire) and exam 2 (active, unexpired)
+	wA1 := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", exam1ID), studentAToken, gin.H{"confirmed": true})
+	attA1ID := uint(parseJSON(t, wA1)["attempt"].(map[string]interface{})["id"].(float64))
+	do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/save", attA1ID), studentAToken, gin.H{
+		"question_id": q1IDs[0], "chosen_option": "A",
+	})
+
+	wA2 := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", exam2ID), studentAToken, gin.H{"confirmed": true})
+	attA2ID := uint(parseJSON(t, wA2)["attempt"].(map[string]interface{})["id"].(float64))
+
+	// Student B starts exam 1 (will also expire)
+	wB1 := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", exam1ID), studentBToken, gin.H{"confirmed": true})
+	attB1ID := uint(parseJSON(t, wB1)["attempt"].(map[string]interface{})["id"].(float64))
+	do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/save", attB1ID), studentBToken, gin.H{
+		"question_id": q1IDs[0], "chosen_option": "A",
+	})
+
+	// Age both exam1 attempts well past 1-min duration + 5s grace period
+	expiredStart := time.Now().Add(-90 * time.Second)
+	testDB.Model(&models.ExamAttempt{}).Where("id IN ?", []uint{attA1ID, attB1ID}).Update("started_at", expiredStart)
+
+	// Verify single-JOIN deadline query returns all 3 in-progress rows with valid timestamps
+	examRepo := repository.NewExamRepository(testDB)
+	rows, err := examRepo.FindInProgressAttemptDeadlines(context.Background())
+	if err != nil {
+		t.Fatalf("FindInProgressAttemptDeadlines: %v", err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("expected 3 in-progress deadline rows, got %d", len(rows))
+	}
+	for _, r := range rows {
+		if r.StartedAt.IsZero() || r.ExamEndTime.IsZero() || r.ExamDuration <= 0 {
+			t.Fatalf("invalid scanned deadline row: %+v", r)
+		}
+	}
+
+	// 1. Student A calls GET /api/student/exams/available:
+	//    must auto-submit ONLY Student A's expired attempt (attA1), leaving attA2 AND Student B's attB1 untouched.
+	wAvail := do(t, srv, "GET", "/api/student/exams/available", studentAToken, nil)
+	if wAvail.Code != http.StatusOK {
+		t.Fatalf("GET available exams: want 200, got %d (%s)", wAvail.Code, wAvail.Body.String())
+	}
+
+	var attA1, attA2, attB1 models.ExamAttempt
+	testDB.First(&attA1, attA1ID)
+	testDB.First(&attA2, attA2ID)
+	testDB.First(&attB1, attB1ID)
+
+	if attA1.Status != "completed" || attA1.Score != 2.0 {
+		t.Fatalf("expected Student A expired attempt auto-graded (completed, score=2.0), got status=%s score=%v", attA1.Status, attA1.Score)
+	}
+	if attA2.Status != "in_progress" {
+		t.Fatalf("expected Student A active attempt to stay in_progress, got %s", attA2.Status)
+	}
+	if attB1.Status != "in_progress" {
+		t.Fatalf("GetAvailableExams for Student A must NOT touch Student B's attempt, got status=%s", attB1.Status)
+	}
+
+	// 2. Background worker AutoSubmitExpiredAttempts grades Student B's expired attempt via single JOIN query
+	//    while leaving Student A's unexpired attempt in_progress.
+	classRepo := repository.NewClassroomRepository(testDB)
+	userRepo := repository.NewUserRepository(testDB)
+	takingSvc := service.NewExamTakingService(examRepo, classRepo, userRepo, config.ExamConfig{
+		SaveGracePeriod: 5 * time.Second,
+		MaxViolations:   3,
+		AppealWindow:    14 * 24 * time.Hour,
+	})
+	if err := takingSvc.AutoSubmitExpiredAttempts(context.Background()); err != nil {
+		t.Fatalf("AutoSubmitExpiredAttempts: %v", err)
+	}
+
+	testDB.First(&attA2, attA2ID)
+	testDB.First(&attB1, attB1ID)
+	if attB1.Status != "completed" || attB1.Score != 2.0 {
+		t.Fatalf("expected worker to auto-grade Student B attempt (completed, score=2.0), got status=%s score=%v", attB1.Status, attB1.Score)
+	}
+	if attA2.Status != "in_progress" {
+		t.Fatalf("expected unexpired attempt attA2 to remain in_progress, got %s", attA2.Status)
 	}
 }

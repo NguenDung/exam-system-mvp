@@ -51,6 +51,26 @@ type ReusableQuestionRow struct {
 	CreatedAt     time.Time
 }
 
+type InProgressAttemptDeadlineRow struct {
+	ID           uint
+	ExamID       uint
+	StartedAt    time.Time
+	ExamDuration int
+	ExamEndTime  time.Time
+}
+
+type ExamQuestionStats struct {
+	Count  int64
+	Points float64
+}
+
+type SubmitAttemptOutcome struct {
+	Attempt               *models.ExamAttempt
+	Exam                  *models.Exam
+	SubmittedAfterGrace   bool
+	UnappliedAnswersCount int
+}
+
 type ExamRepository interface {
 	CreateExam(ctx context.Context, exam *models.Exam) error
 	CloneExamAtomic(ctx context.Context, teacherID, sourceExamID uint, clone *models.Exam) (*models.Exam, error)
@@ -65,12 +85,14 @@ type ExamRepository interface {
 	GetPublishedExams(ctx context.Context, enrolledClassIDs []uint) ([]models.Exam, error)
 	GetPublishedExamsPaginated(ctx context.Context, enrolledClassIDs []uint, page, pageSize int) ([]models.Exam, int64, error)
 	GetAllClassrooms(ctx context.Context) ([]models.Classroom, error)
+	FindClassroomsByIDs(ctx context.Context, ids []uint) ([]models.Classroom, error)
 	FindClassroomByID(ctx context.Context, id uint) (*models.Classroom, error)
 
 	AddQuestionsIfDraft(ctx context.Context, teacherID, examID uint, questions []models.Question) ([]models.Question, error)
 	UpdateQuestionIfDraft(ctx context.Context, teacherID, questionID uint, apply func(*models.Question)) (*models.Question, error)
 	DeleteQuestionIfDraft(ctx context.Context, teacherID, questionID uint) error
 	GetQuestionStats(ctx context.Context, examID uint) (count int64, points float64, err error)
+	GetQuestionStatsByExamIDs(ctx context.Context, examIDs []uint) (map[uint]ExamQuestionStats, error)
 	GetQuestionsByExamID(ctx context.Context, examID uint) ([]models.Question, error)
 	ListReusableExamQuestions(ctx context.Context, teacherID uint, filter ReusableQuestionFilter) ([]ReusableQuestionRow, int64, error)
 	CopyQuestionsToExamIfDraft(ctx context.Context, teacherID, targetExamID uint, sourceQuestionIDs, bankItemIDs []uint) ([]models.Question, error)
@@ -85,18 +107,22 @@ type ExamRepository interface {
 	StartAttemptAtomic(ctx context.Context, examID, studentID uint, confirmed bool, now time.Time) (*models.ExamAttempt, *models.Exam, bool, error)
 	FindAttemptByID(ctx context.Context, id uint) (*models.ExamAttempt, error)
 	FindAttemptByExamAndUser(ctx context.Context, examID, userID uint) (*models.ExamAttempt, error)
+	FindAttemptsByExamIDsAndUser(ctx context.Context, examIDs []uint, userID uint) (map[uint]models.ExamAttempt, error)
 	FindAllInProgressAttempts(ctx context.Context) ([]models.ExamAttempt, error)
+	FindInProgressAttemptDeadlines(ctx context.Context) ([]InProgressAttemptDeadlineRow, error)
+	FindInProgressAttemptsByUserID(ctx context.Context, userID uint) ([]models.ExamAttempt, error)
 	ListAttemptsByExamID(ctx context.Context, examID uint) ([]models.ExamAttempt, error)
 	ListAttemptsByUserID(ctx context.Context, userID uint) ([]models.ExamAttempt, error)
 	ListAttemptsByUserIDPaginated(ctx context.Context, userID uint, page, pageSize int) ([]models.ExamAttempt, int64, error)
 	CountAttemptsByExamID(ctx context.Context, examID uint) (int64, error)
 	CountAttemptsByExamIDs(ctx context.Context, examIDs []uint) (map[uint]int64, error)
+	CountAttemptsByUserIDsForTeacher(ctx context.Context, userIDs []uint, teacherID uint) (map[uint]int, error)
 	UpdateAttemptScoreAtomic(ctx context.Context, teacherID, attemptID uint, score float64, teacherNote string) (*models.ExamAttempt, string, error)
 	ResetAttemptAtomic(ctx context.Context, teacherID, attemptID uint) (studentID uint, examTitle string, err error)
 
 	SaveAnswersAtomic(ctx context.Context, attemptID, studentID uint, answers []models.AttemptAnswer, gracePeriod time.Duration) error
 	RecordViolationAtomic(ctx context.Context, attemptID, studentID uint, maxViolations int) (attempt *models.ExamAttempt, autoSubmitted bool, err error)
-	SubmitAttemptAtomic(ctx context.Context, attemptID, studentID uint, answers []models.AttemptAnswer, gracePeriod time.Duration) (*models.ExamAttempt, *models.Exam, error)
+	SubmitAttemptAtomic(ctx context.Context, attemptID, studentID uint, answers []models.AttemptAnswer, gracePeriod time.Duration) (*SubmitAttemptOutcome, error)
 	GradeAttemptAtomic(ctx context.Context, attemptID uint) (attempt *models.ExamAttempt, graded bool, err error)
 	GetAttemptAnswers(ctx context.Context, attemptID uint) ([]models.AttemptAnswer, error)
 
@@ -600,6 +626,16 @@ func (r *gormExamRepository) GetAllClassrooms(ctx context.Context) ([]models.Cla
 	return classrooms, err
 }
 
+func (r *gormExamRepository) FindClassroomsByIDs(ctx context.Context, ids []uint) ([]models.Classroom, error) {
+	uniqueIDs := dedupUintIDs(ids)
+	if len(uniqueIDs) == 0 {
+		return []models.Classroom{}, nil
+	}
+	var classrooms []models.Classroom
+	err := r.db.WithContext(ctx).Where("id IN ?", uniqueIDs).Find(&classrooms).Error
+	return classrooms, err
+}
+
 func (r *gormExamRepository) FindClassroomByID(ctx context.Context, id uint) (*models.Classroom, error) {
 	var classroom models.Classroom
 	if err := r.db.WithContext(ctx).First(&classroom, id).Error; err != nil {
@@ -730,6 +766,34 @@ func (r *gormExamRepository) GetQuestionStats(ctx context.Context, examID uint) 
 		Select("COUNT(id) AS count, COALESCE(SUM(points), 0) AS points").
 		Scan(&stats).Error
 	return stats.Count, stats.Points, err
+}
+
+func (r *gormExamRepository) GetQuestionStatsByExamIDs(ctx context.Context, examIDs []uint) (map[uint]ExamQuestionStats, error) {
+	uniqueIDs := dedupUintIDs(examIDs)
+	result := make(map[uint]ExamQuestionStats, len(uniqueIDs))
+	if len(uniqueIDs) == 0 {
+		return result, nil
+	}
+	var rows []struct {
+		ExamID uint
+		Count  int64
+		Points float64
+	}
+	err := r.db.WithContext(ctx).Model(&models.Question{}).
+		Select("exam_id, COUNT(id) AS count, COALESCE(SUM(points), 0) AS points").
+		Where("exam_id IN ?", uniqueIDs).
+		Group("exam_id").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		result[row.ExamID] = ExamQuestionStats{
+			Count:  row.Count,
+			Points: row.Points,
+		}
+	}
+	return result, nil
 }
 
 func (r *gormExamRepository) GetQuestionsByExamID(ctx context.Context, examID uint) ([]models.Question, error) {
@@ -1235,9 +1299,48 @@ func (r *gormExamRepository) FindAttemptByExamAndUser(ctx context.Context, examI
 	return &attempt, nil
 }
 
+func (r *gormExamRepository) FindAttemptsByExamIDsAndUser(ctx context.Context, examIDs []uint, userID uint) (map[uint]models.ExamAttempt, error) {
+	uniqueIDs := dedupUintIDs(examIDs)
+	result := make(map[uint]models.ExamAttempt, len(uniqueIDs))
+	if len(uniqueIDs) == 0 {
+		return result, nil
+	}
+	var attempts []models.ExamAttempt
+	if err := r.db.WithContext(ctx).
+		Where("user_id = ? AND exam_id IN ?", userID, uniqueIDs).
+		Find(&attempts).Error; err != nil {
+		return nil, err
+	}
+	for _, a := range attempts {
+		result[a.ExamID] = a
+	}
+	return result, nil
+}
+
 func (r *gormExamRepository) FindAllInProgressAttempts(ctx context.Context) ([]models.ExamAttempt, error) {
 	var attempts []models.ExamAttempt
 	err := r.db.WithContext(ctx).Where("status = ?", "in_progress").Find(&attempts).Error
+	return attempts, err
+}
+
+func (r *gormExamRepository) FindInProgressAttemptDeadlines(ctx context.Context) ([]InProgressAttemptDeadlineRow, error) {
+	var rows []InProgressAttemptDeadlineRow
+	err := r.db.WithContext(ctx).
+		Table("exam_attempts").
+		Select("exam_attempts.id, exam_attempts.exam_id, exam_attempts.started_at, exams.duration AS exam_duration, exams.end_time AS exam_end_time").
+		Joins("JOIN exams ON exams.id = exam_attempts.exam_id").
+		Where("exam_attempts.status = ? AND exams.deleted_at IS NULL", "in_progress").
+		Order("exam_attempts.started_at ASC, exam_attempts.id ASC").
+		Scan(&rows).Error
+	return rows, err
+}
+
+func (r *gormExamRepository) FindInProgressAttemptsByUserID(ctx context.Context, userID uint) ([]models.ExamAttempt, error) {
+	var attempts []models.ExamAttempt
+	err := r.db.WithContext(ctx).
+		Where("user_id = ? AND status = ?", userID, "in_progress").
+		Preload("Exam").
+		Find(&attempts).Error
 	return attempts, err
 }
 
@@ -1303,6 +1406,32 @@ func (r *gormExamRepository) CountAttemptsByExamIDs(ctx context.Context, examIDs
 	return counts, nil
 }
 
+func (r *gormExamRepository) CountAttemptsByUserIDsForTeacher(ctx context.Context, userIDs []uint, teacherID uint) (map[uint]int, error) {
+	uniqueIDs := dedupUintIDs(userIDs)
+	counts := make(map[uint]int, len(uniqueIDs))
+	if len(uniqueIDs) == 0 {
+		return counts, nil
+	}
+	var rows []struct {
+		UserID uint
+		Count  int
+	}
+	err := r.db.WithContext(ctx).
+		Table("exam_attempts").
+		Select("exam_attempts.user_id, COUNT(*) AS count").
+		Joins("JOIN exams ON exams.id = exam_attempts.exam_id").
+		Where("exam_attempts.user_id IN ? AND exams.teacher_id = ? AND exams.deleted_at IS NULL", uniqueIDs, teacherID).
+		Group("exam_attempts.user_id").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		counts[row.UserID] = row.Count
+	}
+	return counts, nil
+}
+
 func (r *gormExamRepository) UpdateAttemptScoreAtomic(
 	ctx context.Context,
 	teacherID, attemptID uint,
@@ -1334,6 +1463,17 @@ func (r *gormExamRepository) UpdateAttemptScoreAtomic(
 		}
 		if existing.Status != "completed" {
 			return apperror.ErrAttemptNotCompleted
+		}
+
+		var maxPoints float64
+		if err := tx.Model(&models.Question{}).
+			Where("exam_id = ?", existing.ExamID).
+			Select("COALESCE(SUM(points), 0)").
+			Scan(&maxPoints).Error; err != nil {
+			return err
+		}
+		if score > maxPoints+1e-6 {
+			return apperror.ErrScoreExceedsMaxPoints.WithArgs(maxPoints)
 		}
 
 		oldScore := existing.Score
@@ -1392,6 +1532,17 @@ func (r *gormExamRepository) ResetAttemptAtomic(ctx context.Context, teacherID, 
 		}
 		if exam.TeacherID != teacherID {
 			return apperror.ErrPermissionDenied
+		}
+
+		now := time.Now()
+		if now.After(exam.EndTime) {
+			return apperror.ErrExamEndedResetForbidden
+		}
+		if attempt.Status == "in_progress" {
+			deadline := computeAttemptDeadline(attempt.StartedAt, exam)
+			if now.Before(deadline) {
+				return apperror.ErrAttemptInProgressResetForbidden
+			}
 		}
 
 		if err := tx.Where("submission_id = ?", attemptID).Delete(&models.Appeal{}).Error; err != nil {
@@ -1581,10 +1732,12 @@ func (r *gormExamRepository) SubmitAttemptAtomic(
 	attemptID, studentID uint,
 	answers []models.AttemptAnswer,
 	gracePeriod time.Duration,
-) (*models.ExamAttempt, *models.Exam, error) {
+) (*SubmitAttemptOutcome, error) {
 	var (
-		attempt models.ExamAttempt
-		exam    models.Exam
+		attempt               models.ExamAttempt
+		exam                  models.Exam
+		submittedAfterGrace   bool
+		unappliedAnswersCount int
 	)
 
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -1623,8 +1776,9 @@ func (r *gormExamRepository) SubmitAttemptAtomic(
 		now := time.Now()
 		deadline := computeAttemptDeadline(attempt.StartedAt, exam)
 		isExpired := now.After(deadline.Add(gracePeriod))
+		submittedAfterGrace = isExpired
 
-		if len(answers) > 0 && !isExpired {
+		if len(answers) > 0 {
 			var validQuestionIDs []uint
 			if err := tx.Model(&models.Question{}).
 				Where("exam_id = ?", attempt.ExamID).
@@ -1635,24 +1789,50 @@ func (r *gormExamRepository) SubmitAttemptAtomic(
 			for _, qID := range validQuestionIDs {
 				validMap[qID] = true
 			}
-			var validRows []models.AttemptAnswer
-			for _, a := range answers {
-				if !validMap[a.QuestionID] {
-					continue
+
+			if !isExpired {
+				var validRows []models.AttemptAnswer
+				for _, a := range answers {
+					if !validMap[a.QuestionID] {
+						continue
+					}
+					validRows = append(validRows, models.AttemptAnswer{
+						AttemptID:    attemptID,
+						QuestionID:   a.QuestionID,
+						ChosenOption: a.ChosenOption,
+						UpdatedAt:    now,
+					})
 				}
-				validRows = append(validRows, models.AttemptAnswer{
-					AttemptID:    attemptID,
-					QuestionID:   a.QuestionID,
-					ChosenOption: a.ChosenOption,
-					UpdatedAt:    now,
-				})
-			}
-			if len(validRows) > 0 {
-				if err := tx.Clauses(clause.OnConflict{
-					Columns:   []clause.Column{{Name: "attempt_id"}, {Name: "question_id"}},
-					DoUpdates: clause.AssignmentColumns([]string{"chosen_option", "updated_at"}),
-				}).Create(&validRows).Error; err != nil {
+				if len(validRows) > 0 {
+					if err := tx.Clauses(clause.OnConflict{
+						Columns:   []clause.Column{{Name: "attempt_id"}, {Name: "question_id"}},
+						DoUpdates: clause.AssignmentColumns([]string{"chosen_option", "updated_at"}),
+					}).Create(&validRows).Error; err != nil {
+						return err
+					}
+				}
+			} else {
+				var existingSaved []models.AttemptAnswer
+				if err := tx.Where("attempt_id = ?", attemptID).Find(&existingSaved).Error; err != nil {
 					return err
+				}
+				savedChoiceByQ := make(map[uint]string, len(existingSaved))
+				for _, sa := range existingSaved {
+					if sa.ChosenOption != nil {
+						savedChoiceByQ[sa.QuestionID] = strings.ToUpper(strings.TrimSpace(*sa.ChosenOption))
+					}
+				}
+				for _, a := range answers {
+					if !validMap[a.QuestionID] {
+						continue
+					}
+					incoming := ""
+					if a.ChosenOption != nil {
+						incoming = strings.ToUpper(strings.TrimSpace(*a.ChosenOption))
+					}
+					if savedChoiceByQ[a.QuestionID] != incoming {
+						unappliedAnswersCount++
+					}
 				}
 			}
 		}
@@ -1660,9 +1840,14 @@ func (r *gormExamRepository) SubmitAttemptAtomic(
 		return gradeClaimedAttemptInTx(tx, &attempt, now)
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return &attempt, &exam, nil
+	return &SubmitAttemptOutcome{
+		Attempt:               &attempt,
+		Exam:                  &exam,
+		SubmittedAfterGrace:   submittedAfterGrace,
+		UnappliedAnswersCount: unappliedAnswersCount,
+	}, nil
 }
 
 func (r *gormExamRepository) GradeAttemptAtomic(ctx context.Context, attemptID uint) (*models.ExamAttempt, bool, error) {

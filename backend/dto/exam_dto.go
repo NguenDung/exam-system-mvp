@@ -223,10 +223,26 @@ type ExamResultItem struct {
 }
 
 type ExamResultsResponse struct {
-	Exam       *models.Exam            `json:"exam"`
-	Statistics ExamResultsStatistics   `json:"statistics"`
-	Stats      ExamResultsStatsSummary `json:"stats"`
-	Results    []ExamResultItem        `json:"results"`
+	Exam        *models.Exam            `json:"exam"`
+	TotalPoints float64                 `json:"total_points"`
+	Statistics  ExamResultsStatistics   `json:"statistics"`
+	Stats       ExamResultsStatsSummary `json:"stats"`
+	Results     []ExamResultItem        `json:"results"`
+}
+
+type TeacherAttemptStudentSummary struct {
+	ID          uint   `json:"id"`
+	FullName    string `json:"full_name"`
+	Email       string `json:"email"`
+	StudentCode string `json:"student_code,omitempty"`
+}
+
+type TeacherAttemptDetailResponse struct {
+	Attempt     *models.ExamAttempt          `json:"attempt"`
+	Student     TeacherAttemptStudentSummary `json:"student"`
+	Exam        *models.Exam                 `json:"exam"`
+	TotalPoints float64                      `json:"total_points"`
+	Answers     []ExamResultAnswerDetail     `json:"answers"`
 }
 
 type StudentListItem struct {

@@ -71,6 +71,18 @@ export default function ExamResultPage() {
         </div>
       )}
 
+      {location.state?.lateSubmissionNotice && (
+        <div className="rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 p-4 text-sm text-amber-900 dark:text-amber-200 space-y-1">
+          <p className="font-bold text-amber-950 dark:text-amber-100">Lưu ý thời điểm nộp bài:</p>
+          <p>{location.state.lateSubmissionNotice}</p>
+          {location.state.unappliedAnswersCount > 0 && (
+            <p className="text-xs text-amber-800 dark:text-amber-300">
+              Có {location.state.unappliedAnswersCount} đáp án gửi kèm lúc nộp trễ không được ghi nhận do đã quá thời gian ân hạn.
+            </p>
+          )}
+        </div>
+      )}
+
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">Kết quả bài thi</h1>

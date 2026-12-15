@@ -5,6 +5,7 @@ import { getServerNowMs } from '../../api/axios';
 import Spinner from '../../components/Spinner';
 import PaginationBar from '../../components/PaginationBar';
 import ReuseQuestionsModal from '../../components/ReuseQuestionsModal';
+import TeacherAttemptDetailModal from '../../components/TeacherAttemptDetailModal';
 import ExamAppealsTab from './ExamAppealsTab';
 import { OPTION_LABELS, parseBulkQuestionsText, formatQuestionsAsJSON } from '../../utils/questionParser';
 
@@ -389,17 +390,22 @@ function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savin
   );
 }
 
-function EditScoreModal({ attempt, onClose, onUpdated }) {
+function EditScoreModal({ attempt, maxPoints, onClose, onUpdated }) {
   const [score, setScore] = useState(attempt.score !== undefined ? attempt.score : 0);
   const [teacherNote, setTeacherNote] = useState(attempt.teacher_note || '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const hasMaxCap = typeof maxPoints === 'number' && !Number.isNaN(maxPoints) && maxPoints > 0;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     const parsedScore = parseFloat(score);
     if (score === '' || Number.isNaN(parsedScore) || parsedScore < 0) {
       setError('Điểm số phải là số không âm');
+      return;
+    }
+    if (hasMaxCap && parsedScore > maxPoints + 1e-6) {
+      setError(`Điểm số không được vượt quá tổng điểm tối đa của đề thi (${maxPoints.toFixed(2)} điểm)`);
       return;
     }
     setLoading(true);
@@ -430,12 +436,17 @@ function EditScoreModal({ attempt, onClose, onUpdated }) {
         </p>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="label">Điểm số mới *</label>
+            <div className="flex items-center justify-between">
+              <label className="label">Điểm số mới *</label>
+              {hasMaxCap && (
+                <span className="text-xs text-slate-500 dark:text-slate-400">Tối đa: {maxPoints.toFixed(2)} điểm</span>
+              )}
+            </div>
             <input
               type="number"
               step="0.01"
               min="0"
-              max="1000"
+              max={hasMaxCap ? maxPoints : 10000}
               value={score}
               onChange={(e) => setScore(e.target.value)}
               className="input"
@@ -946,8 +957,10 @@ export default function TeacherExamDetailPage() {
   const [showReuseModal, setShowReuseModal] = useState(false);
   const [savingToBankId, setSavingToBankId] = useState(null);
   const [editingAttempt, setEditingAttempt] = useState(null);
+  const [viewingAttemptId, setViewingAttemptId] = useState(null);
   const [resettingAttempt, setResettingAttempt] = useState(null);
   const [resetLoading, setResetLoading] = useState(false);
+  const [resetError, setResetError] = useState('');
   const [showDeleteExamModal, setShowDeleteExamModal] = useState(false);
   const [deleteExamLoading, setDeleteExamLoading] = useState(false);
   const [showAuditModal, setShowAuditModal] = useState(false);
@@ -1118,6 +1131,7 @@ export default function TeacherExamDetailPage() {
   const handleResetAttempt = async () => {
     if (!resettingAttempt) return;
     setResetLoading(true);
+    setResetError('');
     try {
       await teacherAPI.resetAttempt(resettingAttempt.attempt_id);
       showToast(`Đã xóa lượt thi của thí sinh ${resettingAttempt.full_name}. Sinh viên có thể thi lại.`);
@@ -1125,7 +1139,9 @@ export default function TeacherExamDetailPage() {
       fetchScores();
       fetchData();
     } catch (err) {
-      showToast(err.response?.data?.error || 'Không thể xóa lượt thi', 'error');
+      const msg = err.response?.data?.error || 'Không thể xóa lượt thi';
+      setResetError(msg);
+      showToast(msg, 'error');
     } finally {
       setResetLoading(false);
     }
@@ -1208,6 +1224,10 @@ export default function TeacherExamDetailPage() {
       : isLiveNow
         ? 'Kỳ thi đang diễn ra: toàn bộ thông tin đề thi và câu hỏi đã bị khóa hoàn toàn. Không thể sửa hay xóa trong lúc ca thi đang mở.'
         : '';
+  const totalExamPoints =
+    scoreData?.total_points !== undefined
+      ? Number(scoreData.total_points)
+      : questions.reduce((sum, question) => sum + Number(question.points || 0), 0);
   const assignedClass = exam.classroom_id ? classes.find((c) => c.id === exam.classroom_id) : null;
   const tabs = [
     { id: 'info', label: 'Thông tin chung' },
@@ -1551,7 +1571,13 @@ export default function TeacherExamDetailPage() {
                       <td className="py-3 px-3 text-xs text-slate-500 max-w-xs truncate">
                         {result.teacher_note || '-'}
                       </td>
-                      <td className="py-3 px-3 text-right space-x-2">
+                      <td className="py-3 px-3 text-right whitespace-nowrap space-x-2">
+                        <button
+                          onClick={() => setViewingAttemptId(result.attempt_id)}
+                          className="btn-secondary btn-sm text-xs py-1 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                        >
+                          Xem bài làm
+                        </button>
                         {result.status === 'completed' && (
                           <button
                             onClick={() => setEditingAttempt(result)}
@@ -1561,8 +1587,13 @@ export default function TeacherExamDetailPage() {
                           </button>
                         )}
                         <button
-                          onClick={() => setResettingAttempt(result)}
-                          className="btn-secondary btn-sm text-xs py-1 text-red-600 hover:bg-red-50 hover:border-red-200"
+                          onClick={() => {
+                            setResetError('');
+                            setResettingAttempt(result);
+                          }}
+                          disabled={isEnded}
+                          title={isEnded ? 'Kỳ thi đã kết thúc, không thể xóa lượt thi' : 'Xóa lượt thi để cho sinh viên thi lại'}
+                          className="btn-secondary btn-sm text-xs py-1 text-red-600 hover:bg-red-50 hover:border-red-200 disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           Cho thi lại
                         </button>
@@ -1674,10 +1705,19 @@ export default function TeacherExamDetailPage() {
         />
       )}
 
+      {/* Modal: View Student Attempt Detail */}
+      {viewingAttemptId && (
+        <TeacherAttemptDetailModal
+          attemptId={viewingAttemptId}
+          onClose={() => setViewingAttemptId(null)}
+        />
+      )}
+
       {/* Modal: Edit Score */}
       {editingAttempt && (
         <EditScoreModal
           attempt={editingAttempt}
+          maxPoints={totalExamPoints}
           onClose={() => setEditingAttempt(null)}
           onUpdated={() => {
             showToast('Đã cập nhật điểm thi thành công');
@@ -1695,10 +1735,15 @@ export default function TeacherExamDetailPage() {
               Bạn có chắc chắn muốn xóa toàn bộ câu trả lời và kết quả lượt thi của thí sinh{' '}
               <span className="font-semibold text-slate-900">{resettingAttempt.full_name}</span>?
             </p>
-            <p className="text-xs text-slate-500 bg-slate-50 p-2.5 rounded border border-slate-200">
+            <p className="text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded border border-slate-200 dark:border-slate-700">
               Sau khi xóa, sinh viên sẽ được làm lại bài thi từ đầu như một lượt thi hoàn toàn mới.
             </p>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            {resetError && (
+              <div className="rounded bg-red-50 dark:bg-rose-950/40 p-3 text-xs text-red-700 dark:text-rose-300 border border-red-200 dark:border-rose-800">
+                {resetError}
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => setResettingAttempt(null)}

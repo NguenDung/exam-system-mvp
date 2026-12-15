@@ -1,39 +1,50 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { getServerNowMs } from '../../api/axios';
 import { studentAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 
 const OPTIONS = ['A', 'B', 'C', 'D'];
 const OPTION_FIELDS = { A: 'option_a', B: 'option_b', C: 'option_c', D: 'option_d' };
 const inFlightStarts = new Map();
+const BLUR_VIOLATION_GRACE_MS = 1500;
 
-function CountdownTimer({ seconds, onExpire, onWarning }) {
+function CountdownTimer({ seconds, deadlineMs, onExpire, onWarning }) {
   const [remaining, setRemaining] = useState(Math.max(0, seconds));
-  const deadlineRef = useRef(Date.now() + Math.max(0, seconds) * 1000);
+  const deadlineRef = useRef(null);
   const expiredRef = useRef(false);
   const warnedRef = useRef(false);
+  const onExpireRef = useRef(onExpire);
+  const onWarningRef = useRef(onWarning);
+
+  useEffect(() => {
+    onExpireRef.current = onExpire;
+    onWarningRef.current = onWarning;
+  }, [onExpire, onWarning]);
 
   useEffect(() => {
     const safeSec = Math.max(0, seconds);
-    deadlineRef.current = Date.now() + safeSec * 1000;
-    setRemaining(safeSec);
+    const computedDeadline =
+      typeof deadlineMs === 'number' && !Number.isNaN(deadlineMs)
+        ? deadlineMs
+        : getServerNowMs() + safeSec * 1000;
+    deadlineRef.current = computedDeadline;
     expiredRef.current = false;
     warnedRef.current = false;
-  }, [seconds]);
 
-  useEffect(() => {
     const syncRemaining = () => {
-      const next = Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000));
+      if (deadlineRef.current === null) return;
+      const next = Math.max(0, Math.ceil((deadlineRef.current - getServerNowMs()) / 1000));
       setRemaining(next);
       if (next > 0 && next <= 60 && !warnedRef.current) {
         warnedRef.current = true;
-        onWarning(true);
+        onWarningRef.current(true);
       }
       if (next <= 0 && !expiredRef.current) {
         expiredRef.current = true;
-        onWarning(false);
-        onExpire();
+        onWarningRef.current(false);
+        onExpireRef.current();
       }
     };
 
@@ -44,7 +55,7 @@ function CountdownTimer({ seconds, onExpire, onWarning }) {
       clearInterval(id);
       document.removeEventListener('visibilitychange', syncRemaining);
     };
-  }, [seconds, onExpire, onWarning]);
+  }, [seconds, deadlineMs]);
 
   const h = Math.floor(remaining / 3600);
   const m = Math.floor((remaining % 3600) / 60);
@@ -165,6 +176,7 @@ export default function ExamTakingPage() {
   const [currentIndex, setCurrentIndex] = useState(0);
 
   const [remainingSeconds, setRemainingSeconds] = useState(0);
+  const [serverDeadlineMs, setServerDeadlineMs] = useState(null);
   const [saveStatus, setSaveStatus] = useState('');
   const [showConfirm, setShowConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -177,11 +189,28 @@ export default function ExamTakingPage() {
 
   const saveStatusTimerRef = useRef(null);
   const autoSaveTimerRef = useRef(null);
+  const debounceTimerRef = useRef(null);
+  const dirtyAnswersRef = useRef(new Map());
+  const isFlushingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const attemptRef = useRef(attempt);
+  const submittingRef = useRef(submitting);
   const answersRef = useRef(answers);
   const autoSubmittedRef = useRef(false);
   const lastViolationReportRef = useRef(0);
   const saveSeqRef = useRef(0);
-  answersRef.current = answers;
+
+  useEffect(() => {
+    attemptRef.current = attempt;
+  }, [attempt]);
+
+  useEffect(() => {
+    submittingRef.current = submitting;
+  }, [submitting]);
+
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
 
   const getAnswerCacheKey = useCallback(
     (attemptId) => `exam_attempt_${user?.id || 'anon'}_${attemptId}_answers`,
@@ -230,15 +259,27 @@ export default function ExamTakingPage() {
         return;
       }
 
+      attemptRef.current = data.attempt;
       setAttempt(data.attempt);
       setViolationCount(data.attempt?.violation_count || 0);
       setQuestions(data.questions || []);
-      setRemainingSeconds(Math.max(0, data.remaining_seconds));
+      const safeRemaining = Math.max(0, data.remaining_seconds || 0);
+      setRemainingSeconds(safeRemaining);
+      const startedMs = Date.parse(data.attempt?.started_at);
+      const endMs = Date.parse(data.end_time);
+      const durationMs = Number(data.duration || 0) * 60 * 1000;
+      if (!Number.isNaN(startedMs) && !Number.isNaN(endMs) && durationMs > 0) {
+        setServerDeadlineMs(Math.min(startedMs + durationMs, endMs));
+      } else {
+        setServerDeadlineMs(getServerNowMs() + safeRemaining * 1000);
+      }
 
-      const savedMap = {};
+      const serverMap = {};
       (data.saved_answers || []).forEach((a) => {
-        if (a.chosen_option) savedMap[a.question_id] = a.chosen_option;
+        if (a.chosen_option) serverMap[a.question_id] = a.chosen_option;
       });
+      const savedMap = { ...serverMap };
+      dirtyAnswersRef.current.clear();
 
       // Reconcile server answers with local offline cache in case previous requests failed.
       if (data.attempt?.id) {
@@ -248,7 +289,16 @@ export default function ExamTakingPage() {
             localStorage.getItem(`exam_attempt_${data.attempt.id}_answers`);
           if (localRaw) {
             const localParsed = JSON.parse(localRaw);
-            Object.assign(savedMap, localParsed);
+            Object.entries(localParsed).forEach(([qId, opt]) => {
+              if (!opt) return;
+              savedMap[qId] = opt;
+              if (serverMap[qId] !== opt) {
+                const numericId = parseInt(qId, 10);
+                if (!Number.isNaN(numericId)) {
+                  dirtyAnswersRef.current.set(numericId, opt);
+                }
+              }
+            });
           }
           const flagRaw = localStorage.getItem(getFlagCacheKey(data.attempt.id));
           if (flagRaw) {
@@ -259,6 +309,7 @@ export default function ExamTakingPage() {
         }
       }
 
+      answersRef.current = savedMap;
       setAnswers(savedMap);
     } catch (err) {
       if (err.response?.status === 428) {
@@ -281,60 +332,141 @@ export default function ExamTakingPage() {
     loadExam(false);
   }, [loadExam]);
 
-  const saveAnswersToServer = useCallback(async (answerMap) => {
-    if (!attempt || submitting || autoSubmittedRef.current) return;
-    const answersArray = Object.entries(answerMap).map(([qId, opt]) => ({
-      question_id: parseInt(qId, 10),
-      chosen_option: opt,
-    }));
-    if (answersArray.length === 0) return;
-    const seq = ++saveSeqRef.current;
-    setSaveStatus('saving');
+  const flushDirtyAnswers = useCallback(async () => {
+    if (isFlushingRef.current) return;
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
+    isFlushingRef.current = true;
+    let didSend = false;
     try {
-      await studentAPI.saveAnswers(attempt.id, { answers: answersArray });
-      if (seq === saveSeqRef.current) {
-        setSaveStatus('saved');
-      }
-    } catch (err) {
-      const payload = err.response?.data;
-      const alreadySubmitted =
-        payload?.auto_submitted ||
-        payload?.attempt?.status === 'completed' ||
-        (err.response?.status === 409 &&
-          (payload?.code === 'EXAM_ALREADY_SUBMITTED' || payload?.code === 'EXAM_SUBMISSION_WINDOW_CLOSED'));
-      if (alreadySubmitted) {
-        autoSubmittedRef.current = true;
-        clearAttemptCache(payload?.attempt?.id || attempt.id);
-        navigate(`/student/attempts/${payload?.attempt?.id || attempt.id}/result`, { replace: true });
-        return;
-      }
-      if (seq === saveSeqRef.current) {
-        setSaveStatus('error');
+      while (
+        mountedRef.current &&
+        attemptRef.current?.id &&
+        !submittingRef.current &&
+        !autoSubmittedRef.current &&
+        dirtyAnswersRef.current.size > 0
+      ) {
+        const currentAttemptId = attemptRef.current.id;
+        const snapshot = Array.from(dirtyAnswersRef.current.entries());
+        for (const [qId, opt] of snapshot) {
+          if (dirtyAnswersRef.current.get(qId) === opt) {
+            dirtyAnswersRef.current.delete(qId);
+          }
+        }
+
+        const batch = snapshot.map(([qId, opt]) => ({
+          question_id: Number(qId),
+          chosen_option: opt,
+        }));
+        if (batch.length === 0) break;
+
+        didSend = true;
+        const seq = ++saveSeqRef.current;
+        setSaveStatus('saving');
+
+        try {
+          await studentAPI.saveAnswers(currentAttemptId, { answers: batch });
+          if (mountedRef.current && seq === saveSeqRef.current && dirtyAnswersRef.current.size === 0) {
+            setSaveStatus('saved');
+          }
+        } catch (err) {
+          // If the page already unmounted or doSubmit already submitted the exam,
+          // ignore stale in-flight save errors so we never overwrite result navigation state.
+          if (!mountedRef.current || autoSubmittedRef.current) {
+            return;
+          }
+          const payload = err.response?.data;
+          const alreadySubmitted =
+            payload?.auto_submitted ||
+            payload?.attempt?.status === 'completed' ||
+            (err.response?.status === 409 &&
+              (payload?.code === 'EXAM_ALREADY_SUBMITTED' || payload?.code === 'EXAM_SUBMISSION_WINDOW_CLOSED'));
+          if (alreadySubmitted) {
+            autoSubmittedRef.current = true;
+            dirtyAnswersRef.current.clear();
+            clearAttemptCache(payload?.attempt?.id || currentAttemptId);
+            navigate(`/student/attempts/${payload?.attempt?.id || currentAttemptId}/result`, { replace: true });
+            return;
+          }
+          // Re-queue only entries not superseded by newer clicks during the failed request.
+          for (const [qId, opt] of snapshot) {
+            if (!dirtyAnswersRef.current.has(qId)) {
+              dirtyAnswersRef.current.set(qId, opt);
+            }
+          }
+          if (mountedRef.current && seq === saveSeqRef.current) {
+            setSaveStatus('error');
+          }
+          break;
+        }
       }
     } finally {
-      if (saveStatusTimerRef.current) clearTimeout(saveStatusTimerRef.current);
-      saveStatusTimerRef.current = setTimeout(() => setSaveStatus(''), 2500);
+      isFlushingRef.current = false;
+      if (didSend) {
+        if (saveStatusTimerRef.current) clearTimeout(saveStatusTimerRef.current);
+        saveStatusTimerRef.current = setTimeout(() => {
+          if (mountedRef.current) setSaveStatus('');
+        }, 2500);
+      }
     }
-  }, [attempt, submitting, navigate, clearAttemptCache]);
+  }, [navigate, clearAttemptCache]);
+
+  const scheduleFlush = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = null;
+      flushDirtyAnswers();
+    }, 250);
+  }, [flushDirtyAnswers]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (saveStatusTimerRef.current) {
         clearTimeout(saveStatusTimerRef.current);
+      }
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
       }
     };
   }, []);
 
   useEffect(() => {
-    if (!attempt) return;
+    if (!attempt?.id) return;
+    // Flush any unsynced answers restored from localStorage after reload.
+    if (dirtyAnswersRef.current.size > 0) {
+      flushDirtyAnswers();
+    }
+    const handleOnline = () => {
+      if (dirtyAnswersRef.current.size > 0) {
+        flushDirtyAnswers();
+      }
+    };
+    window.addEventListener('online', handleOnline);
     autoSaveTimerRef.current = setInterval(() => {
-      saveAnswersToServer(answersRef.current);
-    }, 60000);
-    return () => clearInterval(autoSaveTimerRef.current);
-  }, [attempt, saveAnswersToServer]);
+      if (dirtyAnswersRef.current.size > 0) {
+        flushDirtyAnswers();
+      }
+    }, 30000);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      clearInterval(autoSaveTimerRef.current);
+    };
+  }, [attempt?.id, flushDirtyAnswers]);
 
   const handleSelectAnswer = (questionId, option) => {
+    const numericId = Number(questionId);
+    const unchanged = answersRef.current[questionId] === option && !dirtyAnswersRef.current.has(numericId);
+    if (unchanged) return;
+
     const newAnswers = { ...answersRef.current, [questionId]: option };
+    answersRef.current = newAnswers;
     setAnswers(newAnswers);
     if (attempt?.id) {
       try {
@@ -343,7 +475,8 @@ export default function ExamTakingPage() {
         console.warn('Không thể ghi localStorage cache:', e);
       }
     }
-    saveAnswersToServer(newAnswers);
+    dirtyAnswersRef.current.set(numericId, option);
+    scheduleFlush();
   };
 
   const toggleFlag = (questionId) => {
@@ -404,28 +537,57 @@ export default function ExamTakingPage() {
   useEffect(() => {
     if (!attempt || attempt.status === 'completed') return;
 
+    let blurTimer = null;
+    const clearBlurTimer = () => {
+      if (blurTimer) {
+        clearTimeout(blurTimer);
+        blurTimer = null;
+      }
+    };
+
     const handleVisibilityChange = () => {
       if (document.hidden) {
+        clearBlurTimer();
         reportViolation('visibilitychange');
       }
     };
 
     const handleBlur = () => {
-      reportViolation('blur');
+      // Wait briefly before flagging blur so transient OS notifications or
+      // accidental clicks back to the exam window do not cause false strikes.
+      clearBlurTimer();
+      blurTimer = setTimeout(() => {
+        blurTimer = null;
+        if (!document.hidden && !document.hasFocus()) {
+          reportViolation('blur');
+        }
+      }, BLUR_VIOLATION_GRACE_MS);
+    };
+
+    const handleFocus = () => {
+      clearBlurTimer();
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('blur', handleBlur);
+    window.addEventListener('focus', handleFocus);
 
     return () => {
+      clearBlurTimer();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('focus', handleFocus);
     };
   }, [attempt, reportViolation]);
 
   const doSubmit = useCallback(async (finalAnswers) => {
     if (!attempt || submitting || autoSubmittedRef.current) return;
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
     autoSubmittedRef.current = true;
+    submittingRef.current = true;
     setSubmitting(true);
     setShowConfirm(false);
     setShowTimeWarning(false);
@@ -450,9 +612,18 @@ export default function ExamTakingPage() {
     }));
     try {
       const { data } = await studentAPI.submitExam(attempt.id, { answers: answersArray });
+      dirtyAnswersRef.current.clear();
       clearAttemptCache(attempt.id);
       const resultId = data?.attempt?.id || attempt.id;
-      navigate(`/student/attempts/${resultId}/result`, { replace: true });
+      const navState = data?.submitted_after_grace
+        ? {
+            lateSubmissionNotice:
+              data.message ||
+              'Đã quá thời gian nộp bài cho phép; bài thi đã được chấm theo các đáp án đã lưu trước khi hết giờ.',
+            unappliedAnswersCount: data.unapplied_answers_count || 0,
+          }
+        : undefined;
+      navigate(`/student/attempts/${resultId}/result`, { replace: true, state: navState });
     } catch (err) {
       const payload = err.response?.data;
       const alreadyDone =
@@ -461,6 +632,7 @@ export default function ExamTakingPage() {
         (err.response?.status === 409 &&
           (payload?.code === 'EXAM_ALREADY_SUBMITTED' || payload?.code === 'EXAM_SUBMISSION_WINDOW_CLOSED'));
       if (alreadyDone) {
+        dirtyAnswersRef.current.clear();
         clearAttemptCache(payload?.attempt?.id || attempt.id);
         navigate(`/student/attempts/${payload?.attempt?.id || attempt.id}/result`, { replace: true });
         return;
@@ -468,6 +640,7 @@ export default function ExamTakingPage() {
       setSubmitError(payload?.error || 'Nộp bài không thành công. Dữ liệu đã được giữ lại, vui lòng thử lại.');
       setTimeout(() => setSubmitError(''), 6000);
       autoSubmittedRef.current = false;
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }, [attempt, submitting, navigate, clearAttemptCache, getAnswerCacheKey]);
@@ -488,9 +661,9 @@ export default function ExamTakingPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-100 flex flex-col items-center justify-center gap-3">
+      <div className="min-h-screen bg-slate-100 dark:bg-slate-950 flex flex-col items-center justify-center gap-3">
         <Spinner size="lg" />
-        <p className="text-slate-500 text-sm">Đang kết nối vào phòng thi...</p>
+        <p className="text-slate-500 dark:text-slate-400 text-sm">Đang kết nối vào phòng thi...</p>
       </div>
     );
   }
@@ -538,8 +711,8 @@ export default function ExamTakingPage() {
 
   if (!currentQuestion) {
     return (
-      <div className="min-h-screen bg-slate-100 flex flex-col items-center justify-center gap-3 p-4">
-        <p className="text-slate-600">Đề thi chưa có câu hỏi nào để hiển thị.</p>
+      <div className="min-h-screen bg-slate-100 dark:bg-slate-950 flex flex-col items-center justify-center gap-3 p-4">
+        <p className="text-slate-600 dark:text-slate-300">Đề thi chưa có câu hỏi nào để hiển thị.</p>
         <button onClick={() => navigate('/student')} className="btn-secondary btn-sm">Quay lại trang chủ</button>
       </div>
     );
@@ -549,7 +722,7 @@ export default function ExamTakingPage() {
   const isCurrentFlagged = !!flagged[currentQuestion.id];
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 pb-12">
+    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-12">
       {submitError && (
         <div className="fixed top-4 right-4 z-50 px-4 py-2.5 rounded-md shadow-lg text-white text-sm font-medium bg-red-700">
           {submitError}
@@ -577,6 +750,7 @@ export default function ExamTakingPage() {
             {attempt && (
               <CountdownTimer
                 seconds={remainingSeconds}
+                deadlineMs={serverDeadlineMs}
                 onExpire={handleTimerExpire}
                 onWarning={handleOneMinuteWarning}
               />
@@ -749,14 +923,14 @@ export default function ExamTakingPage() {
               </div>
 
               {/* Summary Stats */}
-              <div className="space-y-1.5 text-xs text-slate-500 bg-slate-50 p-3 rounded mb-4">
+              <div className="space-y-1.5 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700 p-3 rounded mb-4">
                 <div className="flex justify-between">
                   <span>Tiến độ:</span>
-                  <span className="font-semibold text-slate-800">{answeredCount} / {totalCount} ({Math.round((answeredCount / (totalCount || 1)) * 100)}%)</span>
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">{answeredCount} / {totalCount} ({Math.round((answeredCount / (totalCount || 1)) * 100)}%)</span>
                 </div>
                 <div className="flex justify-between">
                   <span>Số câu đặt cờ:</span>
-                  <span className="font-semibold text-amber-700">{flaggedCount}</span>
+                  <span className="font-semibold text-amber-700 dark:text-amber-400">{flaggedCount}</span>
                 </div>
               </div>
 

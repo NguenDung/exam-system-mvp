@@ -1369,6 +1369,49 @@ const docTemplate = `{
             }
         },
         "/api/teacher/attempts/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Teacher Results \u0026 Audit"
+                ],
+                "summary": "Xem chi tiết từng câu hỏi và đáp án bài làm của sinh viên",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID lượt thi",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.TeacherAttemptDetailResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            },
             "delete": {
                 "security": [
                     {
@@ -1406,6 +1449,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/dto.ErrorResponse"
                         }
@@ -1475,6 +1524,12 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
                         "schema": {
                             "$ref": "#/definitions/dto.ErrorResponse"
                         }
@@ -1811,6 +1866,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/dto.ErrorResponse"
                         }
@@ -3435,6 +3496,12 @@ const docTemplate = `{
                 },
                 "message": {
                     "type": "string"
+                },
+                "submitted_after_grace": {
+                    "type": "boolean"
+                },
+                "unapplied_answers_count": {
+                    "type": "integer"
                 }
             }
         },
@@ -4103,6 +4170,9 @@ const docTemplate = `{
                 },
                 "stats": {
                     "$ref": "#/definitions/dto.ExamResultsStatsSummary"
+                },
+                "total_points": {
+                    "type": "number"
                 }
             }
         },
@@ -5289,6 +5359,46 @@ const docTemplate = `{
                 },
                 "pagination": {
                     "$ref": "#/definitions/dto.PaginationMeta"
+                }
+            }
+        },
+        "dto.TeacherAttemptDetailResponse": {
+            "type": "object",
+            "properties": {
+                "answers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.ExamResultAnswerDetail"
+                    }
+                },
+                "attempt": {
+                    "$ref": "#/definitions/models.ExamAttempt"
+                },
+                "exam": {
+                    "$ref": "#/definitions/models.Exam"
+                },
+                "student": {
+                    "$ref": "#/definitions/dto.TeacherAttemptStudentSummary"
+                },
+                "total_points": {
+                    "type": "number"
+                }
+            }
+        },
+        "dto.TeacherAttemptStudentSummary": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "full_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "student_code": {
+                    "type": "string"
                 }
             }
         },

@@ -54,8 +54,10 @@ type QuestionEnvelope struct {
 }
 
 type AttemptEnvelope struct {
-	Message string              `json:"message,omitempty"`
-	Attempt *models.ExamAttempt `json:"attempt"`
+	Message               string              `json:"message,omitempty"`
+	Attempt               *models.ExamAttempt `json:"attempt"`
+	SubmittedAfterGrace   bool                `json:"submitted_after_grace,omitempty"`
+	UnappliedAnswersCount int                 `json:"unapplied_answers_count,omitempty"`
 }
 
 type AuditLogsResponse struct {

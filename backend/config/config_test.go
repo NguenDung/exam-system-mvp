@@ -87,8 +87,8 @@ func TestLoadFromEnv_Defaults(t *testing.T) {
 		cfg.RateLimit.LookupMax != 15 || cfg.RateLimit.LookupWindow != time.Minute {
 		t.Errorf("unexpected RateLimit defaults: %+v", cfg.RateLimit)
 	}
-	if cfg.Worker.AutoSubmitInterval != time.Second {
-		t.Errorf("Worker.AutoSubmitInterval = %v, want 1s", cfg.Worker.AutoSubmitInterval)
+	if cfg.Worker.AutoSubmitInterval != 5*time.Second {
+		t.Errorf("Worker.AutoSubmitInterval = %v, want 5s", cfg.Worker.AutoSubmitInterval)
 	}
 	if cfg.Log.Level != "info" || cfg.Log.Format != "json" {
 		t.Errorf("unexpected Log defaults: %+v", cfg.Log)
@@ -111,7 +111,7 @@ func TestLoadFromEnv_CustomValues(t *testing.T) {
 	t.Setenv("RATE_LIMIT_LOGIN_WINDOW_SECONDS", "120")
 	t.Setenv("RATE_LIMIT_LOOKUP_MAX", "30")
 	t.Setenv("RATE_LIMIT_LOOKUP_WINDOW_SECONDS", "90")
-	t.Setenv("AUTO_SUBMIT_INTERVAL_SECONDS", "5")
+	t.Setenv("AUTO_SUBMIT_INTERVAL_SECONDS", "10")
 	t.Setenv("LOG_LEVEL", "DEBUG")
 	t.Setenv("LOG_FORMAT", "TEXT")
 
@@ -137,8 +137,8 @@ func TestLoadFromEnv_CustomValues(t *testing.T) {
 		cfg.RateLimit.LookupMax != 30 || cfg.RateLimit.LookupWindow != 90*time.Second {
 		t.Errorf("unexpected RateLimit config: %+v", cfg.RateLimit)
 	}
-	if cfg.Worker.AutoSubmitInterval != 5*time.Second {
-		t.Errorf("Worker.AutoSubmitInterval = %v, want 5s", cfg.Worker.AutoSubmitInterval)
+	if cfg.Worker.AutoSubmitInterval != 10*time.Second {
+		t.Errorf("Worker.AutoSubmitInterval = %v, want 10s", cfg.Worker.AutoSubmitInterval)
 	}
 	if cfg.Log.Level != "debug" || cfg.Log.Format != "text" {
 		t.Errorf("unexpected Log config: %+v", cfg.Log)

@@ -127,7 +127,7 @@ type ExamAttempt struct {
 	ID             uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	ExamID         uint       `gorm:"not null;index" json:"exam_id"`
 	UserID         uint       `gorm:"not null;index" json:"user_id"`
-	Status         string     `gorm:"not null;default:'in_progress';size:20" json:"status"`
+	Status         string     `gorm:"not null;default:'in_progress';size:20;index" json:"status"`
 	Score          float64    `gorm:"not null;default:0;type:decimal(8,2)" json:"score"`
 	TeacherNote    string     `gorm:"type:text" json:"teacher_note"`
 	ViolationCount int        `gorm:"not null;default:0" json:"violation_count"`

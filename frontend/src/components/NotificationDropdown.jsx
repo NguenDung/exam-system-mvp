@@ -2,6 +2,9 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { notificationAPI } from '../api/endpoints';
 
+const NOTIFICATION_POLL_INTERVAL_MS = 30000;
+const NOTIFICATION_MIN_REFETCH_GAP_MS = 5000;
+
 export default function NotificationDropdown() {
   const [isOpen, setIsOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
@@ -12,10 +15,19 @@ export default function NotificationDropdown() {
   const [loading, setLoading] = useState(false);
   const dropdownRef = useRef(null);
   const mutationVersionRef = useRef(0);
+  const lastFetchAtRef = useRef(0);
+  const isFetchingRef = useRef(false);
   const navigate = useNavigate();
   const location = useLocation();
 
-  const fetchNotifications = useCallback(async () => {
+  const fetchNotifications = useCallback(async ({ force = false } = {}) => {
+    if (isFetchingRef.current) return;
+    const now = Date.now();
+    if (!force && now - lastFetchAtRef.current < NOTIFICATION_MIN_REFETCH_GAP_MS) {
+      return;
+    }
+    isFetchingRef.current = true;
+    lastFetchAtRef.current = now;
     const startVersion = mutationVersionRef.current;
     try {
       const { data } = await notificationAPI.getAll({ page: 1, page_size: 20 });
@@ -27,6 +39,8 @@ export default function NotificationDropdown() {
       setTotalPages(data.pagination?.total_pages || 1);
     } catch {
       // Keep previous state when background polling fails.
+    } finally {
+      isFetchingRef.current = false;
     }
   }, []);
 
@@ -56,9 +70,24 @@ export default function NotificationDropdown() {
   };
 
   useEffect(() => {
-    fetchNotifications();
-    const interval = setInterval(fetchNotifications, 5000);
-    return () => clearInterval(interval);
+    fetchNotifications({ force: true });
+    const interval = setInterval(() => {
+      if (!document.hidden) {
+        fetchNotifications();
+      }
+    }, NOTIFICATION_POLL_INTERVAL_MS);
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        fetchNotifications();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [fetchNotifications]);
 
   useEffect(() => {
@@ -83,7 +112,7 @@ export default function NotificationDropdown() {
 
   const handleToggle = () => {
     if (!isOpen) {
-      fetchNotifications();
+      fetchNotifications({ force: true });
     }
     setIsOpen((prev) => !prev);
   };

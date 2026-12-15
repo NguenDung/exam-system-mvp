@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -204,5 +207,212 @@ func TestIPRateLimit_DisabledBypassesLimit(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("req %d expected 200 when disabled=true, got %d", i+1, w.Code)
 		}
+	}
+}
+
+func TestLoginRateLimit_SharedNATAllowsDistinctStudentsAndBlocksBruteForce(t *testing.T) {
+	gin.SetMode(gin.ReleaseMode)
+	defer gin.SetMode(gin.TestMode)
+
+	r := gin.New()
+	r.POST("/login", LoginRateLimit(2, time.Minute, false), func(c *gin.Context) {
+		var body struct {
+			Email    string `json:"email"`
+			Password string `json:"password"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"email": body.Email, "password": body.Password})
+	})
+
+	natAddr := "203.0.113.10:50000"
+
+	// 1. 30 distinct students behind the same campus NAT IP all pass and body stays intact.
+	for i := 1; i <= 30; i++ {
+		email := fmt.Sprintf("student%d@school.edu", i)
+		payload := fmt.Sprintf(`{"email":%q,"password":"secret-%d"}`, email, i)
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = natAddr
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("student %d behind shared NAT got %d, want 200", i, w.Code)
+		}
+		var resp map[string]string
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("student %d invalid json response: %v", i, err)
+		}
+		if resp["email"] != email || resp["password"] != fmt.Sprintf("secret-%d", i) {
+			t.Fatalf("student %d body was corrupted by rate limiter: %+v", i, resp)
+		}
+	}
+
+	// 2. Repeated brute-force against a single email (case/whitespace variants) hits 429 on #3.
+	variants := []string{"Victim@School.EDU", " victim@school.edu ", "victim@school.edu"}
+	for i, v := range variants {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(fmt.Sprintf(`{"email":%q,"password":"bad"}`, v)))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = natAddr
+		r.ServeHTTP(w, req)
+		if i < 2 && w.Code != http.StatusOK {
+			t.Fatalf("attempt %d for victim got %d, want 200", i+1, w.Code)
+		}
+		if i == 2 && w.Code != http.StatusTooManyRequests {
+			t.Fatalf("attempt 3 for victim got %d, want 429", w.Code)
+		}
+	}
+
+	// 3. Another student on the same NAT IP is still unaffected after victim is rate-limited.
+	wInnocent := httptest.NewRecorder()
+	reqInnocent := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(`{"email":"innocent@school.edu","password":"ok"}`))
+	reqInnocent.Header.Set("Content-Type", "application/json")
+	reqInnocent.RemoteAddr = natAddr
+	r.ServeHTTP(wInnocent, reqInnocent)
+	if wInnocent.Code != http.StatusOK {
+		t.Fatalf("innocent student behind same NAT got %d, want 200", wInnocent.Code)
+	}
+
+	// 4. Requests without a valid email fall back to strict per-IP limit (2 allowed, 3rd -> 429).
+	for i := 0; i < 3; i++ {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(`not-json`))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "203.0.113.11:50001"
+		r.ServeHTTP(w, req)
+		if i < 2 && w.Code == http.StatusTooManyRequests {
+			t.Fatalf("malformed req %d unexpectedly rate-limited", i+1)
+		}
+		if i == 2 && w.Code != http.StatusTooManyRequests {
+			t.Fatalf("malformed req 3 expected 429, got %d", w.Code)
+		}
+	}
+}
+
+func TestUserOrIPRateLimit_IsolatesUsersBehindSharedNAT(t *testing.T) {
+	gin.SetMode(gin.ReleaseMode)
+	defer gin.SetMode(gin.TestMode)
+
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		if raw := c.GetHeader("X-Test-User-ID"); raw != "" {
+			if uid, err := strconv.ParseUint(raw, 10, 64); err == nil {
+				c.Set("user_id", uint(uid))
+			}
+		}
+		c.Next()
+	})
+	r.GET("/lookup", UserOrIPRateLimit(2, time.Minute, false), func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
+
+	natAddr := "198.51.100.20:40000"
+
+	// User 101 hits 429 on 3rd request
+	for i := 0; i < 3; i++ {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/lookup?code=EXAM1", nil)
+		req.RemoteAddr = natAddr
+		req.Header.Set("X-Test-User-ID", "101")
+		r.ServeHTTP(w, req)
+		if i < 2 && w.Code != http.StatusOK {
+			t.Fatalf("user 101 req %d got %d, want 200", i+1, w.Code)
+		}
+		if i == 2 && w.Code != http.StatusTooManyRequests {
+			t.Fatalf("user 101 req 3 got %d, want 429", w.Code)
+		}
+	}
+
+	// User 102 behind the exact same NAT IP still gets full quota of 2
+	for i := 0; i < 2; i++ {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/lookup?code=EXAM1", nil)
+		req.RemoteAddr = natAddr
+		req.Header.Set("X-Test-User-ID", "102")
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("user 102 req %d behind same NAT got %d, want 200", i+1, w.Code)
+		}
+	}
+
+	// Unauthenticated requests fall back to IP bucket
+	for i := 0; i < 3; i++ {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/lookup?code=EXAM1", nil)
+		req.RemoteAddr = "198.51.100.21:40001"
+		r.ServeHTTP(w, req)
+		if i < 2 && w.Code != http.StatusOK {
+			t.Fatalf("anon req %d got %d, want 200", i+1, w.Code)
+		}
+		if i == 2 && w.Code != http.StatusTooManyRequests {
+			t.Fatalf("anon req 3 got %d, want 429", w.Code)
+		}
+	}
+}
+
+func TestRateLimiter_NoGoroutineLeakAndLazyCleanup(t *testing.T) {
+	before := runtime.NumGoroutine()
+	for i := 0; i < 50; i++ {
+		_ = IPRateLimit(10, time.Minute, false)
+		_ = LoginRateLimit(10, time.Minute, false)
+		_ = UserOrIPRateLimit(10, time.Minute, false)
+	}
+	after := runtime.NumGoroutine()
+	if after > before+5 {
+		t.Fatalf("constructing rate limiters leaked goroutines: before=%d after=%d", before, after)
+	}
+
+	rl := newIPRateLimiter(2, 20*time.Millisecond)
+	if !rl.allow("stale-key") {
+		t.Fatal("expected first call for stale-key to pass")
+	}
+	time.Sleep(50 * time.Millisecond)
+	if !rl.allow("fresh-key") {
+		t.Fatal("expected first call for fresh-key to pass")
+	}
+
+	rl.mu.Lock()
+	_, staleExists := rl.history["stale-key"]
+	_, freshExists := rl.history["fresh-key"]
+	rl.mu.Unlock()
+
+	if staleExists {
+		t.Fatal("expected lazy cleanup to evict expired stale-key")
+	}
+	if !freshExists {
+		t.Fatal("expected fresh-key to remain in history")
+	}
+}
+
+func TestLoginRateLimit_OversizedBodyReturns413(t *testing.T) {
+	gin.SetMode(gin.ReleaseMode)
+	defer gin.SetMode(gin.TestMode)
+
+	r := gin.New()
+	r.Use(SecurityMiddleware(64))
+	r.POST("/login", LoginRateLimit(5, time.Minute, false), func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
+
+	oversized := fmt.Sprintf(`{"email":"user@test.com","password":"%s"}`, strings.Repeat("a", 256))
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(oversized))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "198.51.100.77:12345"
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized body with SecurityMiddleware + LoginRateLimit: want 413, got %d (%s)", w.Code, w.Body.String())
+	}
+	var resp map[string]interface{}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("parse 413 body: %v", err)
+	}
+	if resp["code"] != "PAYLOAD_TOO_LARGE" {
+		t.Fatalf("expected code PAYLOAD_TOO_LARGE, got %+v", resp)
 	}
 }

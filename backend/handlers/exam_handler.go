@@ -343,6 +343,34 @@ func (h *ExamHandler) TeacherExportResultsCSV(c *gin.Context) {
 	c.Data(http.StatusOK, "text/csv; charset=utf-8", bytesData)
 }
 
+// TeacherGetAttemptDetail godoc
+// @Summary Xem chi tiết từng câu hỏi và đáp án bài làm của sinh viên
+// @Tags Teacher Results & Audit
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID lượt thi"
+// @Success 200 {object} dto.TeacherAttemptDetailResponse
+// @Failure 403 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/attempts/{id} [get]
+func (h *ExamHandler) TeacherGetAttemptDetail(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	attemptID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	res, err := h.examService.GetAttemptDetail(c.Request.Context(), teacherID, attemptID)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.OK(c, res)
+}
+
 // TeacherUpdateAttemptScore godoc
 // @Summary Điều chỉnh điểm bài làm kèm ghi chú và audit log
 // @Tags Teacher Results & Audit
@@ -356,6 +384,7 @@ func (h *ExamHandler) TeacherExportResultsCSV(c *gin.Context) {
 // @Failure 403 {object} dto.ErrorResponse
 // @Failure 404 {object} dto.ErrorResponse
 // @Failure 409 {object} dto.ErrorResponse
+// @Failure 422 {object} dto.ErrorResponse
 // @Router /api/teacher/attempts/{id}/score [patch]
 func (h *ExamHandler) TeacherUpdateAttemptScore(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
@@ -393,6 +422,7 @@ func (h *ExamHandler) TeacherUpdateAttemptScore(c *gin.Context) {
 // @Success 200 {object} dto.MessageResponse
 // @Failure 403 {object} dto.ErrorResponse
 // @Failure 404 {object} dto.ErrorResponse
+// @Failure 409 {object} dto.ErrorResponse
 // @Router /api/teacher/attempts/{id} [delete]
 func (h *ExamHandler) TeacherResetAttempt(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
