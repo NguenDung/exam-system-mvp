@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { teacherAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import { getServerNowMs } from '../../api/axios';
 import Spinner from '../../components/Spinner';
@@ -328,7 +328,15 @@ export default function TeacherExamsPage() {
   }, [page]);
 
   useEffect(() => {
-    fetchExams(page);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        fetchExams(page);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [fetchExams, page]);
 
   const isFiltering = statusFilter !== 'all' || classFilter !== '' || searchQuery.trim() !== '';
@@ -412,7 +420,7 @@ export default function TeacherExamsPage() {
           { label: 'Kho câu hỏi', onClick: () => navigate('/teacher/question-bank') },
           { label: 'Lớp học phần', onClick: () => navigate('/classes') },
           { label: 'Lịch thi', onClick: () => navigate('/schedule') },
-          { label: 'Quản lý sinh viên', onClick: () => navigate('/teacher/students') },
+          { label: 'Tài khoản sinh viên', onClick: () => navigate('/teacher/students') },
           { label: 'Danh bạ trường', onClick: () => navigate('/directory') },
           { label: 'Cổng Đào tạo IU ↗', href: 'https://iu.cmcu.edu.vn/sinhvien/login/sinhvien' },
         ]}

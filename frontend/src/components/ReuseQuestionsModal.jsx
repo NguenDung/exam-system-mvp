@@ -114,14 +114,32 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
 
   useEffect(() => {
     if (activeTab === 'bank') {
-      fetchBank(bankPage);
+      let active = true;
+      Promise.resolve().then(() => {
+        if (active) {
+          fetchBank(bankPage);
+        }
+      });
+      return () => {
+        active = false;
+      };
     }
+    return undefined;
   }, [activeTab, bankPage, fetchBank]);
 
   useEffect(() => {
     if (activeTab === 'exams') {
-      fetchExamQuestions(examQPage);
+      let active = true;
+      Promise.resolve().then(() => {
+        if (active) {
+          fetchExamQuestions(examQPage);
+        }
+      });
+      return () => {
+        active = false;
+      };
     }
+    return undefined;
   }, [activeTab, examQPage, fetchExamQuestions]);
 
   const toggleBankId = (id) => {

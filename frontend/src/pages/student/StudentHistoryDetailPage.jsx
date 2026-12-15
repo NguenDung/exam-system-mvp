@@ -36,7 +36,15 @@ export default function StudentHistoryDetailPage() {
   }, [submissionId]);
 
   useEffect(() => {
-    loadDetail();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        loadDetail();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [loadDetail]);
 
   if (loading) return <div className="flex justify-center py-20"><Spinner size="lg" /></div>;

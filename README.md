@@ -34,17 +34,17 @@
 - Giảng viên có thể xem danh sách sinh viên trong phạm vi phụ trách (lớp/đề/tự tạo), tìm kiếm theo tên/email/mã SV (`?q=...`), và xem số lượt thi trên các đề của mình.
 - Hỗ trợ thêm tài khoản sinh viên mới, cập nhật thông tin/đặt lại mật khẩu và xóa mềm tài khoản (thu hồi phiên đăng nhập ngay lập tức, dọn `classroom_members` trong transaction và giữ nguyên lịch sử bài thi/phúc khảo). Chỉ giảng viên quản trị (`is_admin`) hoặc đúng giảng viên đã tạo tài khoản SV đó mới được sửa/xóa tài khoản toàn cục.
 
-### 6. Phòng thi trực tuyến và giao diện làm bài
+### 6. Phòng thi trực tuyến (`CUni Exam` Portal) và giao diện làm bài
 - **Trang chủ sinh viên**: Hiển thị các đề thi đang mở kèm trạng thái làm bài tương ứng (`not_attempted`, `in_progress`, `submitted`, `time_up`). Hỗ trợ tìm đề thi nhanh bằng mã đề.
-- **Phòng thi 2 cột**:
+- **Phòng thi 2 cột & Banner kết nối ngoại tuyến**:
   - Cột trái: Hiển thị nội dung câu hỏi, 4 phương án lựa chọn, nút đặt cờ xem lại, nút chuyển câu trước/sau.
   - Cột phải: Bảng số câu hỏi (Question Palette) hiển thị trạng thái từng câu (xanh: đã lưu, vàng: đặt cờ, xám: chưa làm, viền đậm: câu đang xem). Bấm vào số câu để chuyển nhanh.
-  - Tự động lưu đáp án khi chọn phương án (UPSERT `ON CONFLICT DO UPDATE`).
+  - Tự động lưu đáp án khi chọn phương án (UPSERT `ON CONFLICT DO UPDATE`) kết hợp bộ đệm ngoại tuyến `localStorage`: khi mất mạng hoặc lỗi API, giao diện hiển thị **banner cảnh báo mất kết nối / chờ đồng bộ** và tự động đồng bộ lại ngay khi có mạng trở lại.
 
 ### 7. Chống gian lận trong phòng thi
-- **Trộn câu hỏi theo seed**: Sử dụng `attempt.ID` làm seed ngẫu nhiên để xáo trộn thứ tự câu hỏi cho từng sinh viên. Khi sinh viên F5 hoặc đổi máy, thứ tự câu vẫn giữ nguyên không bị đảo lộn.
+- **Trộn câu hỏi & trộn đáp án A/B/C/D theo seed**: Backend sử dụng `attempt.ID` làm seed ngẫu nhiên để xáo trộn thứ tự câu hỏi; Frontend (`frontend/src/utils/examShuffle.js`) tiếp tục xáo trộn thứ tự 4 phương án **A/B/C/D** theo seed `attempt.ID` kết hợp `question.id` và ánh xạ ngược về lựa chọn gốc trước khi gửi API. Khi sinh viên F5 hoặc đổi máy, thứ tự câu hỏi và đáp án vẫn giữ nguyên cố định cho lượt thi đó.
 - **Phát hiện chuyển tab (Tab-switch Detection)**: Lắng nghe sự kiện `visibilitychange` và `window.onblur`. Mỗi lần sinh viên rời khỏi màn hình thi, hệ thống gọi API `POST /api/student/attempts/:id/violation` để tăng biến đếm `violation_count`. Nếu vi phạm từ 3 lần trở lên, bài thi sẽ bị tự động thu bài và chấm điểm ngay lập tức.
-- **Đồng hồ đếm ngược từ server**: Server tính toán số giây còn lại (`remaining_seconds`) dựa trên `started_at` và `duration`, ngăn việc gian lận bằng cách chỉnh đồng hồ máy trạm.
+- **Đồng hồ đếm ngược từ server**: Server tính toán số giây còn lại (`remaining_seconds`) dựa trên `started_at` và `duration`, đồng bộ qua header `X-Server-Time` để ngăn gian lận bằng cách chỉnh đồng hồ máy trạm.
 - **Không lộ đáp án đúng (Zero-Leak)**: API phòng thi sử dụng DTO `QuestionSafe` đã lọc bỏ trường `correct_option`. Đáp án đúng chỉ được trả về sau khi ca thi kết thúc (`now.After(exam.EndTime)`).
 
 ### 8. Phúc khảo bài thi và thông báo có điều hướng sâu
@@ -81,8 +81,9 @@
 - **Bộ lọc đa tiêu chí**: Tra cứu nhanh theo tên, email, mã số sinh viên hoặc lọc theo danh mục học lực (*Xuất sắc*, *Giỏi*, *Khá*, *Trung bình*, *Yếu / Cảnh báo*).
 - **Xuất báo cáo lớp học**: Một click xuất toàn bộ sổ điểm ra file `.csv` chuẩn UTF-8 BOM mở bằng Microsoft Excel.
 
-### 13. Giao diện Đa chế độ Sáng / Tối (Dark / Light Mode)
-- **Chuyển đổi tức thời (Zero-flicker)**: Hỗ trợ dark mode toàn diện trên tất cả các trang, thanh sidebar, modal và biểu đồ SVG.
+### 13. Giao diện `CUni Exam` (Trường Đại học CMC) & Chế độ Sáng / Tối (Dark / Light Mode)
+- **Hệ thống nhận diện `CUni Exam`**: Thiết kế đồng bộ theo bảng màu Trường Đại học CMC (`#0055B8`, `#009FE3`), sử dụng font **`Be Vietnam Pro`** kết hợp **`JetBrains Mono`** cho đồng hồ thi và mã định danh; tích hợp nền mạng chòm sao **`CmcConstellationCanvas`** (60fps Canvas tại trang `/login` 2 tầng phong cách Cổng đào tạo IU và footer gọn trong không gian làm việc), bản đồ tương tác 5 cơ sở Campus và widget hỗ trợ trực tuyến.
+- **Chuyển đổi tức thời (Zero-flicker)**: Hỗ trợ Dark / Light Mode toàn diện trên tất cả các trang, thanh sidebar, modal và biểu đồ SVG.
 - **Lưu trữ trạng thái người dùng**: Tự động lưu lựa chọn theme vào `localStorage` và đồng bộ với cài đặt hệ điều hành.
 
 ### 14. Bảo mật giao dịch, Log cấu trúc, Trace ID & Đa ngôn ngữ (i18n EN–VI)
@@ -94,19 +95,89 @@
 
 ---
 
+## Sơ đồ Use-Case tổng quan
+
+```mermaid
+flowchart LR
+    Admin["Giảng viên Quản trị (Admin)"]
+    Teacher["Giảng viên (Teacher)"]
+    Student["Sinh viên (Student)"]
+
+    subgraph SG_Auth["Xác thực & Hồ sơ"]
+        UC1["Đăng ký / Đăng nhập (Single Active Session)"]
+        UC2["Hồ sơ cá nhân, Danh bạ & Phân quyền is_admin"]
+    end
+
+    subgraph SG_Class["Lớp học phần"]
+        UC3["Tạo lớp, Mã 6 ký tự, Thành viên & Sổ điểm"]
+        UC4["Sinh viên ghi danh lớp bằng mã tham gia"]
+    end
+
+    subgraph SG_Exam["Đề thi & Ngân hàng câu hỏi"]
+        UC5["Soạn đề, Bulk Import, Xuất bản & Khóa 409"]
+        UC6["Clone đề & Ngân hàng câu hỏi tái sử dụng"]
+    end
+
+    subgraph SG_Room["Phòng thi & Chống gian lận"]
+        UC7["Trộn câu + Đáp án A/B/C/D theo seed"]
+        UC8["Auto-save, Offline Queue & Chặn chuyển tab 3 lần"]
+    end
+
+    subgraph SG_Grade["Điểm & Phúc khảo"]
+        UC9["Chấm tự động, CPA/GPA, Sửa điểm, Reset & CSV"]
+        UC10["Phúc khảo 4 trạng thái & Thông báo Deep-link"]
+    end
+
+    Admin --> UC2
+    Admin -. "Kế thừa quyền GV" .-> Teacher
+
+    Teacher --> UC1
+    Teacher --> UC2
+    Teacher --> UC3
+    Teacher --> UC5
+    Teacher --> UC6
+    Teacher --> UC9
+    Teacher --> UC10
+
+    Student --> UC1
+    Student --> UC2
+    Student --> UC4
+    Student --> UC7
+    Student --> UC8
+    Student --> UC9
+    Student --> UC10
+```
+
+> Xem đầy đủ sơ đồ **ERD 11 bảng**, **Flowchart**, và các **Sequence Diagram** (Luồng thi trực tuyến + Offline Sync + Trộn đáp án, Vòng đời đề thi & Khóa 409) tại [`ARCHITECTURE_AND_REPORT.md`](ARCHITECTURE_AND_REPORT.md).
+
+---
+
 ## Cấu trúc thư mục dự án
 
 ```
 exam-system-mvp/
-├── ARCHITECTURE_AND_REPORT.md        # Báo cáo kiến trúc và đặc tả kỹ thuật chi tiết
+├── .github/
+│   └── workflows/
+│       └── ci.yml                    # GitHub Actions CI (Backend go vet/test + Frontend lint/build)
+├── .env.example                      # Mẫu biến môi trường gốc cho Docker / Production
+├── ARCHITECTURE_AND_REPORT.md        # Báo cáo kiến trúc, ERD 11 bảng, Use-Case & Sequence Diagrams
 ├── README.md                         # Tài liệu hướng dẫn sử dụng và khởi chạy
-├── docker-compose.yml                # Cấu hình container 3 tầng (PostgreSQL 15, Go Backend, Nginx Frontend)
+├── docker-compose.yml                # Cấu hình container 3 tầng (Dev/Demo)
+├── docker-compose.prod.yml           # Cấu hình Docker Compose chuẩn Production Hardening
+├── scripts/
+│   ├── backup-postgres.ps1           # Script sao lưu PostgreSQL (Windows PowerShell)
+│   ├── backup-postgres.sh            # Script sao lưu PostgreSQL (Linux/macOS)
+│   └── e2e-smoke.mjs                 # Kịch bản kiểm thử E2E Smoke toàn luồng
 ├── docs/
-│   ├── openapi.yaml                  # Đặc tả OpenAPI 3.0.3 (50 paths, 101 schemas)
+│   ├── DEMO_GUIDE.md                 # Hướng dẫn demo trực tiếp 10–15 phút
+│   ├── TECHNICAL_DOCUMENTATION.md    # Tài liệu kỹ thuật tổng hợp
+│   ├── TEAM_HANDOVER_CHANGES.md      # Ghi chú bàn giao giữa các nhánh/thành viên
+│   ├── sample-questions-import.txt   # File .txt mẫu để test Bulk Import
+│   ├── openapi.yaml                  # Đặc tả OpenAPI 3.0.3
 │   └── exam_system_postman_collection.json # Postman Collection
 ├── backend/                          # Backend API (Golang Gin)
 │   ├── Dockerfile                    # Multi-stage Docker build cho Backend
-│   ├── .env.example                  # Mẫu biến môi trường đầy đủ
+│   ├── .env.example                  # Mẫu biến môi trường Backend đầy đủ
 │   ├── apperror/
 │   │   ├── catalog.go                # Danh mục mã lỗi tập trung & phân tách lỗi nội bộ/client
 │   │   └── catalog_test.go
@@ -175,6 +246,9 @@ exam-system-mvp/
     │   │   ├── axios.js              # Axios BaseURL, Accept-Language, AUTH_SESSION_REVOKED & trace_id on 5xx
     │   │   └── endpoints.js          # API wrappers có phân trang & helper fetchAllPages
     │   ├── components/
+    │   │   ├── CmcBrand.jsx             # Logo, Banner carousel & hiệu ứng thương hiệu CUni Exam
+    │   │   ├── CmcConstellationCanvas.jsx # Nền mạng chòm sao Canvas 60fps
+    │   │   ├── CmcUniversityFooter.jsx  # Footer 2 tầng/gọn, bản đồ 5 cơ sở & hỗ trợ trực tuyến
     │   │   ├── NotificationDropdown.jsx # Menu thông báo (polling 5s, tải thêm theo trang, deep-link)
     │   │   ├── PaginationBar.jsx        # Thanh phân trang tái sử dụng
     │   │   ├── ProtectedRoute.jsx       # Bảo vệ route theo vai trò đăng nhập
@@ -185,9 +259,17 @@ exam-system-mvp/
     │   │   └── ThemeToggle.jsx          # Nút chuyển đổi Dark / Light mode
     │   ├── contexts/
     │   │   ├── AuthContext.jsx       # Quản lý phiên đăng nhập & đồng bộ forced-logout
-    │   │   └── ThemeContext.jsx      # Quản lý trạng thái theme Dark / Light toàn cục
+    │   │   ├── ThemeContext.jsx      # Quản lý trạng thái theme Dark / Light toàn cục
+    │   │   ├── useAuth.js            # Hook truy cập AuthContext
+    │   │   └── useTheme.js           # Hook truy cập ThemeContext
+    │   ├── data/
+    │   │   └── cmcUniversityInfo.js  # Dữ liệu cơ sở Campus, khoa, liên kết cổng IU
+    │   ├── utils/
+    │   │   ├── classTheme.js         # Bảng màu & slide giới thiệu lớp học phần
+    │   │   ├── examShuffle.js        # Trộn phương án A/B/C/D theo seed & ánh xạ ngược đáp án
+    │   │   └── questionParser.js     # Bộ phân tích nhập nhanh câu hỏi (--- / JSON)
     │   ├── pages/
-    │   │   ├── LoginPage.jsx            # Đăng nhập & hiển thị thông báo thu hồi phiên
+    │   │   ├── LoginPage.jsx            # Đăng nhập 2 cột CUni Exam, điền nhanh demo & bản đồ 5 cơ sở
     │   │   ├── RegisterPage.jsx         # Đăng ký tài khoản sinh viên
     │   │   ├── ProfilePage.jsx          # Hồ sơ cá nhân & tự động đăng xuất khi đổi mật khẩu
     │   │   ├── DirectoryPage.jsx        # Danh bạ người dùng có phân trang
@@ -196,7 +278,7 @@ exam-system-mvp/
     │   │   ├── ExamSchedulePage.jsx     # Thời khóa biểu và lịch thi
     │   │   ├── student/
     │   │   │   ├── ExamResultPage.jsx          # Kết quả thi (ẩn đáp án/is_correct trước end_time)
-    │   │   │   ├── ExamTakingPage.jsx          # Phòng thi, Question Palette, Offline Cache & đồng bộ 409
+    │   │   │   ├── ExamTakingPage.jsx          # Phòng thi, trộn đáp án, Offline Queue/Banner & đồng bộ 409
     │   │   │   ├── StudentGradesPage.jsx       # Bảng điểm cá nhân (tải đủ trang), biểu đồ GPA & Cảnh báo
     │   │   │   ├── StudentHistoryDetailPage.jsx# Xem lại bài làm (3B), lịch sử phúc khảo
     │   │   │   ├── StudentHistoryPage.jsx      # Lịch sử bài thi & giới hạn 1 đơn phúc khảo (5A)
@@ -238,7 +320,7 @@ Sao chép `backend/.env.example` thành `backend/.env` khi chạy local hoặc c
 - **Backend**: Golang 1.22+ (Gin Web Framework, GORM ORM, `golang-jwt/jwt/v5`, `bcrypt`).
 - **Cơ sở dữ liệu**: PostgreSQL 15 (Docker), hỗ trợ transaction ACID, khóa dòng `SELECT ... FOR UPDATE`, lệnh nguyên tử `ON CONFLICT DO UPDATE` và cascade foreign key.
 - **Frontend**: React 19, Vite, TailwindCSS, React Router v7, Axios.
-- **Kiểm thử**: Gói `testing` và `net/http/httptest` của Go, chạy 90 hàm kiểm thử đơn vị, tích hợp, concurrency và bảo mật trên SQLite với `PRAGMA foreign_keys = ON` và WAL mode.
+- **Kiểm thử**: Gói `testing` và `net/http/httptest` của Go, chạy 102 hàm kiểm thử đơn vị, tích hợp, concurrency và bảo mật trên SQLite với `PRAGMA foreign_keys = ON` và WAL mode, kết hợp kịch bản E2E Smoke (`scripts/e2e-smoke.mjs`).
 
 ---
 
@@ -281,7 +363,7 @@ Mở terminal tại thư mục `backend`:
 cd backend
 go run main.go
 ```
-Backend tự động chạy AutoMigrate 10 bảng và tạo dữ liệu mẫu, lắng nghe tại cổng **`8081`** (`http://localhost:8081`).
+Backend tự động chạy AutoMigrate 11 bảng và tạo dữ liệu mẫu, lắng nghe tại cổng **`8081`** (`http://localhost:8081`).
 
 #### Bước 3: Khởi động Frontend (React)
 Mở terminal tại thư mục `frontend`:
@@ -355,3 +437,43 @@ Tài liệu đặc tả API được đặt trong thư mục `docs/`:
      cd backend
      swag init -g main.go -o docs --parseInternal --parseDependency=false
      ```
+
+---
+
+## Triển khai Production, Backup & Kiểm thử CI / E2E Smoke
+
+1. **Cấu hình & Triển khai Production (`docker-compose.prod.yml`)**:
+   - Tạo file `.env` tại thư mục gốc từ mẫu [`.env.example`](.env.example), thiết lập bắt buộc `POSTGRES_PASSWORD`, `JWT_SECRET` tối thiểu 32 ký tự (khác giá trị mặc định, được kiểm tra bởi `config.Validate()` khi `APP_ENV=production`), `CORS_ALLOW_ORIGINS` và `TRUSTED_PROXIES`.
+   - Khởi chạy stack production (override `docker-compose.prod.yml` lên trên `docker-compose.yml`, giới hạn tài nguyên CPU/RAM, tắt port `5432` ra ngoài host, bật `no-new-privileges` và xoay vòng log):
+     ```bash
+     docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+     ```
+2. **Sao lưu cơ sở dữ liệu PostgreSQL (`scripts/backup-postgres.*`)**:
+   - Sao lưu DB từ container `exam_mvp_postgres` ra `./backups/exam_mvp_YYYYMMDD_HHMMSS.sql.gz` và tự dọn bản sao lưu quá hạn (mặc định 14 ngày):
+   - Trên Windows PowerShell:
+     ```powershell
+     .\scripts\backup-postgres.ps1
+     ```
+   - Trên Linux/macOS:
+     ```bash
+     ./scripts/backup-postgres.sh
+     ```
+3. **Tích hợp liên tục CI (`.github/workflows/ci.yml`)**:
+   - Tự động kiểm tra mã nguồn khi push / pull request vào nhánh `main`: chạy `go vet`, `go build`, `go test -count=1 ./...` và `go test -race` ở `backend/`, đồng thời chạy `npx oxlint --deny-warnings` và `npm run build` ở `frontend/`.
+4. **Kiểm thử Smoke E2E (`scripts/e2e-smoke.mjs`)**:
+   - Kiểm tra nhanh 11 bước E2E (healthcheck, đăng nhập GV, tạo đề, thêm câu hỏi, xuất bản, clone, khóa 409, đăng ký SV, vào thi không lộ `correct_option`, lưu đáp án, nộp bài & đối chiếu bảng điểm):
+     ```bash
+     node scripts/e2e-smoke.mjs
+     ```
+
+---
+
+## Lịch sử phiên bản
+
+| Phiên bản | Mốc / Commit | Nội dung chính |
+| :--- | :--- | :--- |
+| **`v1.0.0`** | `ae7dee6` (2026-12-15) | Hoàn thiện MVP khảo thí 11 bảng, Ngân hàng câu hỏi (`question_bank_items`), nhân bản đề (`Clone`), chốt bảo mật `1A–6A`, dữ liệu seed QA (8 tài khoản, 3 lớp, 7 đề, 22 câu kho) và tài liệu demo |
+| **`v1.1.0`** | `5b38694` (2026-12-15) | Áp dụng nhận diện **CUni Exam** (Trường Đại học CMC), banner động, trang đăng nhập cổng đào tạo IU và bản đồ 5 cơ sở tương tác |
+| **`v1.2.0`** | `f405d86` (2026-12-15) | Nâng cấp hệ chữ `Be Vietnam Pro` & `JetBrains Mono`, hiệu ứng chòm sao `CmcConstellationCanvas`, bản đồ 2 miền & slider đánh giá sinh viên |
+| **`v1.2.1`** | `7126388` (2026-12-15) | Tinh gọn không gian làm việc với compact constellation footer và loại bỏ quick strip trùng lặp |
+| **`v1.3.0`** | `2026-12-15` | Dọn sạch 0 warning `oxlint`, bổ sung xáo trộn phương án A/B/C/D theo seed (`examShuffle.js`), banner cảnh báo mất mạng & tự đồng bộ (`ExamTakingPage.jsx`), chia lại sidebar 3 nhóm trực quan + tooltip, sơ đồ Mermaid Use-Case/Sequence/ERD 11 bảng, GitHub Actions CI, `docker-compose.prod.yml`, `.env.example`, script backup PostgreSQL & E2E Smoke (`scripts/e2e-smoke.mjs`) |

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { scheduleAPI, teacherAPI } from '../api/endpoints';
 import { getServerNowMs } from '../api/axios';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { PageBannerHeader } from '../components/CmcBrand';
 
 function formatCountdown(totalSeconds) {
@@ -56,7 +56,15 @@ export default function ExamSchedulePage() {
   }, []);
 
   useEffect(() => {
-    fetchSchedule();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        fetchSchedule();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [fetchSchedule]);
 
   // Tick every second to update countdowns smoothly (synced with backend server clock)

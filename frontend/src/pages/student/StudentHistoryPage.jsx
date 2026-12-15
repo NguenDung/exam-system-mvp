@@ -134,7 +134,15 @@ export default function StudentHistoryPage() {
   }, [page, search, status]);
 
   useEffect(() => {
-    fetchHistory();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        fetchHistory();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [fetchHistory, refreshKey]);
 
   const handleSearch = (event) => {

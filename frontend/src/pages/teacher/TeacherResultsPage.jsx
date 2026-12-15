@@ -142,7 +142,15 @@ export default function TeacherResultsPage() {
   }, [id]);
 
   useEffect(() => {
-    fetchResults();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        fetchResults();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [fetchResults]);
 
   const handleResetAttempt = async () => {

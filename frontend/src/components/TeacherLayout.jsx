@@ -1,16 +1,17 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useLocation, NavLink, Outlet, Link } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import NotificationDropdown from './NotificationDropdown';
 import ThemeToggle from './ThemeToggle';
 import { CmcLogoMark } from './CmcBrand';
 import { CmcTopUtilityBar, CmcUniversityFooter, CmcFloatingSupportWidget } from './CmcUniversityFooter';
 
-function SidebarLink({ to, end, children, icon: Icon, onClick }) {
+function SidebarLink({ to, end, title, children, icon: Icon, onClick }) {
   return (
     <NavLink
       to={to}
       end={end}
+      title={title}
       onClick={onClick}
       className={({ isActive }) =>
         `relative flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#009FE3]/50 ${
@@ -134,10 +135,10 @@ export default function TeacherLayout() {
 
   const pageLabel = (() => {
     const p = location.pathname;
-    if (p === '/teacher') return 'Quản lý đề thi';
+    if (p === '/teacher') return 'Đề thi & Kết quả';
     if (p.startsWith('/teacher/question-bank')) return 'Kho câu hỏi';
     if (p.startsWith('/teacher/exams/')) return 'Chi tiết & soạn đề thi';
-    if (p.startsWith('/teacher/students')) return 'Quản lý sinh viên';
+    if (p.startsWith('/teacher/students')) return 'Tài khoản sinh viên';
     if (p.startsWith('/classes')) return 'Lớp học phần';
     if (p.startsWith('/schedule')) return 'Lịch thi';
     if (p.startsWith('/directory')) return 'Danh bạ trường';
@@ -154,20 +155,61 @@ export default function TeacherLayout() {
 
   const navSections = [
     {
-      title: 'QUẢN LÝ KHẢO THÍ',
+      title: 'KHẢO THÍ',
       links: [
-        { to: '/teacher', label: 'Quản lý đề thi', end: true, icon: IconExam },
-        { to: '/teacher/question-bank', label: 'Kho câu hỏi', icon: IconQuestionBank },
-        { to: '/schedule', label: 'Lịch thi', icon: IconCalendar },
-        { to: '/classes', label: 'Lớp học phần', icon: IconClassroom },
+        {
+          to: '/teacher',
+          label: 'Đề thi & Kết quả',
+          title: 'Tạo, xuất bản đề thi, xem bảng điểm và xử lý đơn phúc khảo',
+          end: true,
+          icon: IconExam,
+        },
+        {
+          to: '/teacher/question-bank',
+          label: 'Kho câu hỏi',
+          title: 'Lưu trữ, phân loại và tái sử dụng câu hỏi trắc nghiệm',
+          icon: IconQuestionBank,
+        },
+        {
+          to: '/schedule',
+          label: 'Lịch thi',
+          title: 'Theo dõi các ca thi đang diễn ra, sắp mở và đã kết thúc',
+          icon: IconCalendar,
+        },
       ],
     },
     {
-      title: 'HỌC VIÊN & CÁ NHÂN',
+      title: 'LỚP & SINH VIÊN',
       links: [
-        { to: '/teacher/students', label: 'Quản lý sinh viên', icon: IconStudents },
-        { to: '/directory', label: 'Danh bạ trường', icon: IconDirectory },
-        { to: '/profile', label: 'Hồ sơ cá nhân', icon: IconProfile },
+        {
+          to: '/classes',
+          label: 'Lớp học phần',
+          title: 'Quản lý lớp học, mã lớp, thành viên và sổ điểm lớp',
+          icon: IconClassroom,
+        },
+        {
+          to: '/teacher/students',
+          label: 'Tài khoản sinh viên',
+          title: 'Tạo mới, chỉnh sửa, đặt lại mật khẩu và quản lý tài khoản sinh viên',
+          icon: IconStudents,
+        },
+      ],
+    },
+    {
+      title: 'TIỆN ÍCH & CÁ NHÂN',
+      links: [
+        {
+          to: '/directory',
+          label: 'Danh bạ trường',
+          title: 'Tra cứu giảng viên, sinh viên và phân quyền (nếu là Admin)',
+          icon: IconDirectory,
+        },
+        {
+          to: '/profile',
+          label: 'Hồ sơ cá nhân',
+          title: 'Cập nhật thông tin cá nhân, ảnh đại diện và đổi mật khẩu',
+          icon: IconProfile,
+        },
       ],
     },
   ];
@@ -214,7 +256,7 @@ export default function TeacherLayout() {
       </div>
 
       {/* Navigation Groups */}
-      <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
+      <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
         {navSections.map((section) => (
           <div key={section.title}>
             <div className="px-3 mb-2 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
@@ -226,6 +268,7 @@ export default function TeacherLayout() {
                   key={link.to}
                   to={link.to}
                   end={link.end}
+                  title={link.title}
                   icon={link.icon}
                   onClick={() => setMobileMenuOpen(false)}
                 >
@@ -243,7 +286,7 @@ export default function TeacherLayout() {
           <span className="font-bold text-[#0055B8] dark:text-[#7CD4FF]">CUni Exam · CMC</span>
           <span className="inline-flex items-center gap-1 font-mono font-semibold text-emerald-700 dark:text-emerald-300">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            v1.2
+            v1.3
           </span>
         </div>
         <button

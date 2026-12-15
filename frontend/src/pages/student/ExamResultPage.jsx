@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { studentAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
@@ -14,22 +14,27 @@ export default function ExamResultPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const fetchResult = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const { data: d } = await studentAPI.getResult(attempt_id);
-      setData(d);
-    } catch (err) {
-      setError(err.response?.data?.error || 'Không thể tải kết quả bài thi');
-    } finally {
-      setLoading(false);
-    }
-  }, [attempt_id]);
-
   useEffect(() => {
-    fetchResult();
-  }, [fetchResult]);
+    let active = true;
+    const loadResult = async () => {
+      await Promise.resolve();
+      if (!active) return;
+      setLoading(true);
+      setError('');
+      try {
+        const { data: d } = await studentAPI.getResult(attempt_id);
+        if (active) setData(d);
+      } catch (err) {
+        if (active) setError(err.response?.data?.error || 'Không thể tải kết quả bài thi');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    loadResult();
+    return () => {
+      active = false;
+    };
+  }, [attempt_id]);
 
   if (loading) return <div className="flex justify-center py-20"><Spinner size="lg" /></div>;
 

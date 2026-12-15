@@ -136,7 +136,7 @@ go test -count=1 ./...
 
 **Cách đọc kết quả:**
 - `go vet ./...` và `go build ./...`: thoát với mã `0`, không có lỗi cú pháp hay cảnh báo tĩnh.
-- `go test -count=1 ./...` (`-count=1` tắt cache kết quả test của Go): chạy toàn bộ **90 test case PASS trên 10 package có file test** (`exam-system-mvp`, `apperror`, `config`, `handlers`, `i18n`, `logger`, `middleware`, `response`, `server`, `validator`).
+- `go test -count=1 ./...` (`-count=1` tắt cache kết quả test của Go): chạy toàn bộ bộ test tự động (**102 hàm kiểm thử** trên các package có file test: `exam-system-mvp`, `apperror`, `config`, `handlers`, `i18n`, `logger`, `middleware`, `models`, `response`, `server`, `validator`).
   - Các package `docs`, `dto`, `models`, `repository`, `router`, `service`, `utils` hiển thị `? ... [no test files]` (vì chỉ chứa schema/struct/routing/wiring và được test tích hợp qua `main_test.go`, `concurrency_test.go`, `security_rules_test.go`).
 
 **Chạy Race Detector (kiểm tra tranh chấp dữ liệu đa luồng / concurrency lock):**
@@ -277,6 +277,11 @@ Bạn sẽ thấy bản ghi log JSON có cùng `"trace_id":"demo-trace-vi-001"`,
 
 *(Cả Docker Compose lẫn Local Vite đều dùng mặc định `http://localhost:5173`. Dùng 2 cửa sổ trình duyệt — ví dụ Chrome thường cho **Giảng viên** và Chrome ẩn danh/Edge cho **Sinh viên** — để thao tác mượt mà.)*
 
+> **Lưu ý giao diện `CUni Exam` (`v1.2.1+`):**
+> - **Trang `/login` (Public Portal Showcase):** Trình bày dạng 2 khối thẻ nổi theo phong cách cổng đào tạo IU của Trường Đại học CMC, kèm thanh tiện ích trên cùng, 3 bước hướng dẫn + banner trượt 3 slide, bản đồ 5 cơ sở tương tác, slider đánh giá sinh viên và **footer 2 tầng** (`CmcConstellationCanvas` + bản đồ 2 miền Hà Nội / TP. HCM).
+> - **Không gian làm việc sau đăng nhập (`/teacher/*`, `/student/*`):** Tinh gọn tối đa với **compact constellation footer** (`variant="compact"`), nút chuyển đổi **Dark / Light Mode** (`ThemeToggle`) ở góc trên bên phải và widget hỗ trợ trực tuyến **Hỗ trợ CMCU**.
+> - **Phòng thi (`ExamTakingPage.jsx`):** Câu hỏi được backend xáo trộn theo `attempt.ID`, đồng thời các phương án **A/B/C/D** tiếp tục được `examShuffle.js` xáo trộn theo seed `attempt.ID + question.id` (khi F5 thứ tự vẫn giữ nguyên); nếu mất mạng hoặc API lỗi tạm thời, màn hình hiển thị **banner mất kết nối / chờ đồng bộ** và tự động đồng bộ lại hàng đợi `localStorage` khi có mạng trở lại.
+
 ### Luồng 1: Luồng chuẩn E2E (Tạo lớp → Tạo đề → Thi → Xuất CSV an toàn → Bảng điểm/CPA) (~3 phút)
 
 1. **GV tạo lớp học phần:**
@@ -397,3 +402,32 @@ Bạn sẽ thấy bản ghi log JSON có cùng `"trace_id":"demo-trace-vi-001"`,
 | **Chạy local báo `Failed to connect database`** | Quên tạo `backend/.env` nên `DB_DRIVER` mặc định dùng `postgres` ở `localhost:5432` | `Copy-Item backend\.env.example backend\.env`, rồi đổi `DB_DRIVER=sqlite` trong `backend/.env` (hoặc bật Postgres local và tạo DB `exam_mvp`). |
 | **Sửa code nhưng Docker vẫn chạy bản cũ** | Docker layer cache giữ binary/dist cũ | Build lại không dùng cache: `docker compose build --no-cache` rồi `docker compose up -d`. |
 | **Backend thoát ngay khi `APP_ENV=production`** | `config.Validate()` chặn `JWT_SECRET` yếu/mặc định (`change_me_in_production`, `exam_mvp_super_secret_key_2026`, `changeme`, `secret`, hoặc `< 32` ký tự) | Khi chạy local hãy để `APP_ENV=development`; nếu chạy `APP_ENV=production`, đặt `JWT_SECRET` ngẫu nhiên tối thiểu **32 ký tự** trong `.env` hoặc biến môi trường. |
+
+---
+
+## 6. Kiểm thử Smoke E2E tự động (`node scripts/e2e-smoke.mjs`)
+
+Sau khi các dịch vụ (`postgres`, `backend`, `frontend`) đã khởi chạy và ở trạng thái `healthy`, chạy kịch bản smoke test 11 bước (healthcheck, login GV, tạo/xuất bản/clone đề, khóa 409, đăng ký SV, vào thi không lộ `correct_option`, lưu/nộp bài & đối chiếu bảng điểm):
+
+```powershell
+node scripts/e2e-smoke.mjs
+```
+
+---
+
+## 7. Triển khai Production (`docker-compose.prod.yml`) & Sao lưu DB (`scripts/backup-postgres.ps1`)
+
+1. **Chuẩn bị biến môi trường Production:**
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+   Cập nhật `POSTGRES_PASSWORD`, `JWT_SECRET` (ngẫu nhiên tối thiểu 32 ký tự), `CORS_ALLOW_ORIGINS` và `TRUSTED_PROXIES` trong `.env`.
+2. **Khởi chạy Production Stack (override trên `docker-compose.yml`):**
+   ```powershell
+   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+   ```
+3. **Sao lưu cơ sở dữ liệu PostgreSQL (xuất `.sql.gz` vào `./backups/` và tự xoay vòng 14 ngày):**
+   ```powershell
+   .\scripts\backup-postgres.ps1
+   ```
+   *(Trên Linux/macOS dùng `./scripts/backup-postgres.sh`.)*

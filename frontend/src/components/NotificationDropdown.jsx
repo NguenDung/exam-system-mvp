@@ -70,7 +70,12 @@ export default function NotificationDropdown() {
   };
 
   useEffect(() => {
-    fetchNotifications({ force: true });
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        fetchNotifications({ force: true });
+      }
+    });
     const interval = setInterval(() => {
       if (!document.hidden) {
         fetchNotifications();
@@ -85,6 +90,7 @@ export default function NotificationDropdown() {
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
+      active = false;
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };

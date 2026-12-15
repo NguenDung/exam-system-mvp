@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AUTH_NOTICE_KEY } from '../api/axios';
 import { authAPI } from '../api/endpoints';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import Spinner from '../components/Spinner';
 import ThemeToggle from '../components/ThemeToggle';
 import { CmcFullLogo, CmcBannerCarousel, CmcAmbientEffects } from '../components/CmcBrand';

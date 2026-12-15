@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { classroomAPI } from '../api/endpoints';
 import PaginationBar from '../components/PaginationBar';
 import { PageBannerHeader, CmcBannerPattern } from '../components/CmcBrand';
@@ -55,7 +55,15 @@ export default function ClassroomsPage() {
   }, [page]);
 
   useEffect(() => {
-    fetchClasses(page);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        fetchClasses(page);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [fetchClasses, page]);
 
   const handleCopyCode = (code) => {

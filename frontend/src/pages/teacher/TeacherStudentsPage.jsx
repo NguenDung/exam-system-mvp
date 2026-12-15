@@ -45,7 +45,15 @@ export default function TeacherStudentsPage() {
   }, [activeQuery, page]);
 
   useEffect(() => {
-    fetchStudents(activeQuery, page);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        fetchStudents(activeQuery, page);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [fetchStudents, activeQuery, page]);
 
   const handleSearch = (e) => {

@@ -737,7 +737,8 @@ export default function TeacherExamDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTabParam = searchParams.get('tab');
+  const tabParam = searchParams.get('tab');
+  const activeTab = tabParam && VALID_TABS.has(tabParam) ? tabParam : 'info';
   const [exam, setExam] = useState(null);
   const [classes, setClasses] = useState([]);
   const [questions, setQuestions] = useState([]);
@@ -747,7 +748,6 @@ export default function TeacherExamDetailPage() {
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [toast, setToast] = useState(null);
-  const [activeTab, setActiveTab] = useState(VALID_TABS.has(initialTabParam) ? initialTabParam : 'info');
   const [scoreData, setScoreData] = useState(null);
   const [scoreLoading, setScoreLoading] = useState(false);
   const [scoreError, setScoreError] = useState('');
@@ -788,17 +788,10 @@ export default function TeacherExamDetailPage() {
     return () => document.removeEventListener('click', handleOutside);
   }, [showQuestionToolsMenu]);
 
-  const showToast = useCallback((msg, type = 'success') => {
+  const showToast = (msg, type = 'success') => {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3000);
-  }, []);
-
-  useEffect(() => {
-    const tabParam = searchParams.get('tab');
-    if (tabParam && VALID_TABS.has(tabParam)) {
-      setActiveTab(tabParam);
-    }
-  }, [searchParams]);
+  };
 
   const fetchData = useCallback(async () => {
     setLoadError('');
@@ -819,10 +812,18 @@ export default function TeacherExamDetailPage() {
   }, [id]);
 
   useEffect(() => {
-    fetchData();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        fetchData();
+      }
+    });
     const handleRefresh = () => fetchData();
     window.addEventListener('app:refresh-route', handleRefresh);
-    return () => window.removeEventListener('app:refresh-route', handleRefresh);
+    return () => {
+      active = false;
+      window.removeEventListener('app:refresh-route', handleRefresh);
+    };
   }, [fetchData]);
 
   const fetchScores = useCallback(() => {
@@ -837,8 +838,17 @@ export default function TeacherExamDetailPage() {
 
   useEffect(() => {
     if (activeTab === 'scores') {
-      fetchScores();
+      let active = true;
+      Promise.resolve().then(() => {
+        if (active) {
+          fetchScores();
+        }
+      });
+      return () => {
+        active = false;
+      };
     }
+    return undefined;
   }, [activeTab, fetchScores]);
 
   const handleAddQuestion = async (questionData) => {
@@ -1184,7 +1194,6 @@ export default function TeacherExamDetailPage() {
             <button
               type="button"
               onClick={() => {
-                setActiveTab('info');
                 setSearchParams({});
               }}
               className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
@@ -1207,7 +1216,6 @@ export default function TeacherExamDetailPage() {
             <button
               type="button"
               onClick={() => {
-                setActiveTab('questions');
                 setSearchParams({ tab: 'questions' });
               }}
               className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
@@ -1239,7 +1247,6 @@ export default function TeacherExamDetailPage() {
                 if (questions.length > 0) {
                   setShowPublishModal(true);
                 } else {
-                  setActiveTab('questions');
                   setSearchParams({ tab: 'questions' });
                   showToast('Hãy thêm ít nhất 1 câu hỏi trước khi xuất bản đề thi.', 'error');
                 }
@@ -1290,7 +1297,6 @@ export default function TeacherExamDetailPage() {
           <button
             key={tab.id}
             onClick={() => {
-              setActiveTab(tab.id);
               setSearchParams(tab.id === 'info' ? {} : { tab: tab.id });
             }}
             className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${

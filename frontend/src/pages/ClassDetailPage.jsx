@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { classroomAPI, directoryAPI } from '../api/endpoints';
 import { getServerNowMs } from '../api/axios';
 import CreateExamModal from '../components/CreateExamModal';
@@ -25,9 +25,10 @@ export default function ClassDetailPage() {
   const [activeTab, setActiveTab] = useState('members'); // 'members' | 'exams' | 'gradebook'
 
   // Gradebook State
-  const [gradebookData, setGradebookData] = useState(null);
+  const [gradebookState, setGradebookState] = useState({ classId: null, data: null, error: '' });
   const [gradebookLoading, setGradebookLoading] = useState(false);
-  const [gradebookError, setGradebookError] = useState('');
+  const gradebookData = gradebookState.classId === id ? gradebookState.data : null;
+  const gradebookError = gradebookState.classId === id ? gradebookState.error : '';
   const [gradebookSearch, setGradebookSearch] = useState('');
   const [gradebookRankFilter, setGradebookRankFilter] = useState('all');
 
@@ -73,33 +74,51 @@ export default function ClassDetailPage() {
   }, [id]);
 
   useEffect(() => {
-    fetchClassDetail();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        fetchClassDetail();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [fetchClassDetail]);
 
   const fetchGradebook = useCallback(async () => {
     if (!isTeacher) return;
     try {
       setGradebookLoading(true);
-      setGradebookError('');
+      setGradebookState((prev) =>
+        prev.classId === id ? { ...prev, error: '' } : { classId: id, data: null, error: '' }
+      );
       const { data } = await classroomAPI.getGradebook(id);
-      setGradebookData(data);
+      setGradebookState({ classId: id, data, error: '' });
     } catch (err) {
-      setGradebookError(err.response?.data?.error || 'Không thể tải sổ điểm lớp học');
+      setGradebookState({
+        classId: id,
+        data: null,
+        error: err.response?.data?.error || 'Không thể tải sổ điểm lớp học',
+      });
     } finally {
       setGradebookLoading(false);
     }
   }, [id, isTeacher]);
 
   useEffect(() => {
-    setGradebookData(null);
-    setGradebookError('');
-  }, [id]);
-
-  useEffect(() => {
-    if (activeTab === 'gradebook' && !gradebookData) {
-      fetchGradebook();
+    if (activeTab === 'gradebook' && !gradebookData && !gradebookError) {
+      let active = true;
+      Promise.resolve().then(() => {
+        if (active) {
+          fetchGradebook();
+        }
+      });
+      return () => {
+        active = false;
+      };
     }
-  }, [activeTab, gradebookData, fetchGradebook]);
+    return undefined;
+  }, [activeTab, gradebookData, gradebookError, fetchGradebook]);
 
   const handleExportGradebookCSV = () => {
     if (!gradebookData) return;

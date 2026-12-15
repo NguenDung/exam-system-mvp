@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { studentAPI, scheduleAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import { getServerNowMs } from '../../api/axios';
 import Spinner from '../../components/Spinner';
@@ -140,11 +140,27 @@ export default function StudentHomePage() {
   }, [fetchAvailable, fetchSidebarWidgets, examPage]);
 
   useEffect(() => {
-    fetchAvailable(examPage);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        fetchAvailable(examPage);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [fetchAvailable, examPage]);
 
   useEffect(() => {
-    fetchSidebarWidgets();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        fetchSidebarWidgets();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [fetchSidebarWidgets]);
 
   const handleLookup = async (e) => {
@@ -330,7 +346,7 @@ export default function StudentHomePage() {
           { label: 'Lịch thi tuần này', onClick: () => navigate('/schedule') },
           { label: 'Lớp học phần', onClick: () => navigate('/classes') },
           { label: 'Bảng điểm & GPA', onClick: () => navigate('/student/grades') },
-          { label: 'Lịch sử làm bài', onClick: () => navigate('/student/history') },
+          { label: 'Lịch sử & Phúc khảo', onClick: () => navigate('/student/history') },
           { label: 'Danh bạ & Liên hệ', onClick: () => navigate('/directory') },
           { label: 'Cổng Đào tạo IU ↗', href: 'https://iu.cmcu.edu.vn/sinhvien/login/sinhvien' },
         ]}

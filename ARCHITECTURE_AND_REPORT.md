@@ -49,7 +49,7 @@ Hệ thống được tổ chức theo kiến trúc phân tầng (Layered Archit
 │                        PERSISTENCE / DATABASE LAYER                    │
 │  - PostgreSQL 15 (Môi trường vận hành thực tế / Docker)                │
 │  - SQLite 3 WAL Mode & busy_timeout=5000 (Môi trường kiểm thử tự động)  │
-│  - 10 bảng quan hệ (3NF) + 3 chỉ mục Unique Composite + Foreign Keys  │
+│  - 11 bảng quan hệ (3NF) + 4 chỉ mục Unique (3 Composite) + Foreign Keys │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -65,20 +65,27 @@ Hệ thống được tổ chức theo kiến trúc phân tầng (Layered Archit
    - **Xử lý Seed dữ liệu với Unscoped Query**: Khi khởi tạo dữ liệu mẫu, hệ thống dùng `Unscoped()` để kiểm tra và khôi phục các bản ghi mẫu (như đề thi `IT2026`) nếu trước đó bị xóa mềm (`deleted_at IS NOT NULL`), tránh xung đột vi phạm ràng buộc khóa duy nhất `UNIQUE (exam_code)`.
    - Môi trường kiểm thử dùng SQLite in-memory: cấu hình chế độ `WAL (Write-Ahead Logging)` và `busy_timeout=5000` (`PRAGMA journal_mode=WAL;` và `PRAGMA busy_timeout=5000;`) giúp các tiến trình đọc/ghi song song không bị lỗi `database is locked`.
 
-3. **Frontend - React 19, Vite & TailwindCSS**:
-   - Vite tối ưu tốc độ bundle và hot module replacement trong quá trình phát triển.
-   - Giao diện sử dụng TailwindCSS với bảng màu trung tính, thiết kế tối giản, tập trung vào trải nghiệm thi cử nghiêm túc của môi trường đại học.
-   - Axios Interceptor tự động đính kèm token xác thực `Bearer` vào header và chuyển tiếp mã lỗi từ backend.
+3. **Frontend - React 19, Vite & TailwindCSS (`CUni Exam` Portal)**:
+   - Giao diện cổng khảo thí **CUni Exam** (Trường Đại học CMC) sử dụng hệ chữ **`Be Vietnam Pro`** cho văn bản tiếng Việt và **`JetBrains Mono`** cho đồng hồ đếm ngược, mã đề thi và mã lớp học.
+   - Tích hợp nền hiệu ứng mạng chòm sao **`CmcConstellationCanvas`** (60fps HTML5 Canvas tại trang đăng nhập và footer), hỗ trợ chuyển đổi tức thời **Dark / Light Mode** (`ThemeContext`) với cấu hình lưu trong `localStorage`.
+   - Tại phòng thi (`ExamTakingPage.jsx`), tiện ích **`frontend/src/utils/examShuffle.js`** xáo trộn thứ tự lựa chọn **A/B/C/D** theo seed `attempt.ID` kết hợp `question.id` và ánh xạ ngược về lựa chọn gốc trước khi gửi API; đồng thời tích hợp hàng đợi ngoại tuyến `localStorage` và **banner cảnh báo mất kết nối / tự động đồng bộ lại** khi có mạng trở lại.
+   - Axios Interceptor (`frontend/src/api/axios.js`) tự động gắn `Bearer` JWT token, đồng bộ lệch đồng hồ server (`X-Server-Time`), gửi header `Accept-Language`, đính kèm `trace_id` khi gặp lỗi `5xx` và xử lý thu hồi phiên (`401 AUTH_SESSION_REVOKED`).
+
+4. **DevOps, CI/CD & Production Hardening**:
+   - **GitHub Actions CI (`.github/workflows/ci.yml`)**: Tự động chạy kiểm tra tĩnh và kiểm thử Backend (`go vet`, `go test`) cùng lint/build Frontend (`npm run lint`, `npm run build`).
+   - **Production Docker Compose (`docker-compose.prod.yml` & `.env.example`)**: Tách biệt cấu hình triển khai production với ràng buộc biến môi trường bắt buộc (`JWT_SECRET` >= 32 ký tự, thông số PostgreSQL, `TRUSTED_PROXIES`, `CORS_ALLOW_ORIGINS`), healthcheck và log rotation.
+   - **Sao lưu dữ liệu & Smoke Test (`scripts/`)**: Cung cấp script sao lưu PostgreSQL (`scripts/backup-postgres.ps1` cho Windows PowerShell và `scripts/backup-postgres.sh` cho Linux/macOS) cùng kịch bản kiểm thử E2E Smoke (`scripts/e2e-smoke.mjs`).
 
 ---
 
 ### 1.3. Sơ đồ thực thể liên kết (Mermaid ERD Diagram)
 
-Hệ thống gồm **10 bảng quan hệ chuẩn hóa 3NF**, bảo đảm toàn vẹn dữ liệu qua khóa ngoại và các chỉ mục duy nhất:
+Hệ thống gồm **11 bảng quan hệ chuẩn hóa 3NF**, bảo đảm toàn vẹn dữ liệu qua khóa ngoại và các chỉ mục duy nhất:
 
 ```mermaid
 erDiagram
     users ||--o{ exams : "teacher creates"
+    users ||--o{ question_bank_items : "teacher owns"
     users ||--o{ exam_attempts : "student takes"
     users ||--o{ appeals : "student submits"
     users ||--o{ appeals : "teacher responds"
@@ -87,12 +94,12 @@ erDiagram
     users ||--o{ classrooms : "teacher owns"
     users ||--o{ classroom_members : "student enrolls"
     classrooms ||--o{ classroom_members : "contains (CASCADE)"
-    classrooms ||--o{ exams : "assigned to (SET NULL on delete)"
+    classrooms ||--o{ exams : "assigned to (nullable)"
     exams ||--o{ questions : "contains (CASCADE)"
-    exams ||--o{ exam_attempts : "has (CASCADE)"
-    exams ||--o{ appeals : "relates to (CASCADE)"
+    exams ||--o{ exam_attempts : "has"
+    exams ||--o{ appeals : "relates to"
     exam_attempts ||--o{ attempt_answers : "records (CASCADE)"
-    exam_attempts ||--o{ appeals : "appeals for"
+    exam_attempts ||--o| appeals : "appeals for (UNIQUE)"
     questions ||--o{ attempt_answers : "answered for"
 
     users {
@@ -101,10 +108,14 @@ erDiagram
         varchar password_hash "Mật khẩu băm Bcrypt"
         varchar full_name "Họ và tên"
         varchar role "Vai trò: teacher hoặc student"
+        boolean is_admin "Quyền quản trị gốc"
         text avatar_url "URL ảnh hoặc chuỗi Base64 Data URI"
         text bio "Giới thiệu bản thân"
         varchar department "Khoa hoặc bộ môn"
         varchar student_code "Mã số sinh viên hoặc giảng viên"
+        varchar active_session_id "ID phiên đăng nhập duy nhất"
+        bigint token_version "Phiên bản token thu hồi phiên cũ"
+        bigint created_by_teacher_id FK "ID giảng viên tạo tài khoản SV (nullable)"
         timestamp created_at "Ngày tạo"
         timestamp updated_at "Ngày cập nhật"
         timestamp deleted_at "Hỗ trợ soft delete"
@@ -117,12 +128,14 @@ erDiagram
         text description "Mô tả lớp học phần"
         bigint teacher_id FK "Khóa ngoại trỏ về users.id"
         timestamp created_at "Ngày tạo"
+        timestamp updated_at "Ngày cập nhật"
+        timestamp deleted_at "Hỗ trợ soft delete"
     }
 
     classroom_members {
         bigint id PK "Khóa chính"
         bigint classroom_id FK "Khóa ngoại trỏ về classrooms.id (CASCADE)"
-        bigint student_id FK "Khóa ngoại trỏ về users.id (CASCADE)"
+        bigint student_id FK "Khóa ngoại trỏ về users.id"
         timestamp joined_at "Thời điểm tham gia"
     }
 
@@ -158,10 +171,26 @@ erDiagram
         timestamp updated_at "Ngày cập nhật"
     }
 
+    question_bank_items {
+        bigint id PK "Khóa chính"
+        bigint teacher_id FK "Khóa ngoại trỏ về users.id"
+        varchar category "Chủ đề phân loại câu hỏi"
+        varchar difficulty "Độ khó: easy, medium hoặc hard"
+        text prompt "Nội dung câu hỏi"
+        text option_a "Phương án A"
+        text option_b "Phương án B"
+        text option_c "Phương án C"
+        text option_d "Phương án D"
+        varchar correct_option "Đáp án đúng (A, B, C, D)"
+        decimal points "Trọng số điểm (mặc định 1.00)"
+        timestamp created_at "Ngày tạo"
+        timestamp updated_at "Ngày cập nhật"
+    }
+
     exam_attempts {
-        bigint id PK "Khóa chính (Seed xáo trộn câu hỏi)"
-        bigint exam_id FK "Khóa ngoại trỏ về exams.id (CASCADE)"
-        bigint user_id FK "Khóa ngoại trỏ về users.id (CASCADE)"
+        bigint id PK "Khóa chính (Seed xáo trộn câu hỏi và đáp án)"
+        bigint exam_id FK "Khóa ngoại trỏ về exams.id"
+        bigint user_id FK "Khóa ngoại trỏ về users.id"
         varchar status "Trạng thái: in_progress hoặc completed"
         decimal score "Điểm số đạt được"
         text teacher_note "Ghi chú điều chỉnh điểm của giảng viên"
@@ -185,8 +214,8 @@ erDiagram
 
     appeals {
         bigint id PK "Khóa chính"
-        bigint exam_id FK "Khóa ngoại trỏ về exams.id (CASCADE)"
-        bigint submission_id FK "Khóa ngoại trỏ về exam_attempts.id"
+        bigint exam_id FK "Khóa ngoại trỏ về exams.id"
+        bigint submission_id FK "Khóa ngoại trỏ về exam_attempts.id (UNIQUE)"
         bigint student_id FK "Khóa ngoại trỏ về users.id"
         bigint teacher_id FK "Khóa ngoại trỏ về users.id"
         varchar title "Tiêu đề yêu cầu phúc khảo"
@@ -201,8 +230,8 @@ erDiagram
     audit_logs {
         bigint id PK "Khóa chính"
         bigint actor_id FK "Khóa ngoại trỏ về users.id (người thực hiện)"
-        varchar action "Hành động: UPDATE_SCORE hoặc RESET_ATTEMPT"
-        bigint target_id "ID của đối tượng bị can thiệp (attempt_id)"
+        varchar action "Hành động: UPDATE_SCORE, RESET_ATTEMPT, CLONE_EXAM..."
+        bigint target_id "ID đối tượng bị tác động"
         text details "Chi tiết giải trình thao tác"
         timestamp created_at "Thời điểm thao tác"
     }
@@ -212,7 +241,7 @@ erDiagram
         bigint user_id FK "Khóa ngoại trỏ về users.id (người nhận)"
         varchar title "Tiêu đề thông báo"
         text message "Nội dung chi tiết"
-        text target_url "Đường dẫn điều hướng khi bấm"
+        varchar target_url "Đường dẫn điều hướng khi bấm"
         boolean is_read "Trạng thái đã đọc"
         timestamp created_at "Thời điểm gửi"
     }
@@ -224,21 +253,22 @@ erDiagram
 
 | STT | Tên bảng | Mục đích lưu trữ và ràng buộc |
 | :--- | :--- | :--- |
-| 1 | `users` | Quản lý tài khoản. Phân quyền qua cột `role` (`teacher` hoặc `student`). Cột `email` có ràng buộc `UNIQUE` và được chuẩn hóa chữ thường. Mật khẩu băm bằng Bcrypt. Mở rộng các trường hồ sơ: `avatar_url`, `bio`, `department`, `student_code`. |
-| 2 | `classrooms` | Quản lý lớp học phần do Giảng viên sở hữu (`teacher_id`). Cột `code` là mã định danh tham gia 6 ký tự viết hoa duy nhất. |
-| 3 | `classroom_members` | Lưu trữ danh sách sinh viên ghi danh trong lớp học phần (`classroom_id`, `student_id`). |
-| 4 | `exams` | Lưu thông tin ca thi do Giảng viên tạo (`teacher_id`). Hỗ trợ trường `classroom_id` (nullable) để phân bổ đề cho lớp học phần cụ thể. Khung giờ mở đề kiểm soát qua `start_time` và `end_time`. |
-| 5 | `questions` | Ngân hàng câu hỏi trắc nghiệm của đề thi (`exam_id`). Gồm 4 phương án lựa chọn (`option_a` đến `option_d`), đáp án đúng `correct_option` và trọng số điểm `points`. Ràng buộc `ON DELETE CASCADE` dọn dẹp câu hỏi khi đề thi bị xóa. |
-| 6 | `exam_attempts` | Đại diện cho một lượt làm bài của sinh viên cho một đề thi. Cột `status` chuyển từ `in_progress` sang `completed` khi nộp bài hoặc bị thu bài. Cột `violation_count` đếm số lần sinh viên rời màn hình. ID của bản ghi được dùng làm seed xáo trộn thứ tự câu hỏi. |
-| 7 | `attempt_answers` | Lưu phương án sinh viên đã chọn cho từng câu hỏi (`chosen_option`). Cột `is_correct` và `points_awarded` được cập nhật khi hệ thống chấm điểm. |
-| 8 | `appeals` | Lưu trữ đơn phúc khảo kết quả thi. Quản lý trạng thái theo máy trạng thái: `PENDING` -> `REPLIED` / `REJECTED` / `RESOLVED`. |
-| 9 | `audit_logs` | Lưu nhật ký kiểm toán đối với các thao tác can thiệp của giảng viên (sửa điểm `UPDATE_SCORE`, xóa lượt thi cho thi lại `RESET_ATTEMPT`). |
-| 10 | `notifications` | Lưu các thông báo nội bộ gửi đến người dùng: có đơn phúc khảo mới, phản hồi phúc khảo, điều chỉnh điểm thi, cấp quyền làm lại bài, ghi danh lớp học. Cột `target_url` hỗ trợ chuyển hướng khi bấm. |
+| 1 | `users` | Quản lý tài khoản. Phân quyền qua cột `role` (`teacher` hoặc `student`) và cờ `is_admin`. Cột `email` có ràng buộc `UNIQUE` và được chuẩn hóa chữ thường. Lưu `active_session_id` và `token_version` phục vụ Single Active Session; mật khẩu băm Bcrypt. Mở rộng hồ sơ: `avatar_url`, `bio`, `department`, `student_code`, `created_by_teacher_id`. |
+| 2 | `classrooms` | Quản lý lớp học phần do Giảng viên sở hữu (`teacher_id`). Cột `code` là mã định danh tham gia 6 ký tự viết hoa duy nhất. Hỗ trợ soft delete qua `deleted_at`. |
+| 3 | `classroom_members` | Lưu trữ danh sách sinh viên ghi danh trong lớp học phần (`classroom_id`, `student_id`). Ràng buộc `ON DELETE CASCADE` theo `classroom_id`. |
+| 4 | `exams` | Lưu thông tin ca thi do Giảng viên tạo (`teacher_id`). Hỗ trợ trường `classroom_id` (nullable) để phân bổ đề cho lớp học phần cụ thể. Khung giờ mở đề kiểm soát qua `start_time`, `end_time`, `published_at`. |
+| 5 | `questions` | Câu hỏi trắc nghiệm gắn trực tiếp với từng đề thi (`exam_id`). Gồm 4 phương án lựa chọn (`option_a` đến `option_d`), đáp án đúng `correct_option` và trọng số điểm `points`. Ràng buộc `ON DELETE CASCADE` dọn dẹp câu hỏi khi đề thi bị xóa. |
+| 6 | `question_bank_items` | Ngân hàng câu hỏi độc lập theo từng giảng viên (`teacher_id`), phân loại qua `category` và `difficulty` (`easy`, `medium`, `hard`) phục vụ tái sử dụng nhiều kỳ thi. |
+| 7 | `exam_attempts` | Đại diện cho một lượt làm bài của sinh viên cho một đề thi. Cột `status` chuyển từ `in_progress` sang `completed` khi nộp bài hoặc bị thu bài. Cột `violation_count` đếm số lần sinh viên rời màn hình. ID của bản ghi được dùng làm seed xáo trộn câu hỏi và đáp án. |
+| 8 | `attempt_answers` | Lưu phương án sinh viên đã chọn cho từng câu hỏi (`chosen_option`). Cột `is_correct` và `points_awarded` được cập nhật khi hệ thống chấm điểm. Ràng buộc `ON DELETE CASCADE` theo `attempt_id`. |
+| 9 | `appeals` | Lưu trữ đơn phúc khảo kết quả thi (`submission_id` duy nhất). Quản lý trạng thái theo máy trạng thái: `PENDING` -> `REPLIED` / `REJECTED` / `RESOLVED`. |
+| 10 | `audit_logs` | Lưu nhật ký kiểm toán đối với các thao tác can thiệp và vòng đời đề thi (`UPDATE_SCORE`, `RESET_ATTEMPT`, `CLONE_EXAM`, `COPY_QUESTIONS`, `DELETE_EXAM`, `STUDENT_SUBMIT_EXAM`, `CHEATING_VIOLATION_AUTO_SUBMIT`). |
+| 11 | `notifications` | Lưu các thông báo nội bộ gửi đến người dùng: có đơn phúc khảo mới, phản hồi phúc khảo, điều chỉnh điểm thi, cấp quyền làm lại bài, ghi danh lớp học. Cột `target_url` hỗ trợ chuyển hướng khi bấm. |
 
-#### Ba chỉ mục tổng hợp duy nhất (Unique Composite Indexes)
+#### Bốn chỉ mục duy nhất (Unique Indexes)
 1. **`idx_exam_attempts_exam_user` trên `exam_attempts(exam_id, user_id)`**:
    - **Mục đích**: Bảo đảm mỗi sinh viên chỉ có một lượt làm bài cho một đề thi cụ thể, ngăn việc mở nhiều tab tạo nhiều bài thi cùng lúc.
-   - **Cơ chế cho thi lại**: Khi giảng viên cho phép sinh viên thi lại (`DELETE /api/teacher/attempts/:id`), bản ghi lượt thi cũ bị xóa trong transaction, giải phóng chỉ mục này để sinh viên có thể bắt đầu lượt làm bài mới.
+   - **Cơ chế cho thi lại**: Khi giảng viên cho phép sinh viên thi lại (`DELETE /api/teacher/attempts/:id`), bản ghi lượt thi cũ (kèm `appeals` và `attempt_answers`) bị xóa trong transaction, giải phóng chỉ mục này để sinh viên có thể bắt đầu lượt làm bài mới.
 2. **`idx_attempt_answers_attempt_question` trên `attempt_answers(attempt_id, question_id)`**:
    - **Mục đích**: Bảo đảm mỗi câu hỏi trong một bài thi chỉ có duy nhất một câu trả lời được ghi nhận.
    - **Tối ưu hóa câu lệnh lưu đáp án**: Thực thi lệnh UPSERT nguyên tử:
@@ -250,6 +280,8 @@ erDiagram
      ```
 3. **`idx_classroom_members_class_student` trên `classroom_members(classroom_id, student_id)`**:
    - **Mục đích**: Bảo đảm mỗi sinh viên chỉ ghi danh một lần duy nhất vào một lớp học phần, ngăn ngừa lỗi trùng lặp bản ghi thành viên.
+4. **`idx_appeals_submission_unique` trên `appeals(submission_id)`**:
+   - **Mục đích**: Bảo đảm mỗi bài thi đã nộp (`exam_attempts`) chỉ được gửi tối đa 1 đơn phúc khảo, chống gửi trùng lặp kể cả khi có race condition.
 
 ---
 
@@ -257,86 +289,86 @@ erDiagram
 
 ### 2.1. Phân quyền tác nhân (Actors)
 
-Hệ thống có 4 tác nhân chính:
-1. **Khách vãng lai (Guest)**: Người dùng chưa đăng nhập, chỉ có thể đăng ký tài khoản sinh viên, đăng nhập và kiểm tra trạng thái dịch vụ (`/health`).
-2. **Sinh viên (Student)**: Tra cứu đề thi, tham gia lớp học phần bằng mã lớp, vào làm bài (với đề đã xáo trộn câu hỏi theo seed), tự động lưu bài, nộp bài, xem kết quả, xem lịch sử thi, gửi đơn phúc khảo, cập nhật hồ sơ cá nhân và nhận thông báo có điều hướng.
-3. **Giảng viên (Teacher)**: Soạn thảo đề thi, gán đề cho lớp học, nhập câu hỏi hàng loạt, xuất bản đề, sửa/xóa đề, tạo và quản lý lớp học phần, quản lý danh sách sinh viên, xem bảng điểm, xuất CSV có UTF-8 BOM, sửa điểm bài thi, cho sinh viên thi lại, xử lý đơn phúc khảo, tra cứu danh bạ và đổi vai trò tài khoản.
-4. **Hệ thống (System)**: Tự động tính thời gian làm bài còn lại, thu bài và chấm điểm khi hết giờ hoặc khi thí sinh vi phạm chuyển tab 3 lần, kích hoạt thông báo ngầm kèm đường dẫn điều hướng.
+Hệ thống phân tách quyền hạn theo 3 nhóm người dùng chính kết hợp cơ chế tự động hóa của hệ thống:
+1. **Giảng viên Quản trị (Admin)**: Giảng viên có cờ `is_admin = true` (tài khoản gốc cấu hình qua `PRIMARY_TEACHER_EMAIL`). Sở hữu toàn bộ quyền của Giảng viên, đồng thời có đặc quyền phân quyền vai trò người dùng (`teacher` / `student` qua `PATCH /api/teacher/users/:id/role`) và quản lý/cập nhật/xóa tài khoản sinh viên toàn cục (trừ tự hạ quyền chính mình).
+2. **Giảng viên (Teacher)**: Tạo và quản lý lớp học phần, thêm/xóa sinh viên trong lớp, soạn đề thi (nhập lẻ, Bulk Import, sao chép từ Ngân hàng câu hỏi), xuất bản đề, tạo bản sao đề (`Clone Exam`), sửa điểm, cho thi lại (`Reset Attempt`), xuất CSV an toàn, xử lý phúc khảo và tra cứu nhật ký kiểm toán (`Audit Logs`) trong phạm vi dữ liệu của mình.
+3. **Sinh viên (Student)**: Đăng ký/đăng nhập (Single Active Session), ghi danh lớp học phần bằng mã 6 ký tự, vào phòng thi trực tuyến (trộn câu hỏi & phương án A/B/C/D theo seed, auto-save + hàng đợi offline), nộp bài, xem bảng điểm/CPA và gửi đơn phúc khảo sau khi ca thi kết thúc.
 
 ### 2.2. Sơ đồ Use Case tổng quát
 
 ```mermaid
 flowchart LR
-    subgraph Tác_nhân["TÁC NHÂN HỆ THỐNG"]
-        Guest["Khách vãng lai<br/>(Guest)"]
-        Student["Sinh viên<br/>(Student)"]
-        Teacher["Giảng viên<br/>(Teacher)"]
-        System["Hệ thống Backend<br/>(System)"]
+    Admin["Giảng viên Quản trị (Admin)"]
+    Teacher["Giảng viên (Teacher)"]
+    Student["Sinh viên (Student)"]
+
+    subgraph SG_Auth["Xác thực & Hồ sơ"]
+        UC_Auth1["Đăng ký / Đăng nhập (Rate Limit & Single Active Session)"]
+        UC_Auth2["Quản lý hồ sơ cá nhân (Avatar, Bio, Đổi mật khẩu)"]
+        UC_Auth3["Tra cứu danh bạ trường (Directory)"]
+        UC_Auth4["Phân quyền vai trò người dùng (is_admin)"]
+        UC_Auth5["Quản lý tài khoản sinh viên (CRUD theo phạm vi GV)"]
     end
 
-    subgraph Nhom_Auth["XÁC THỰC & HỒ SƠ"]
-        UC01_1["Đăng ký tài khoản Sinh viên"]
-        UC01_2["Đăng nhập hệ thống (Rate Limit)"]
-        UC01_3["Kiểm soát phiên làm việc JWT"]
-        UC09["Quản lý hồ sơ cá nhân (Avatar, Bio, Mật khẩu)"]
-        UC09_Dir["Tra cứu danh bạ & Phân quyền vai trò"]
+    subgraph SG_Class["Lớp học phần"]
+        UC_Cls1["Tạo & quản lý lớp học phần (Mã 6 ký tự, chặn xóa 409)"]
+        UC_Cls2["Quản lý thành viên lớp (Thêm / Xóa SV)"]
+        UC_Cls3["Ghi danh lớp học bằng mã tham gia"]
+        UC_Cls4["Xem sổ điểm tổng hợp lớp (Class Gradebook & CSV)"]
     end
 
-    subgraph Nhom_Class["LỚP HỌC PHẦN (CLASSROOMS)"]
-        UC10_T["Tạo & quản lý lớp học phần (Tạo mã 6 ký tự)"]
-        UC10_M["Quản lý danh sách thành viên trong lớp"]
-        UC10_S["Sinh viên ghi danh lớp bằng mã tham gia"]
+    subgraph SG_Exam["Đề thi & Ngân hàng câu hỏi"]
+        UC_Ex1["Soạn đề thi, Bulk Import & Xuất bản đề"]
+        UC_Ex2["Khóa chỉnh sửa 409 (Đang thi / Có lượt / Đã đóng)"]
+        UC_Ex3["Tạo bản sao đề thi (Clone Exam sang Draft)"]
+        UC_Ex4["Quản lý Ngân hàng câu hỏi & Sao chép câu hỏi"]
     end
 
-    subgraph Nhom_Teacher["QUẢN TRỊ KHẢO THÍ (TEACHER)"]
-        UC02["Quản lý đề thi & câu hỏi (CRUD, Gán lớp)"]
-        UC03["Quản lý sinh viên (CRUD, đổi mật khẩu)"]
-        UC05_T["Quản lý điểm số, cho thi lại & xuất CSV"]
-        UC06_T["Tiếp nhận & xử lý phúc khảo"]
-        UC08["Tra cứu nhật ký kiểm toán (Audit Logs)"]
+    subgraph SG_Room["Phòng thi & Chống gian lận"]
+        UC_Rm1["Tra cứu đề đang mở & Lịch thi (/schedule)"]
+        UC_Rm2["Vào thi (Trộn câu hỏi & Đáp án A/B/C/D theo seed)"]
+        UC_Rm3["Auto-save UPSERT & Hàng đợi Offline (localStorage)"]
+        UC_Rm4["Giám sát chuyển tab (Tự động thu bài khi vi phạm >= 3)"]
     end
 
-    subgraph Nhom_Student["PHÒNG THI & KHẢO THÍ (STUDENT)"]
-        UC04_1["Tra cứu đề thi đang mở (Theo lớp hoặc công khai)"]
-        UC04_2["Bắt đầu làm bài & nhận đề xáo trộn theo seed"]
-        UC04_3["Làm bài trên Question Palette & auto-save"]
-        UC04_4["Nộp bài thi & xem kết quả chấm điểm"]
-        UC06_S["Xem lịch sử thi & nộp đơn phúc khảo"]
+    subgraph SG_Grade["Điểm & Phúc khảo"]
+        UC_Gr1["Chấm điểm tự động (FOR UPDATE) & Xem bảng điểm CPA"]
+        UC_Gr2["Sửa điểm / Cho thi lại & Ghi Audit Log"]
+        UC_Gr3["Gửi & xử lý phúc khảo 4 trạng thái (Sau end_time)"]
+        UC_Gr4["Nhận thông báo điều hướng sâu (Deep-link)"]
     end
 
-    subgraph Nhom_System["GIÁM SÁT & TỰ ĐỘNG HÓA"]
-        UC04_Sys["Giám sát chuyển tab (thu bài khi vi phạm >= 3)"]
-        UC05_Sys["Tự động chấm điểm khi hết giờ"]
-        UC07["Gửi thông báo điều hướng sâu (target_url)"]
-    end
+    Admin --> UC_Auth4
+    Admin --> UC_Auth5
+    Admin -. "Kế thừa toàn bộ quyền" .-> Teacher
 
-    Guest --> UC01_1
-    Guest --> UC01_2
+    Teacher --> UC_Auth1
+    Teacher --> UC_Auth2
+    Teacher --> UC_Auth3
+    Teacher --> UC_Auth5
+    Teacher --> UC_Cls1
+    Teacher --> UC_Cls2
+    Teacher --> UC_Cls4
+    Teacher --> UC_Ex1
+    Teacher --> UC_Ex2
+    Teacher --> UC_Ex3
+    Teacher --> UC_Ex4
+    Teacher --> UC_Rm1
+    Teacher --> UC_Gr2
+    Teacher --> UC_Gr3
+    Teacher --> UC_Gr4
 
-    Student --> UC01_3
-    Student --> UC09
-    Student --> UC09_Dir
-    Student --> UC10_S
-    Student --> UC04_1
-    Student --> UC04_2
-    Student --> UC04_3
-    Student --> UC04_4
-    Student --> UC06_S
-
-    Teacher --> UC01_3
-    Teacher --> UC09
-    Teacher --> UC09_Dir
-    Teacher --> UC10_T
-    Teacher --> UC10_M
-    Teacher --> UC02
-    Teacher --> UC03
-    Teacher --> UC05_T
-    Teacher --> UC06_T
-    Teacher --> UC08
-
-    System --> UC04_Sys
-    System --> UC05_Sys
-    System --> UC07
+    Student --> UC_Auth1
+    Student --> UC_Auth2
+    Student --> UC_Auth3
+    Student --> UC_Cls3
+    Student --> UC_Rm1
+    Student --> UC_Rm2
+    Student --> UC_Rm3
+    Student --> UC_Rm4
+    Student --> UC_Gr1
+    Student --> UC_Gr3
+    Student --> UC_Gr4
 ```
 
 ---
@@ -556,7 +588,7 @@ flowchart TD
     DisagreeScore -- "Có" --> CreateAppeal["Sinh viên điền tiêu đề & nội dung phúc khảo"]
     CreateAppeal --> SendAppealAPI["Gửi POST /api/student/appeals"]
 
-    SendAppealAPI --> ValidateAppeal{"Kiểm tra hợp lệ:<br/>- Bài thi của chính mình?<br/>- Đã gửi đơn trước đó chưa?"}
+    SendAppealAPI --> ValidateAppeal{"Kiểm tra hợp lệ: Đúng chủ sở hữu và chưa gửi đơn?"}
     ValidateAppeal -- "Không hợp lệ (Đã có đơn / IDOR)" --> RejectCreate[Báo lỗi HTTP 409 hoặc 403]
     
     ValidateAppeal -- "Hợp lệ" --> SavePending["Lưu bản ghi appeals: status = 'PENDING'"]
@@ -584,70 +616,131 @@ flowchart TD
 
 ## 5. SƠ ĐỒ TUẦN TỰ HỆ THỐNG (SEQUENCE DIAGRAMS)
 
-### 5.1. Sequence 1: Bắt đầu thi, lưu bài, ghi nhận vi phạm chuyển tab và nộp bài
+### 5.1. Sequence 1: Luồng thi trực tuyến, trộn câu/đáp án, tự động lưu & chống gian lận
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Student as Sinh viên (Browser)
-    participant Sec as Security & RateLimit Middleware
-    participant Auth as Auth Middleware (JWT)
-    participant Handler as Student Handler (Go)
-    participant DB as Database (SQLite / PostgreSQL)
+    actor Student as Sinh viên
+    participant SPA as Student SPA (ExamTakingPage & examShuffle)
+    participant API as API / Gin (Router & Middleware)
+    participant Svc as ExamTakingService
+    participant DB as PostgreSQL
 
-    Note over Student, DB: GIAI ĐOẠN 1: BẮT ĐẦU VÀO THI & TRỘN ĐỀ
-    Student->>Sec: POST /api/student/exams/1/start ({confirmed: true})
-    Sec->>Auth: Kiểm tra Security Headers
-    Auth->>Handler: Xác thực Token JWT của sinh viên
-    Handler->>DB: Truy vấn exam (status='published', kiểm tra StartTime/EndTime)
-    opt Đề thi có classroom_id != nil
-        Handler->>DB: Kiểm tra sinh viên có trong classroom_members không
+    Note over Student, DB: GIAI ĐOẠN 1: VÀO PHÒNG THI, TRỘN CÂU HỎI & TRỘN ĐÁP ÁN A/B/C/D
+    Student->>SPA: Xác nhận vào phòng thi
+    SPA->>API: POST /api/student/exams/:id/start ({confirmed: true})
+    API->>Svc: Auth + Role='student' -> StartExam(studentID, examID)
+    Svc->>DB: Tx StartAttemptAtomic (Kiểm tra published, StartTime..EndTime, lớp học, ON CONFLICT DO NOTHING)
+    DB-->>Svc: Trả về attempt (id làm seed) & danh sách questions
+    Svc->>Svc: Xáo trộn thứ tự câu hỏi theo seed = attempt.ID & lọc sang QuestionSafe (ẩn correct_option)
+    Svc-->>API: HTTP 200 (attempt, questions, saved_answers, remaining_seconds)
+    API-->>SPA: JSON + Header X-Server-Time (đồng bộ đồng hồ server)
+    SPA->>SPA: examShuffle.js xáo trộn phương án A/B/C/D theo seed(attempt.ID, question.id) & hiển thị phòng thi
+
+    Note over Student, DB: GIAI ĐOẠN 2: AUTO-SAVE UPSERT & HÀNG ĐỢI OFFLINE LOCALSTORAGE
+    Student->>SPA: Chọn phương án hiển thị trên giao diện
+    SPA->>SPA: Ánh xạ ngược về đáp án gốc (A/B/C/D) & lưu cache localStorage
+    alt Trực tuyến (Online)
+        SPA->>API: POST /api/student/attempts/:id/save ({answers})
+        API->>Svc: SaveAnswers(studentID, attemptID, req)
+        Svc->>DB: Tx SaveAnswersAtomic (Kiểm tra deadline + grace period, UPSERT attempt_answers ON CONFLICT DO UPDATE)
+        DB-->>Svc: OK
+        Svc-->>SPA: HTTP 200 (Đã lưu tự động)
+    else Mất mạng / Lỗi kết nối (Offline Queue)
+        SPA->>SPA: Giữ đáp án trong hàng đợi dirtyAnswers & hiện banner cảnh báo mất kết nối
+        SPA->>API: Khi sự kiện online kích hoạt -> tự động gửi lại batch saveAnswers
+        API->>DB: UPSERT attempt_answers đồng bộ lên server
+        DB-->>SPA: HTTP 200 (Đã đồng bộ lại thành công)
     end
-    Handler->>DB: Truy vấn / Tạo exam_attempts (status='in_progress', started_at=NOW())
-    Handler->>DB: Lấy danh sách questions có exam_id = 1
-    Handler->>Handler: Chuyển đổi sang QuestionSafe DTO (ẩn correct_option)
-    Handler->>Handler: Xáo trộn mảng câu hỏi với seed = attempt.ID
-    Handler->>Handler: Tính remaining_seconds = Deadline - time.Now()
-    Handler-->>Student: HTTP 200 (attempt, questions: [QuestionSafe], remaining_seconds)
-    Student->>Student: Hiển thị giao diện phòng thi & Question Palette
 
-    Note over Student, DB: GIAI ĐOẠN 2: CHỌN ĐÁP ÁN & TỰ ĐỘNG LƯU BÀI
-    Student->>Student: Sinh viên chọn đáp án -> Palette đổi màu xanh
-    Student->>Sec: POST /api/student/attempts/10/save ({answers: [{question_id: 5, chosen_option: 'B'}]})
-    Sec->>Auth: Kiểm tra Headers và kích thước Body
-    Auth->>Handler: Xác thực quyền sở hữu lượt thi
-    Handler->>DB: Thực hiện UPSERT vào attempt_answers
-    DB-->>Handler: Thành công
-    Handler-->>Student: HTTP 200 (Answers saved)
+    Note over Student, DB: GIAI ĐOẠN 3: GIÁM SÁT CHUYỂN TAB (3 LẦN TỰ ĐỘNG THU BÀI)
+    Student->>SPA: Rời tab / Mất focus (visibilitychange / blur, throttle)
+    SPA->>API: POST /api/student/attempts/:id/violation ({reason})
+    API->>Svc: RecordViolation(studentID, attemptID)
+    Svc->>DB: Tx RecordViolationAtomic (WHERE status='in_progress', violation_count + 1)
+    alt violation_count < 3
+        DB-->>Svc: violation_count = 1 hoặc 2, auto_submitted = false
+        Svc-->>SPA: HTTP 200 -> Hiển thị Modal cảnh báo vi phạm
+    else violation_count >= 3
+        Svc->>DB: Chấm điểm tự động + status='completed' + Ghi AuditLog CHEATING_VIOLATION_AUTO_SUBMIT
+        DB-->>Svc: auto_submitted = true
+        Svc-->>SPA: HTTP 200 -> Khóa bài & chuyển sang trang Kết quả
+    end
 
-    Note over Student, DB: GIAI ĐOẠN 3: PHÁT HIỆN VI PHẠM CHUYỂN TAB
-    Student->>Student: Sinh viên chuyển tab hoặc đổi ứng dụng
-    Student->>Sec: POST /api/student/attempts/10/violation ({reason: "tab_switch"})
-    Sec->>Auth: Kiểm tra Headers
-    Auth->>Handler: Xác thực
-    Handler->>DB: Transaction: SELECT ... FOR UPDATE trên exam_attempts
-    Handler->>DB: Tăng violation_count (từ 1 lên 2)
-    DB-->>Handler: violation_count = 2
-    Handler-->>Student: HTTP 200 (violation_count: 2, auto_submitted: false)
-    Student->>Student: Hiển thị Modal cảnh báo vi phạm
-
-    Note over Student, DB: GIAI ĐOẠN 4: NỘP BÀI THI & CHẤM ĐIỂM
-    Student->>Student: Sinh viên bấm nộp bài
-    Student->>Sec: POST /api/student/attempts/10/submit
-    Sec->>Auth: Kiểm tra Headers
-    Auth->>Handler: Xác thực
-    Handler->>DB: Transaction: SELECT ... FOR UPDATE (Khóa attempt chống nộp 2 lần)
-    Handler->>DB: Lấy attempt_answers đối soát với correct_option trong questions
-    Handler->>Handler: Tính điểm: score, correct_count, wrong_count
-    Handler->>DB: UPDATE exam_attempts (score, status='completed', submitted_at=NOW())
-    DB-->>Handler: Commit Transaction
-    Handler-->>Student: HTTP 200 (attempt hoàn thành)
-    Student->>Student: Chuyển sang trang kết quả thi
+    Note over Student, DB: GIAI ĐOẠN 4: NỘP BÀI & CHẤM ĐIỂM NGUYÊN TỬ
+    Student->>SPA: Bấm Xác nhận nộp bài (hoặc hết giờ)
+    SPA->>API: POST /api/student/attempts/:id/submit ({answers})
+    API->>Svc: SubmitExam(studentID, attemptID, req)
+    Svc->>DB: Tx SubmitAttemptAtomic (Claim status in_progress -> completed / FOR UPDATE)
+    Svc->>DB: Lưu đáp án cuối (nếu trong ân hạn), chấm điểm từ questions & ghi AuditLog STUDENT_SUBMIT_EXAM
+    DB-->>Svc: Commit Transaction
+    Svc-->>SPA: HTTP 200 (attempt hoàn thành, score, correct_count, wrong_count)
+    SPA->>SPA: Xóa cache localStorage & chuyển sang /student/attempts/:id/result
 ```
 
 ---
 
-### 5.2. Sequence 2: Giảng viên tạo lớp học và sinh viên ghi danh bằng mã
+### 5.2. Sequence 2: Vòng đời đề thi, khóa bảo vệ 409 & tái sử dụng
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Teacher as Giảng viên (Teacher SPA)
+    participant API as API / Gin
+    participant Svc as ExamService
+    participant DB as PostgreSQL
+
+    Note over Teacher, DB: BƯỚC 1: SOẠN THẢO (DRAFT) & XUẤT BẢN (PUBLISH)
+    Teacher->>API: POST /api/teacher/exams (tạo đề mới)
+    API->>Svc: CreateExam -> sinh exam_code ngẫu nhiên
+    Svc->>DB: INSERT INTO exams (status='draft')
+    DB-->>Teacher: HTTP 201 (exam draft)
+
+    Teacher->>API: POST /api/teacher/exams/:id/questions/bulk (hoặc thêm lẻ)
+    API->>Svc: AddQuestions -> kiểm tra exam.status == 'draft'
+    Svc->>DB: INSERT INTO questions
+    DB-->>Teacher: HTTP 201
+
+    Teacher->>API: PATCH /api/teacher/exams/:id/publish
+    API->>Svc: PublishExam
+    Svc->>DB: Tx PublishExamAtomic (lock classroom FOR SHARE -> lock exam FOR UPDATE)
+    alt end_time <= now hoặc chưa có câu hỏi
+        DB-->>Teacher: HTTP 422 (EXAM_END_TIME_IN_PAST hoặc EXAM_NO_QUESTIONS)
+    else Hợp lệ (end_time > now và count(questions) > 0)
+        Svc->>DB: UPDATE exams SET status='published', published_at=NOW()
+        DB-->>Teacher: HTTP 200 (published)
+    end
+
+    Note over Teacher, DB: BƯỚC 2: KHÓA BẢO VỆ 409 KHI ĐANG THI / ĐÃ CÓ LƯỢT / ĐÃ KẾT THÚC
+    Teacher->>API: PUT /api/teacher/exams/:id (hoặc sửa câu hỏi / xóa đề)
+    API->>Svc: UpdateExam / DeleteExam / UpdateQuestion
+    Svc->>DB: Tx lockForUpdate(exam) & kiểm tra attemptCount / trạng thái thời gian
+    alt Đã có sinh viên làm bài (attemptCount > 0)
+        DB-->>Teacher: HTTP 409 (EXAM_HAS_ATTEMPTS_LOCKED)
+    else Đề đang diễn ra (start_time <= now <= end_time)
+        DB-->>Teacher: HTTP 409 (EXAM_IN_PROGRESS_LOCKED)
+    else Đề đã kết thúc (now > end_time)
+        DB-->>Teacher: HTTP 409 (EXAM_ENDED_LOCKED)
+    else Thao tác câu hỏi trên đề không phải draft
+        DB-->>Teacher: HTTP 409 (EXAM_NOT_DRAFT)
+    end
+
+    Note over Teacher, DB: BƯỚC 3: TÁI SỬ DỤNG ĐỀ (CLONE EXAM) & SAO CHÉP TỪ NGÂN HÀNG CÂU HỎI
+    Teacher->>API: POST /api/teacher/exams/:id/clone
+    API->>Svc: CloneExam (tạo tiêu đề bản sao & gợi ý khung giờ tương lai)
+    Svc->>DB: Tx CloneExamAtomic (INSERT exam draft mới + sao chép toàn bộ questions + AuditLog CLONE_EXAM)
+    DB-->>Teacher: HTTP 201 (Đề draft mới sẵn sàng chỉnh sửa)
+
+    Teacher->>API: POST /api/teacher/exams/:newId/questions/copy ({bank_item_ids, source_question_ids})
+    API->>Svc: CopyQuestionsToExam
+    Svc->>DB: Tx CopyQuestionsToExamIfDraft (Lấy từ question_bank_items / questions của GV -> INSERT vào đề mới + AuditLog COPY_QUESTIONS)
+    DB-->>Teacher: HTTP 201 (Đã nạp câu hỏi tái sử dụng vào đề draft)
+```
+
+---
+
+### 5.3. Sequence 3: Giảng viên tạo lớp học và sinh viên ghi danh bằng mã
 
 ```mermaid
 sequenceDiagram
@@ -677,7 +770,7 @@ sequenceDiagram
 
 ---
 
-### 5.3. Sequence 3: Quy trình phúc khảo bài thi và gửi thông báo điều hướng sâu
+### 5.4. Sequence 4: Quy trình phúc khảo bài thi và gửi thông báo điều hướng sâu
 
 ```mermaid
 sequenceDiagram
@@ -713,7 +806,7 @@ sequenceDiagram
 
 ---
 
-### 5.4. Sequence 4: Giảng viên sửa điểm / cho thi lại và ghi nhật ký kiểm toán
+### 5.5. Sequence 5: Giảng viên sửa điểm / cho thi lại và ghi nhật ký kiểm toán
 
 ```mermaid
 sequenceDiagram
@@ -794,16 +887,26 @@ Các request yêu cầu xác thực cần gửi kèm Header:
 | `GET` | `/api/teacher/exams` | Teacher | Không | `200` | Danh sách đề thi của giảng viên |
 | `POST` | `/api/teacher/exams` | Teacher | `{title, description, duration, start_time, end_time, classroom_id?}` | `201`, `400` | Tạo đề thi mới (trạng thái `draft`, sinh mã `exam_code`) |
 | `GET` | `/api/teacher/exams/:id` | Teacher | Không | `200`, `404` | Chi tiết đề thi và danh sách câu hỏi |
-| `PUT` | `/api/teacher/exams/:id` | Teacher | `{title, description, duration, start_time, end_time, is_published, classroom_id?}` | `200`, `400`, `404` | Sửa thông tin đề thi, gán lớp và đóng/mở đề |
-| `DELETE`| `/api/teacher/exams/:id` | Teacher | Không | `200`, `404` | Xóa đề thi kèm dữ liệu liên quan (Cascade) |
-| `POST` | `/api/teacher/exams/:id/questions` | Teacher | `{questions: [...]}` | `201`, `400` | Thêm câu hỏi vào đề nháp |
-| `POST` | `/api/teacher/exams/:id/questions/bulk` | Teacher | `{questions: [...]}` | `201`, `400` | Nhập nhanh câu hỏi hàng loạt trong một transaction |
-| `PUT` | `/api/teacher/questions/:id` | Teacher | `{prompt, option_a, ..., correct_option, points}` | `200`, `400`, `404` | Sửa câu hỏi khi đề còn ở trạng thái `draft` |
-| `DELETE`| `/api/teacher/questions/:question_id`| Teacher | Không | `200`, `400`, `403`, `404`| Xóa câu hỏi khỏi đề nháp |
-| `PATCH`| `/api/teacher/exams/:id/publish` | Teacher | Không | `200`, `400`, `404` | Xuất bản đề thi (yêu cầu ít nhất 1 câu hỏi) |
+| `POST` | `/api/teacher/exams/:id/clone` | Teacher | `{title?, description?, duration?, start_time?, end_time?, classroom_id?}` | `201`, `400`, `404` | Tạo bản sao đề thi (draft) kèm câu hỏi và ghi `CLONE_EXAM` |
+| `PUT` | `/api/teacher/exams/:id` | Teacher | `{title?, description?, duration?, start_time?, end_time?, status?, classroom_id?}` | `200`, `400`, `404`, `409` | Sửa thông tin đề thi (khóa `409` khi đang thi / đã có lượt / đã kết thúc) |
+| `DELETE`| `/api/teacher/exams/:id` | Teacher | Không | `200`, `404`, `409` | Xóa đề thi kèm dữ liệu liên quan (chặn `409` khi đang thi / đã có lượt) |
+| `POST` | `/api/teacher/exams/:id/questions` | Teacher | `{questions: [...]}` | `201`, `400`, `409` | Thêm câu hỏi vào đề nháp |
+| `POST` | `/api/teacher/exams/:id/questions/bulk` | Teacher | `{questions: [...]}` | `201`, `400`, `409` | Nhập nhanh câu hỏi hàng loạt trong một transaction |
+| `POST` | `/api/teacher/exams/:id/questions/copy` | Teacher | `{source_question_ids?, bank_item_ids?}` | `201`, `400`, `404`, `409` | Sao chép câu hỏi từ ngân hàng hoặc đề khác vào đề nháp (`COPY_QUESTIONS`) |
+| `POST` | `/api/teacher/exams/:id/questions/save-to-bank` | Teacher | `{question_ids?, category?, difficulty?}` | `201`, `400`, `404` | Lưu câu hỏi của đề vào Ngân hàng câu hỏi cá nhân |
+| `GET` | `/api/teacher/questions` | Teacher | Query: `q`, `exam_id`, `exclude_exam_id`, `page`, `page_size` | `200` | Danh sách câu hỏi từ các đề của giảng viên để tái sử dụng |
+| `PUT` | `/api/teacher/questions/:id` | Teacher | `{prompt, option_a, ..., correct_option, points}` | `200`, `400`, `404`, `409` | Sửa câu hỏi khi đề còn ở trạng thái `draft` |
+| `DELETE`| `/api/teacher/questions/:question_id`| Teacher | Không | `200`, `400`, `403`, `404`, `409`| Xóa câu hỏi khỏi đề nháp |
+| `GET` | `/api/teacher/question-bank` | Teacher | Query: `q`, `category`, `difficulty`, `page`, `page_size` | `200` | Danh sách Ngân hàng câu hỏi cá nhân (cách ly theo giảng viên) |
+| `POST` | `/api/teacher/question-bank` | Teacher | `{category?, difficulty?, prompt, option_a..d, correct_option, points}` | `201`, `400` | Tạo câu hỏi mới trong Ngân hàng câu hỏi |
+| `POST` | `/api/teacher/question-bank/bulk` | Teacher | `{items: [...]}` | `201`, `400` | Nhập hàng loạt câu hỏi vào Ngân hàng câu hỏi |
+| `PUT` | `/api/teacher/question-bank/:id` | Teacher | `{category?, difficulty?, prompt, ...}` | `200`, `400`, `404` | Cập nhật câu hỏi trong Ngân hàng câu hỏi |
+| `DELETE`| `/api/teacher/question-bank/:id` | Teacher | Không | `200`, `404` | Xóa câu hỏi khỏi Ngân hàng câu hỏi |
+| `PATCH`| `/api/teacher/exams/:id/publish` | Teacher | Không | `200`, `404`, `422` | Xuất bản đề thi (yêu cầu ít nhất 1 câu hỏi và `end_time > now`) |
 | `GET` | `/api/teacher/exams/:id/results` | Teacher | Không | `200`, `404` | Xem kết quả thi: danh sách điểm, ĐTB, điểm cao nhất, thấp nhất |
 | `GET` | `/api/teacher/exams/:id/results/export` | Teacher | Không | `200`, `404` | Xuất bảng điểm CSV có tiền tố UTF-8 BOM cho Excel |
-| `PATCH`| `/api/teacher/attempts/:id/score`| Teacher | `{score, teacher_note}` | `200`, `400`, `404` | Sửa điểm thi, ghi chú lý do và lưu audit log |
+| `GET` | `/api/teacher/attempts/:id` | Teacher | Không | `200`, `404` | Xem chi tiết từng câu trả lời của một lượt thi |
+| `PATCH`| `/api/teacher/attempts/:id/score`| Teacher | `{score, teacher_note}` | `200`, `400`, `404`, `409`, `422` | Sửa điểm thi, ghi chú lý do và lưu audit log |
 | `DELETE`| `/api/teacher/attempts/:id` | Teacher | Không | `200`, `404` | Xóa lượt thi cho sinh viên thi lại và lưu audit log |
 | `GET` | `/api/teacher/audit-logs` | Teacher | Không | `200` | Xem danh sách nhật ký kiểm toán (sửa điểm, reset lượt thi) |
 | `GET` | `/api/teacher/students` | Teacher | Query: `?q=search_term` | `200` | Danh sách sinh viên, thống kê số bài đã thi |
@@ -879,17 +982,17 @@ Các request yêu cầu xác thực cần gửi kèm Header:
 
 ---
 
-### 6.3. Kết quả kiểm thử tự động (Integration Test Suite)
+### 6.3. Kết quả kiểm thử tự động (Integration, Concurrency & Security Test Suite)
 
-Toàn bộ logic backend được kiểm thử qua file `main_test.go` với **26 kịch bản kiểm thử tích hợp**, bao phủ đầy đủ các luồng nghiệp vụ và bảo mật chính.
+Toàn bộ logic backend được kiểm thử qua **102 hàm kiểm thử** trên nhiều tầng: tích hợp luồng chính (`main_test.go` với 34 test), đồng thời/concurrency (`concurrency_test.go`), chốt quy tắc bảo mật 1A–6A (`security_rules_test.go`), cùng các unit test trong `apperror`, `config`, `handlers`, `i18n`, `logger`, `middleware`, `models`, `response`, `server`, `validator`.
 
 Chạy kiểm thử bằng lệnh:
 ```bash
 cd backend
-go test -v ./...
+go test -count=1 ./...
 ```
 
-#### Danh sách 26 kịch bản kiểm thử:
+#### Danh sách 26 kịch bản kiểm thử tích hợp cốt lõi (`main_test.go`):
 1. `TestMVP_FullFlow`: Luồng khảo thí tổng thể từ đăng ký, đăng nhập, tạo đề thi, xuất bản, vào thi, lưu đáp án đến nộp bài.
 2. `TestHealth`: Kiểm tra API endpoint `/health`.
 3. `TestAuth_BadInputs`: Kiểm tra validate đầu vào khi đăng ký và đăng nhập.
@@ -933,25 +1036,25 @@ go test -v ./...
    - Xuất dữ liệu khảo thí ra Excel (CSV): Hỗ trợ xuất bảng điểm lớp có gắn UTF-8 BOM (`\uFEFF`), mở trực tiếp trên Excel mà không bị lỗi font tiếng Việt.
    - Kiểm soát truy cập chặt chẽ: Sinh viên bị chặn mã `403 Forbidden`, giảng viên không phụ trách lớp bị chặn mã `404 Not Found`.
 
-3. **Cơ chế chống mất bài khi rớt mạng (Offline LocalStorage Sync) & Giao dịch nguyên tử**:
-   - Ghi đệm đáp án vào máy trạm: Khi sinh viên chọn đáp án, hệ thống vừa gửi API vừa lưu vào `localStorage`. Khi gặp sự cố mạng hoặc tải lại trang, client tự động phục hồi phương án đã chọn.
-   - Giao dịch nộp bài nguyên tử (`GradeAttemptAtomic`): Bọc toàn bộ thao tác lưu đáp án, chấm điểm và chuyển trạng thái `completed` vào trong một GORM Database Transaction duy nhất, đảm bảo tính nhất quán dữ liệu (ACID).
-   - Khóa hạn nộp bài từ Server-side: Chặn các yêu cầu nộp bài hoặc cập nhật đáp án trễ sau thời hạn kết thúc ca thi.
+3. **Cơ chế chống mất bài khi rớt mạng (Offline LocalStorage Sync & Reconnect Banner) & Giao dịch nguyên tử**:
+   - Ghi đệm đáp án vào máy trạm: Khi sinh viên chọn đáp án (đã trộn phương án A/B/C/D theo seed bởi `examShuffle.js`), hệ thống ánh xạ ngược về phương án gốc, lưu ngay vào `localStorage` và đẩy vào hàng đợi `dirtyAnswers`. Khi mất mạng hoặc API lỗi, `ExamTakingPage.jsx` hiển thị banner trạng thái ngoại tuyến/chờ đồng bộ và tự động gửi lại ngay khi có sự kiện `online`.
+   - Giao dịch nộp bài nguyên tử (`SubmitAttemptAtomic` / `GradeAttemptAtomic`): Bọc toàn bộ thao tác chuyển trạng thái `in_progress -> completed`, lưu đáp án cuối và chấm điểm vào trong một GORM Database Transaction duy nhất, đảm bảo tính nhất quán dữ liệu (ACID).
+   - Khóa hạn nộp bài từ Server-side: Chặn các yêu cầu nộp bài hoặc cập nhật đáp án trễ sau thời hạn kết thúc ca thi (+ thời gian ân hạn).
 
-4. **Kiến trúc Container hóa 3 tầng (Docker Compose)**:
+4. **Kiến trúc Container hóa 3 tầng, Production Hardening & CI/CD**:
    - Multi-stage Dockerfile cho Backend (Golang 1.22 Alpine, stripped binary, chạy dưới người dùng `appuser` phi đặc quyền).
    - Multi-stage Dockerfile cho Frontend (Node.js 20 build -> Nginx Alpine phục vụ static bundle, nén Gzip, security headers và reverse proxy `/api` sang backend container để tránh lỗi CORS).
-   - `docker-compose.yml`: Kết nối 3 dịch vụ `postgres`, `backend`, `frontend` với cơ chế `condition: service_healthy`, cho phép khởi chạy toàn bộ hệ thống bằng một lệnh duy nhất.
+   - `docker-compose.yml` (dev/demo) và `docker-compose.prod.yml` + `.env.example` (production hardening): Kết nối 3 dịch vụ `postgres`, `backend`, `frontend` với `condition: service_healthy`, kèm script sao lưu PostgreSQL (`scripts/backup-postgres.ps1` / `.sh`), kiểm thử E2E Smoke (`scripts/e2e-smoke.mjs`) và workflow CI tự động (`.github/workflows/ci.yml`).
 
 ---
 
 ## 7. KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN
 
 Hệ thống đáp ứng đầy đủ các yêu cầu nghiệp vụ và kỹ thuật cho một ứng dụng thi trắc nghiệm trực tuyến ở quy mô đồ án đại học:
-- Xây dựng đầy đủ các chức năng quản lý lớp học phần, ngân hàng câu hỏi, đề thi, điểm số và hồ sơ người dùng.
-- Tổ chức phòng thi trực tuyến với đồng hồ server, xáo trộn câu hỏi ngẫu nhiên theo seed, lưu bài tự động và giám sát việc chuyển tab.
-- Xây dựng quy trình xử lý đơn phúc khảo và hệ thống thông báo nội bộ có điều hướng sâu hỗ trợ tương tác giữa sinh viên và giảng viên.
-- Vượt qua 26/26 kịch bản kiểm thử tích hợp trên SQLite (WAL mode) và vận hành ổn định qua Docker Compose 3 tầng.
+- Xây dựng đầy đủ các chức năng quản lý lớp học phần, ngân hàng câu hỏi độc lập, tái sử dụng/nhân bản đề thi, điểm số và hồ sơ người dùng.
+- Tổ chức phòng thi trực tuyến **CUni Exam** với đồng hồ server, xáo trộn câu hỏi và phương án A/B/C/D theo seed, lưu bài tự động kèm hàng đợi offline/banner đồng bộ lại và giám sát việc chuyển tab.
+- Xây dựng quy trình xử lý đơn phúc khảo 4 trạng thái và hệ thống thông báo nội bộ có điều hướng sâu hỗ trợ tương tác giữa sinh viên và giảng viên.
+- Bao phủ kiểm thử tự động Go (`go test -count=1 ./...`) trên SQLite (WAL mode, `foreign_keys = ON`), kiểm thử E2E Smoke (`scripts/e2e-smoke.mjs`), CI/CD GitHub Actions và vận hành ổn định qua Docker Compose 3 tầng.
 
 **Hướng phát triển tiếp theo**:
 - Bổ sung giám sát camera (webcam proctoring) và nhận diện khuôn mặt thí sinh.

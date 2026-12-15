@@ -517,7 +517,15 @@ export default function TeacherQuestionBankPage() {
   }, [page, appliedQuery, selectedCategory, selectedDifficulty]);
 
   useEffect(() => {
-    fetchBank(page);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        fetchBank(page);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [fetchBank, page]);
 
   const toggleSelect = (id) => {

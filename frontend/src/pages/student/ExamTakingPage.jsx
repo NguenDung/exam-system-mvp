@@ -1,12 +1,11 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/useAuth';
 import { getServerNowMs } from '../../api/axios';
 import { studentAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
+import { getShuffledOptions } from '../../utils/examShuffle';
 
-const OPTIONS = ['A', 'B', 'C', 'D'];
-const OPTION_FIELDS = { A: 'option_a', B: 'option_b', C: 'option_c', D: 'option_d' };
 const inFlightStarts = new Map();
 const BLUR_VIOLATION_GRACE_MS = 1500;
 
@@ -133,28 +132,40 @@ function ViolationWarningModal({ count, maxViolations = 3, onDismiss }) {
   );
 }
 
-function SubmitConfirmModal({ answeredCount, totalCount, flaggedCount, onConfirm, onCancel, submitting }) {
+function SubmitConfirmModal({ answeredCount, totalCount, flaggedCount, isOnline = true, onConfirm, onCancel, submitting }) {
   const unanswered = totalCount - answeredCount;
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
       <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-sm p-6 text-center border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
         <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-2">Xác nhận nộp bài thi</h3>
-        <div className="space-y-1.5 text-sm mb-6 bg-slate-50 dark:bg-slate-800/50 p-3.5 rounded-lg border border-slate-100 dark:border-slate-700 text-left">
+        <div className="space-y-1.5 text-sm mb-5 bg-slate-50 dark:bg-slate-800/50 p-3.5 rounded-lg border border-slate-100 dark:border-slate-700 text-left">
           <p className="text-slate-600 dark:text-slate-400">Tổng số câu hỏi: <span className="font-bold text-slate-900 dark:text-slate-100">{totalCount}</span></p>
           <p className="text-slate-600 dark:text-slate-400">Số câu đã làm: <span className="font-bold text-emerald-700 dark:text-emerald-400">{answeredCount}</span></p>
           {flaggedCount > 0 && (
             <p className="text-amber-700 dark:text-amber-400">Số câu đang đặt cờ: <span className="font-bold">{flaggedCount}</span></p>
           )}
           {unanswered > 0 && (
-            <p className="text-red-700 font-medium">Lưu ý: Còn {unanswered} câu chưa chọn đáp án.</p>
+            <p className="text-red-700 dark:text-rose-400 font-medium">Lưu ý: Còn {unanswered} câu chưa chọn đáp án.</p>
           )}
         </div>
+        {!isOnline && (
+          <div
+            role="alert"
+            className="mb-5 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-3 text-left text-xs text-rose-800 dark:text-rose-200 leading-relaxed"
+          >
+            <strong>Đang mất kết nối Internet:</strong> Không thể nộp bài khi ngoại tuyến. Đáp án của bạn vẫn được lưu an toàn trên máy — vui lòng đợi có mạng trở lại rồi bấm xác nhận.
+          </div>
+        )}
         <div className="flex gap-3">
           <button onClick={onCancel} disabled={submitting} className="btn-secondary flex-1">
             Quay lại làm tiếp
           </button>
-          <button onClick={onConfirm} disabled={submitting} className="btn-primary flex-1">
-            {submitting ? <Spinner size="sm" /> : 'Xác nhận nộp bài'}
+          <button
+            onClick={onConfirm}
+            disabled={submitting || !isOnline}
+            className="btn-primary flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {submitting ? <Spinner size="sm" /> : !isOnline ? 'Đang ngoại tuyến' : 'Xác nhận nộp bài'}
           </button>
         </div>
       </div>
@@ -178,6 +189,8 @@ export default function ExamTakingPage() {
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [serverDeadlineMs, setServerDeadlineMs] = useState(null);
   const [saveStatus, setSaveStatus] = useState('');
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [unsyncedCount, setUnsyncedCount] = useState(0);
   const [showConfirm, setShowConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showTimeWarning, setShowTimeWarning] = useState(false);
@@ -311,6 +324,7 @@ export default function ExamTakingPage() {
 
       answersRef.current = savedMap;
       setAnswers(savedMap);
+      setUnsyncedCount(dirtyAnswersRef.current.size);
     } catch (err) {
       if (err.response?.status === 428) {
         setNeedsConfirmation(true);
@@ -329,7 +343,15 @@ export default function ExamTakingPage() {
   }, [exam_id, user?.id, navigate, clearAttemptCache, getAnswerCacheKey, getFlagCacheKey]);
 
   useEffect(() => {
-    loadExam(false);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        loadExam(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [loadExam]);
 
   const flushDirtyAnswers = useCallback(async () => {
@@ -356,6 +378,9 @@ export default function ExamTakingPage() {
             dirtyAnswersRef.current.delete(qId);
           }
         }
+        if (mountedRef.current) {
+          setUnsyncedCount(dirtyAnswersRef.current.size);
+        }
 
         const batch = snapshot.map(([qId, opt]) => ({
           question_id: Number(qId),
@@ -369,8 +394,11 @@ export default function ExamTakingPage() {
 
         try {
           await studentAPI.saveAnswers(currentAttemptId, { answers: batch });
-          if (mountedRef.current && seq === saveSeqRef.current && dirtyAnswersRef.current.size === 0) {
-            setSaveStatus('saved');
+          if (mountedRef.current) {
+            setUnsyncedCount(dirtyAnswersRef.current.size);
+            if (seq === saveSeqRef.current && dirtyAnswersRef.current.size === 0) {
+              setSaveStatus('saved');
+            }
           }
         } catch (err) {
           // If the page already unmounted or doSubmit already submitted the exam,
@@ -387,6 +415,7 @@ export default function ExamTakingPage() {
           if (alreadySubmitted) {
             autoSubmittedRef.current = true;
             dirtyAnswersRef.current.clear();
+            setUnsyncedCount(0);
             clearAttemptCache(payload?.attempt?.id || currentAttemptId);
             navigate(`/student/attempts/${payload?.attempt?.id || currentAttemptId}/result`, { replace: true });
             return;
@@ -397,14 +426,20 @@ export default function ExamTakingPage() {
               dirtyAnswersRef.current.set(qId, opt);
             }
           }
-          if (mountedRef.current && seq === saveSeqRef.current) {
-            setSaveStatus('error');
+          if (mountedRef.current) {
+            setUnsyncedCount(dirtyAnswersRef.current.size);
+            if (seq === saveSeqRef.current) {
+              setSaveStatus('error');
+            }
           }
           break;
         }
       }
     } finally {
       isFlushingRef.current = false;
+      if (mountedRef.current) {
+        setUnsyncedCount(dirtyAnswersRef.current.size);
+      }
       if (didSend) {
         if (saveStatusTimerRef.current) clearTimeout(saveStatusTimerRef.current);
         saveStatusTimerRef.current = setTimeout(() => {
@@ -438,24 +473,35 @@ export default function ExamTakingPage() {
   }, []);
 
   useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      if (attemptRef.current?.id && dirtyAnswersRef.current.size > 0) {
+        flushDirtyAnswers();
+      }
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [flushDirtyAnswers]);
+
+  useEffect(() => {
     if (!attempt?.id) return;
     // Flush any unsynced answers restored from localStorage after reload.
     if (dirtyAnswersRef.current.size > 0) {
       flushDirtyAnswers();
     }
-    const handleOnline = () => {
-      if (dirtyAnswersRef.current.size > 0) {
-        flushDirtyAnswers();
-      }
-    };
-    window.addEventListener('online', handleOnline);
     autoSaveTimerRef.current = setInterval(() => {
       if (dirtyAnswersRef.current.size > 0) {
         flushDirtyAnswers();
       }
     }, 30000);
     return () => {
-      window.removeEventListener('online', handleOnline);
       clearInterval(autoSaveTimerRef.current);
     };
   }, [attempt?.id, flushDirtyAnswers]);
@@ -476,6 +522,7 @@ export default function ExamTakingPage() {
       }
     }
     dirtyAnswersRef.current.set(numericId, option);
+    setUnsyncedCount(dirtyAnswersRef.current.size);
     scheduleFlush();
   };
 
@@ -613,6 +660,7 @@ export default function ExamTakingPage() {
     try {
       const { data } = await studentAPI.submitExam(attempt.id, { answers: answersArray });
       dirtyAnswersRef.current.clear();
+      setUnsyncedCount(0);
       clearAttemptCache(attempt.id);
       const resultId = data?.attempt?.id || attempt.id;
       const navState = data?.submitted_after_grace
@@ -633,6 +681,7 @@ export default function ExamTakingPage() {
           (payload?.code === 'EXAM_ALREADY_SUBMITTED' || payload?.code === 'EXAM_SUBMISSION_WINDOW_CLOSED'));
       if (alreadyDone) {
         dirtyAnswersRef.current.clear();
+        setUnsyncedCount(0);
         clearAttemptCache(payload?.attempt?.id || attempt.id);
         navigate(`/student/attempts/${payload?.attempt?.id || attempt.id}/result`, { replace: true });
         return;
@@ -720,6 +769,9 @@ export default function ExamTakingPage() {
 
   const chosenOption = answers[currentQuestion.id];
   const isCurrentFlagged = !!flagged[currentQuestion.id];
+  const shuffledOptions = getShuffledOptions(attempt?.id, currentQuestion.id);
+  const selectedDisplayLabel = shuffledOptions.find((opt) => opt.originalKey === chosenOption)?.displayLabel;
+  const showSyncBanner = !isOnline || saveStatus === 'error' || (unsyncedCount > 0 && saveStatus !== 'saving');
 
   return (
     <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-12">
@@ -740,8 +792,13 @@ export default function ExamTakingPage() {
               <div className="text-[10px] font-bold uppercase tracking-wider text-[#FFE84D] leading-none">
                 CMC UNIVERSITY · PHÒNG THI TRỰC TUYẾN
               </div>
-              <div className="font-bold text-xs sm:text-sm tracking-tight text-white truncate mt-0.5">
-                Phiên làm bài <span className="font-mono text-sky-200">#{attempt?.id}</span>
+              <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                <div className="font-bold text-xs sm:text-sm tracking-tight text-white truncate">
+                  Phiên làm bài <span className="font-mono text-sky-200">#{attempt?.id}</span>
+                </div>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 text-sky-100 border border-white/20 whitespace-nowrap">
+                  Đảo câu &amp; đáp án
+                </span>
               </div>
             </div>
           </div>
@@ -786,6 +843,63 @@ export default function ExamTakingPage() {
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
           {/* Left Column: Current Question View (3 cols on lg) */}
           <section className="lg:col-span-3 space-y-4">
+            {showSyncBanner && (
+              <div
+                role="status"
+                className={`rounded-xl border px-4 py-3 flex items-center justify-between gap-3 flex-wrap shadow-sm ${
+                  !isOnline
+                    ? 'border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200'
+                    : saveStatus === 'error'
+                      ? 'border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200'
+                      : 'border-amber-200 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <span
+                    className={`mt-1 w-2 h-2 rounded-full flex-shrink-0 ${
+                      !isOnline || saveStatus === 'error' ? 'bg-rose-500 animate-pulse' : 'bg-amber-500'
+                    }`}
+                  />
+                  <div className="text-xs sm:text-sm leading-snug">
+                    {!isOnline ? (
+                      <>
+                        <p className="font-bold">Mất kết nối Internet — Đáp án vẫn được lưu tạm an toàn trên trình duyệt</p>
+                        <p className="text-xs opacity-90 mt-0.5">
+                          {unsyncedCount > 0
+                            ? `Hiện có ${unsyncedCount} đáp án chờ đồng bộ. Hệ thống sẽ tự động đồng bộ khi có mạng trở lại (vui lòng đợi kết nối lại trước khi nộp bài).`
+                            : 'Các đáp án mới chọn sẽ được lưu trong bộ nhớ cục bộ và tự động đồng bộ khi mạng phục hồi.'}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="font-bold">
+                          {saveStatus === 'error' ? 'Đồng bộ đáp án lên máy chủ gặp lỗi' : 'Có đáp án đang chờ đồng bộ lên máy chủ'}
+                        </p>
+                        <p className="text-xs opacity-90 mt-0.5">
+                          {unsyncedCount > 0
+                            ? `Còn ${unsyncedCount} đáp án đang lưu tạm trên trình duyệt chưa xác nhận trên máy chủ.`
+                            : 'Kết nối vừa gặp gián đoạn trong lần lưu gần nhất.'}
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </div>
+                {isOnline && (
+                  <button
+                    type="button"
+                    onClick={flushDirtyAnswers}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-colors flex-shrink-0 ${
+                      saveStatus === 'error'
+                        ? 'bg-rose-600 hover:bg-rose-700'
+                        : 'bg-amber-600 hover:bg-amber-700'
+                    }`}
+                  >
+                    Đồng bộ ngay
+                  </button>
+                )}
+              </div>
+            )}
+
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm">
               {/* Question Header */}
               <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4 mb-4 gap-2 flex-wrap">
@@ -820,13 +934,12 @@ export default function ExamTakingPage() {
 
               {/* Options List */}
               <div className="space-y-3">
-                {OPTIONS.map((opt) => {
-                  const field = OPTION_FIELDS[opt];
-                  const isSelected = chosenOption === opt;
+                {shuffledOptions.map((opt) => {
+                  const isSelected = chosenOption === opt.originalKey;
                   return (
                     <button
-                      key={opt}
-                      onClick={() => handleSelectAnswer(currentQuestion.id, opt)}
+                      key={opt.originalKey}
+                      onClick={() => handleSelectAnswer(currentQuestion.id, opt.originalKey)}
                       disabled={submitting}
                       className={`w-full flex items-start gap-3 p-4 rounded-xl border text-left text-sm sm:text-base transition-all ${isSelected
                         ? 'border-[#0077C8] dark:border-[#36B3FF] bg-[#EBF5FF] dark:bg-[#0F2A52] text-[#002B5C] dark:text-sky-100 font-semibold shadow-sm'
@@ -837,9 +950,9 @@ export default function ExamTakingPage() {
                         className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5 ${isSelected ? 'bg-[#0055B8] text-white shadow-sm' : 'bg-slate-100 dark:bg-[#152B4F] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-[#24436F]'
                           }`}
                       >
-                        {opt}
+                        {opt.displayLabel}
                       </span>
-                      <span className="flex-1 leading-snug">{currentQuestion[field]}</span>
+                      <span className="flex-1 leading-snug">{currentQuestion[opt.field]}</span>
                     </button>
                   );
                 })}
@@ -857,7 +970,9 @@ export default function ExamTakingPage() {
 
                 <div className="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">
                   {chosenOption ? (
-                    <span className="text-emerald-700 dark:text-emerald-400 font-medium">Đã lưu phương án: {chosenOption}</span>
+                    <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                      Đã lưu phương án: {selectedDisplayLabel || chosenOption}
+                    </span>
                   ) : (
                     <span className="text-slate-400 dark:text-slate-500">Chưa chọn đáp án</span>
                   )}
@@ -967,6 +1082,7 @@ export default function ExamTakingPage() {
           answeredCount={answeredCount}
           totalCount={totalCount}
           flaggedCount={flaggedCount}
+          isOnline={isOnline}
           onConfirm={() => doSubmit(answers)}
           onCancel={() => setShowConfirm(false)}
           submitting={submitting}

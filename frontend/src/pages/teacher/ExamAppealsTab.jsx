@@ -33,7 +33,15 @@ function AppealDetailModal({ appealId, onClose, onUpdated }) {
   }, [appealId]);
 
   useEffect(() => {
-    loadAppeal();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        loadAppeal();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [loadAppeal]);
 
   const updateAppeal = async (action) => {
@@ -215,7 +223,15 @@ export default function ExamAppealsTab({ examId }) {
   }, [examId, page, status, search]);
 
   useEffect(() => {
-    loadAppeals();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        loadAppeals();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [loadAppeals, refreshKey]);
 
   const handleSearch = (event) => {
