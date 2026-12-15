@@ -440,13 +440,116 @@ export function CmcTestimonialSlider() {
 }
 
 /**
- * Full 2-Tier cmcu.edu.vn Footer:
- * Tier 1: White/Dark Contact & Mạng xã hội strip (Facebook, Instagram, YouTube)
- * Tier 2: Dark architectural photo + live CmcConstellationCanvas + Địa chỉ / Tuyển sinh / Đào tạo + 2 Side-by-Side Live Google Maps
+ * Full 2-Tier cmcu.edu.vn Footer (`variant="full"`, used on public /login)
+ * and Compact 1-Tier Constellation Footer (`variant="compact"`, used inside Teacher/Student portals).
  */
-export function CmcUniversityFooter() {
+export function CmcUniversityFooter({ variant = 'full' }) {
   const [hanoiCampusId, setHanoiCampusId] = useState('van-phuc-1');
   const [mapModalOpen, setMapModalOpen] = useState(false);
+
+  if (variant === 'compact') {
+    return (
+      <>
+        <footer className="mt-8 border-t border-slate-200 dark:border-[#182A46]">
+          <div className="relative overflow-hidden bg-[#151A22] text-slate-200">
+            <img
+              src="/brand/cmc-teacher-hero.jpg"
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover opacity-[0.14] grayscale"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#111720]/85 via-[#151C26]/78 to-[#0E131B]/95"
+            />
+
+            <CmcConstellationCanvas density={24000} />
+
+            <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-1.5">
+                  <CmcFullLogo white className="h-9" />
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-300">
+                    <span>CMC Tower, 11 Duy Tân, Cầu Giấy, HN</span>
+                    <span className="text-slate-600">·</span>
+                    <span>
+                      Hotline:{' '}
+                      <a href="tel:02471019999" className="font-mono font-semibold text-[#7CD4FF] hover:underline">
+                        024 7101 9999
+                      </a>
+                    </span>
+                    <span className="text-slate-600">·</span>
+                    <span>
+                      CTSV:{' '}
+                      <a href="mailto:osa@cmcu.edu.vn" className="font-mono font-semibold text-[#7CD4FF] hover:underline">
+                        osa@cmcu.edu.vn
+                      </a>
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                    {CMC_ECOSYSTEM_LINKS.map((link) => (
+                      <a
+                        key={link.href}
+                        href={link.href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-slate-300 hover:text-[#7CD4FF] transition-colors inline-flex items-center gap-1 font-medium whitespace-nowrap"
+                      >
+                        <span>{link.label}</span>
+                        <span className="text-[10px]">&#8599;</span>
+                      </a>
+                    ))}
+                  </div>
+
+                  <span className="hidden sm:inline-block h-4 w-px bg-white/15" aria-hidden="true" />
+
+                  <div className="flex items-center gap-3">
+                    {CMC_SOCIAL_LINKS.map((social) => (
+                      <a
+                        key={social.id}
+                        href={social.href}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={social.label}
+                        title={social.label}
+                        className="text-[#36B3FF] hover:text-white transition-colors"
+                      >
+                        <SocialBrandIcon id={social.id} />
+                      </a>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setMapModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00C4B4] hover:bg-[#00A89A] text-[#041C2C] font-bold text-xs shadow transition-colors whitespace-nowrap"
+                  >
+                    <span>Bản đồ 5 cơ sở</span>
+                    <span>&#8599;</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-4 pt-3 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[11px] text-slate-400">
+                <span>@2026 CMC University. All Rights Reserved</span>
+                <span>CUni Exam · Hệ thống Khảo thí Trực tuyến Trường Đại học CMC</span>
+              </div>
+            </div>
+          </div>
+        </footer>
+
+        <CmcCampusMapModal
+          key={hanoiCampusId}
+          open={mapModalOpen}
+          onClose={() => setMapModalOpen(false)}
+          initialCampusId={hanoiCampusId}
+        />
+      </>
+    );
+  }
 
   const activeHanoi = HANOI_CAMPUSES.find((c) => c.id === hanoiCampusId) || HANOI_CAMPUSES[0];
   const hanoiQuery = encodeURIComponent(activeHanoi.mapQuery);

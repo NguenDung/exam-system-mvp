@@ -243,7 +243,7 @@ export default function TeacherLayout() {
           <span className="font-bold text-[#0055B8] dark:text-[#7CD4FF]">CUni Exam · CMC</span>
           <span className="inline-flex items-center gap-1 font-mono font-semibold text-emerald-700 dark:text-emerald-300">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            v1.1
+            v1.2
           </span>
         </div>
         <button
@@ -357,8 +357,8 @@ export default function TeacherLayout() {
           </div>
         </main>
 
-        {/* Official CMC University Footer & Live 5-Campus Map */}
-        <CmcUniversityFooter />
+        {/* Official CMC University Compact Constellation Footer */}
+        <CmcUniversityFooter variant="compact" />
       </div>
 
       {/* Floating cmcu.edu.vn Online Support Bubble */}

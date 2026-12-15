@@ -6,7 +6,7 @@ import { getServerNowMs } from '../../api/axios';
 import Spinner from '../../components/Spinner';
 import PaginationBar from '../../components/PaginationBar';
 import CreateExamModal from '../../components/CreateExamModal';
-import { CmcHeroBanner, CmcQuickPortalStrip } from '../../components/CmcBrand';
+import { CmcHeroBanner } from '../../components/CmcBrand';
 import { getTimeGreeting } from '../../utils/classTheme';
 
 function toLocalDatetimeInputValue(isoString) {
@@ -455,57 +455,6 @@ export default function TeacherExamsPage() {
             value: phaseCounts.draft,
             sub: 'Chờ soạn & xuất bản',
             onClick: () => setStatusFilter('draft'),
-          },
-        ]}
-      />
-
-      {/* cmcu.edu.vn-inspired 4-Tile Quick Portal Strip */}
-      <CmcQuickPortalStrip
-        heading="Tác vụ khảo thí nhanh cho Giảng viên"
-        items={[
-          {
-            title: 'Tạo đề thi mới',
-            desc: 'Thiết lập khung giờ, lớp học phần và soạn câu hỏi 3 bước.',
-            accent: 'from-[#0055B8] to-[#009FE3]',
-            onClick: () => setShowCreateModal(true),
-            icon: (
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-              </svg>
-            ),
-          },
-          {
-            title: 'Kho câu hỏi dùng lại',
-            desc: 'Dán nhanh hàng loạt, lọc theo độ khó và ghép đề 1 chạm.',
-            accent: 'from-[#0284C7] to-[#06B6D4]',
-            onClick: () => navigate('/teacher/question-bank'),
-            icon: (
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6.429 9.75L2.25 12l4.179 2.25m0-4.5l5.571 3 5.571-3m-11.142 0L2.25 7.5 12 2.25l9.75 5.25-4.179 2.25m0 0L21.75 12l-4.179 2.25m0 0l4.179 2.25L12 21.75 2.25 16.5l4.179-2.25m11.142 0l-5.571 3-5.571-3" />
-              </svg>
-            ),
-          },
-          {
-            title: 'Lớp học phần & Sổ điểm',
-            desc: 'Quản lý sinh viên theo lớp, giao đề và xuất sổ điểm Excel.',
-            accent: 'from-[#1D4ED8] to-[#3B82F6]',
-            onClick: () => navigate('/classes'),
-            icon: (
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M4.26 10.147a60.436 60.436 0 00-.491 6.347A48.627 48.627 0 0112 20.904a48.627 48.627 0 018.232-4.41 60.46 60.46 0 00-.491-6.347m-15.482 0a50.57 50.57 0 00-2.658-.813A59.905 59.905 0 0112 3.493a59.902 59.902 0 0110.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.697 50.697 0 0112 13.489a50.702 50.702 0 017.74-3.342" />
-              </svg>
-            ),
-          },
-          {
-            title: 'Lịch thi trực tuyến',
-            desc: 'Theo dõi đồng hồ đếm ngược các ca thi đang mở và sắp mở.',
-            accent: 'from-[#059669] to-[#10B981]',
-            onClick: () => navigate('/schedule'),
-            icon: (
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
-              </svg>
-            ),
           },
         ]}
       />
