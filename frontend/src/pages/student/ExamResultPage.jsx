@@ -83,57 +83,93 @@ export default function ExamResultPage() {
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">Kết quả bài thi</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Bảng điểm và thống kê bài làm</p>
-        </div>
-        <button onClick={() => navigate('/student')} className="btn-secondary btn-sm">
-          Quay lại trang chủ
+      <div>
+        <button
+          type="button"
+          onClick={() => navigate('/student')}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline"
+        >
+          <span>&larr;</span>
+          <span>Quay lại trang chủ sinh viên</span>
         </button>
       </div>
 
-      {/* Score overview card */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 max-w-2xl mx-auto text-center shadow-sm">
-        <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">{exam?.title}</h2>
-        <p className="text-slate-500 dark:text-slate-400 text-xs mt-1 mb-6">
-          Mã đề: <code className="font-mono text-slate-800 dark:text-slate-200 font-bold">{exam?.exam_code}</code>
-        </p>
+      {/* Flagship CMC Score Result Banner Card */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#002259] via-[#0055B8] to-[#009FE3] text-white p-6 sm:p-8 max-w-3xl mx-auto shadow-xl shadow-[#0055B8]/25 border border-white/15">
+        <div className="pointer-events-none absolute inset-0 cmc-circuit-grid opacity-60" aria-hidden="true" />
+        <img
+          src="/brand/cmc-icon.png"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute -right-5 -bottom-6 w-40 h-40 object-contain brightness-0 invert opacity-[0.12]"
+        />
 
-        <div className="inline-block p-6 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 mb-6 min-w-[200px]">
-          <span className="text-4xl font-extrabold text-slate-900 dark:text-slate-100 block">{Number(attempt.score).toFixed(2)}</span>
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">
-            trên tổng {maxScore.toFixed(2)} điểm
-          </span>
-        </div>
-
-        <div className="grid grid-cols-3 gap-4 max-w-sm mx-auto mb-4 border-t border-slate-100 dark:border-slate-800 pt-4 text-sm">
-          <div>
-            <div className="text-xl font-bold text-emerald-700 dark:text-emerald-400">{attempt.correct_count}</div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">Số câu đúng</div>
-          </div>
-          <div>
-            <div className="text-xl font-bold text-red-600 dark:text-rose-400">{wrongAnsweredCount}</div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">Số câu sai</div>
-          </div>
-          <div>
-            <div className="text-xl font-bold text-slate-400 dark:text-slate-500">
-              {skippedCount}
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="space-y-2.5 flex-1 min-w-0">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-[10px] font-bold uppercase tracking-wider text-[#FFE84D]">
+              <img src="/brand/cmc-icon.png" alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain brightness-0 invert" />
+              <span>CMC UNIVERSITY · PHIẾU KẾT QUẢ THI</span>
             </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">Bỏ qua</div>
+            <h1 className="text-xl sm:text-2xl font-extrabold leading-snug text-white drop-shadow-sm">
+              {exam?.title}
+            </h1>
+            <div className="flex items-center gap-3 flex-wrap text-xs text-sky-100/90">
+              <span>
+                Mã đề:{' '}
+                <code className="font-mono font-bold bg-white/15 px-2 py-0.5 rounded-md text-white">
+                  {exam?.exam_code}
+                </code>
+              </span>
+              {attempt.submitted_at && (
+                <span>Nộp lúc: {new Date(attempt.submitted_at).toLocaleString('vi-VN')}</span>
+              )}
+            </div>
+
+            {/* Accuracy Progress Bar */}
+            <div className="pt-2 max-w-sm space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-semibold text-sky-100">
+                <span>Tỷ lệ trả lời chính xác</span>
+                <span className="font-mono text-[#FFE84D]">{scorePercent}%</span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-white/20 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#FFE84D] to-[#4ADE80] transition-all duration-700"
+                  style={{ width: `${scorePercent}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Score Spotlight Pill */}
+          <div className="rounded-2xl bg-[#00183D]/55 backdrop-blur-md border border-white/25 px-6 py-5 text-center shadow-xl min-w-[200px] flex-shrink-0">
+            <div className="text-[10px] font-bold uppercase tracking-widest text-sky-200">Điểm đạt được</div>
+            <div className="mt-1 text-4xl sm:text-5xl font-extrabold text-white tabular-nums leading-none">
+              {Number(attempt.score).toFixed(2)}
+            </div>
+            <div className="mt-1.5 text-xs font-medium text-sky-100/85">
+              trên tổng <strong className="text-[#FFE84D]">{maxScore.toFixed(2)}</strong> điểm
+            </div>
           </div>
         </div>
 
-        <p className="text-xs text-slate-500 dark:text-slate-400">Tỷ lệ chính xác: <strong className="text-slate-800 dark:text-slate-200">{scorePercent}%</strong></p>
-
-        {attempt.submitted_at && (
-          <p className="text-xs text-slate-400 mt-2">
-            Thời điểm nộp bài: {new Date(attempt.submitted_at).toLocaleString('vi-VN')}
-          </p>
-        )}
+        {/* 3 Glass Stat Tiles */}
+        <div className="relative z-10 grid grid-cols-3 gap-2.5 sm:gap-3 mt-6 pt-5 border-t border-white/15">
+          <div className="rounded-xl bg-white/12 backdrop-blur-sm border border-white/15 p-3 text-center">
+            <div className="text-xl sm:text-2xl font-extrabold text-emerald-300 tabular-nums">{attempt.correct_count}</div>
+            <div className="text-[11px] text-sky-100/85 mt-0.5">Số câu đúng</div>
+          </div>
+          <div className="rounded-xl bg-white/12 backdrop-blur-sm border border-white/15 p-3 text-center">
+            <div className="text-xl sm:text-2xl font-extrabold text-rose-300 tabular-nums">{wrongAnsweredCount}</div>
+            <div className="text-[11px] text-sky-100/85 mt-0.5">Số câu sai</div>
+          </div>
+          <div className="rounded-xl bg-white/12 backdrop-blur-sm border border-white/15 p-3 text-center">
+            <div className="text-xl sm:text-2xl font-extrabold text-sky-100 tabular-nums">{skippedCount}</div>
+            <div className="text-[11px] text-sky-100/85 mt-0.5">Bỏ qua</div>
+          </div>
+        </div>
 
         {!show_correct_answers && (
-          <div className="mt-4 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded p-2.5 max-w-md mx-auto">
+          <div className="relative z-10 mt-4 text-xs text-amber-100 bg-amber-500/20 border border-amber-300/40 rounded-xl p-3">
             Đáp án chuẩn sẽ được hiển thị sau khi kỳ thi chính thức kết thúc thời gian làm bài.
           </div>
         )}
@@ -141,7 +177,7 @@ export default function ExamResultPage() {
 
       {/* Answers list */}
       {answers && answers.length > 0 && (
-        <div className="max-w-2xl mx-auto space-y-4">
+        <div className="max-w-3xl mx-auto space-y-4">
           <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm uppercase tracking-wide">
             Chi tiết các câu hỏi
             {!show_correct_answers && (

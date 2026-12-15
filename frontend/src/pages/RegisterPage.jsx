@@ -81,7 +81,7 @@ export default function RegisterPage() {
 
         {/* Twin Floating Cards */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center my-auto">
-          <section className="hidden lg:flex lg:col-span-6 bg-white/10 backdrop-blur-md border border-white/20 rounded-3xl p-6 flex-col gap-5 shadow-2xl">
+          <section className="hidden lg:flex lg:col-span-6 bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-6 flex-col gap-5 shadow-2xl">
             <div className="relative rounded-2xl overflow-hidden border border-white/25 shadow-xl bg-[#00337C]">
               <img
                 src="/brand/cmc-student-it.jpg"
@@ -102,7 +102,7 @@ export default function RegisterPage() {
             </div>
           </section>
 
-          <section className="lg:col-span-6 bg-white dark:bg-[#0B1628] text-slate-900 dark:text-slate-100 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-[#031033]/45 border border-white/60 dark:border-[#1E3A63]">
+          <section className="lg:col-span-6 bg-white dark:bg-[#0B1628] text-slate-900 dark:text-slate-100 rounded-2xl p-6 sm:p-8 shadow-2xl shadow-[#031033]/45 border border-white/60 dark:border-[#1E3A63]">
             <div className="text-center mb-5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-[#0072CE] dark:text-[#56C8FF]">
                 CUni Exam Portal

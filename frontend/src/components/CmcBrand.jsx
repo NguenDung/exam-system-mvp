@@ -104,20 +104,26 @@ export function CmcAmbientEffects({ showScan = false, showShimmer = true, dense 
 export function CmcBannerPattern({ showWatermark = false, animated = true }) {
   return (
     <>
+      {/* cmcu.edu.vn signature architectural 32px square grid */}
+      <div className="pointer-events-none absolute inset-0 cmc-circuit-grid opacity-80" aria-hidden="true" />
       <svg
-        className="pointer-events-none absolute inset-0 w-full h-full opacity-25"
+        className="pointer-events-none absolute inset-0 w-full h-full opacity-30"
         xmlns="http://www.w3.org/2000/svg"
         preserveAspectRatio="none"
         aria-hidden="true"
       >
         <defs>
           <pattern id="cmc-dot-grid" width="24" height="24" patternUnits="userSpaceOnUse">
-            <circle cx="2" cy="2" r="1.2" fill="#FFFFFF" fillOpacity="0.45" />
+            <circle cx="2" cy="2" r="1.1" fill="#FFFFFF" fillOpacity="0.4" />
           </pattern>
         </defs>
         <rect width="100%" height="100%" fill="url(#cmc-dot-grid)" />
-        <circle cx="92%" cy="-15%" r="170" fill="#38BDF8" fillOpacity="0.28" />
-        <circle cx="80%" cy="115%" r="130" fill="#00204A" fillOpacity="0.35" />
+        {/* Digital circuit globe arcs inspired by cmcu.edu.vn hero */}
+        <circle cx="88%" cy="50%" r="165" fill="none" stroke="#7DD3FC" strokeOpacity="0.32" strokeWidth="1.2" strokeDasharray="6 6" />
+        <circle cx="88%" cy="50%" r="120" fill="none" stroke="#FFFFFF" strokeOpacity="0.24" strokeWidth="1" />
+        <circle cx="88%" cy="50%" r="76" fill="none" stroke="#38BDF8" strokeOpacity="0.3" strokeWidth="1" strokeDasharray="3 5" />
+        <circle cx="92%" cy="-15%" r="170" fill="#38BDF8" fillOpacity="0.22" />
+        <circle cx="80%" cy="115%" r="130" fill="#00204A" fillOpacity="0.32" />
         <path
           d="M0 160 Q 260 110 540 155 T 1120 120 L 1120 260 L 0 260 Z"
           fill="#FFFFFF"
@@ -232,6 +238,7 @@ export function CmcHeroBanner({
               className={`pointer-events-none select-none absolute inset-0 w-full h-full object-cover ${imagePosClass} animate-cmc-kenburns`}
             />
             <div className={`pointer-events-none absolute inset-0 ${overlayClass}`} />
+            <div className="pointer-events-none absolute inset-0 cmc-circuit-grid opacity-55" aria-hidden="true" />
             <CmcAmbientEffects showShimmer showScan={variant === 'teacher'} dense />
           </>
         ) : (
@@ -265,7 +272,6 @@ export function CmcHeroBanner({
                 className="w-4 h-4 object-contain brightness-0 invert"
               />
               <span>{eyebrow}</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-[#FFE84D] animate-pulse" />
             </div>
 
             <h1 className="text-xl sm:text-2xl lg:text-[28px] font-extrabold tracking-tight text-white leading-snug drop-shadow-sm">
@@ -295,7 +301,6 @@ export function CmcHeroBanner({
                   className="w-4 h-4 object-contain brightness-0 invert"
                 />
                 <span>{eyebrow}</span>
-                <span className="w-1.5 h-1.5 rounded-full bg-[#FFE84D] animate-pulse" />
               </div>
 
               <h1 className="text-xl sm:text-2xl lg:text-[28px] font-extrabold tracking-tight text-white leading-snug drop-shadow-sm">
@@ -516,21 +521,21 @@ export function PageBannerHeader({
   actions = null,
 }) {
   return (
-    <div className="group relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#EBF5FF] via-[#F7FBFF] to-white dark:from-[#0B1E3B] dark:via-[#0B1628] dark:to-[#0B1628] border border-[#CBE6FF] dark:border-[#1A355C] p-5 sm:p-6 shadow-sm animate-fade-in">
+    <div className="group relative overflow-hidden rounded-xl bg-gradient-to-r from-[#EBF5FF] via-[#F7FBFF] to-white dark:from-[#0B1E3B] dark:via-[#0B1628] dark:to-[#0B1628] border border-[#CBE6FF] dark:border-[#1A355C] p-5 sm:p-6 shadow-sm animate-fade-in">
       {/* Animated top CMC gradient accent strip */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute top-0 inset-x-0 h-[3px] bg-gradient-to-r from-[#0055B8] via-[#00C6FF] to-[#0055B8] animate-cmc-gradient"
       />
 
-      {/* Subtle floating CMC logo watermark on right edge */}
+      {/* Subtle CMC logo watermark on right edge */}
       <img
         src="/brand/cmc-icon.png"
         alt=""
         aria-hidden="true"
-        className="pointer-events-none select-none absolute -right-3 -bottom-5 w-28 h-28 object-contain opacity-[0.08] dark:opacity-[0.10] dark:brightness-0 dark:invert animate-cmc-float"
+        className="pointer-events-none select-none absolute -right-3 -bottom-5 w-28 h-28 object-contain opacity-[0.08] dark:opacity-[0.10] dark:brightness-0 dark:invert"
       />
-      <div className="pointer-events-none absolute -right-12 -top-12 w-48 h-48 rounded-full bg-[#009FE3]/15 blur-2xl dark:bg-[#009FE3]/20 animate-cmc-aurora" />
+      <div className="pointer-events-none absolute -right-12 -top-12 w-48 h-48 rounded-full bg-[#009FE3]/15 blur-2xl dark:bg-[#009FE3]/20" />
 
       <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5 min-w-0">
@@ -541,9 +546,8 @@ export function PageBannerHeader({
           )}
           <div className="min-w-0">
             {eyebrow && (
-              <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#0072CE] dark:text-[#36B3FF] mb-0.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#009FE3] animate-pulse" />
-                <span>{eyebrow}</span>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#0072CE] dark:text-[#36B3FF] mb-0.5">
+                {eyebrow}
               </div>
             )}
             <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0055B8] dark:text-slate-50 leading-tight">
@@ -558,6 +562,67 @@ export function PageBannerHeader({
           </div>
         </div>
         {actions && <div className="flex items-center gap-2 flex-wrap flex-shrink-0">{actions}</div>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * cmcu.edu.vn-inspired 4-Tile Quick Portal Strip placed below Hero banners.
+ */
+export function CmcQuickPortalStrip({ heading = null, items = [] }) {
+  if (!items.length) return null;
+
+  return (
+    <div className="space-y-2.5">
+      {heading && (
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <div className="flex items-center gap-2">
+            <span className="w-1 h-4 rounded-full bg-gradient-to-b from-[#009FE3] to-[#0055B8]" />
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#002B5C] dark:text-slate-200">
+              {heading}
+            </h2>
+          </div>
+          <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 hidden sm:inline">
+            Truy cập nhanh · 1 chạm
+          </span>
+        </div>
+      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {items.map((item) => {
+          const accent = item.accent || 'from-[#0055B8] to-[#009FE3]';
+          const Wrapper = item.href ? 'a' : 'button';
+          return (
+            <Wrapper
+              key={item.title}
+              type={item.href ? undefined : 'button'}
+              href={item.href || undefined}
+              target={item.href ? '_blank' : undefined}
+              rel={item.href ? 'noreferrer' : undefined}
+              onClick={item.onClick}
+              className="group relative overflow-hidden rounded-2xl bg-white dark:bg-[#0B1628] border border-slate-200/90 dark:border-[#182A46] hover:border-[#009FE3] dark:hover:border-[#36B3FF] p-3.5 text-left shadow-sm hover:shadow-lg hover:shadow-[#0055B8]/10 hover:-translate-y-0.5 transition-all duration-200 flex items-start gap-3"
+            >
+              <div
+                className={`w-10 h-10 rounded-xl bg-gradient-to-br ${accent} text-white flex items-center justify-center shadow-sm flex-shrink-0 transition-transform duration-300 group-hover:scale-105`}
+              >
+                {item.icon}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-extrabold text-[#002B5C] dark:text-slate-100 group-hover:text-[#0055B8] dark:group-hover:text-[#56C8FF] transition-colors truncate">
+                    {item.title}
+                  </span>
+                  <span className="text-xs font-bold text-[#009FE3] transition-transform duration-200 group-hover:translate-x-0.5 flex-shrink-0">
+                    {item.href ? '↗' : '→'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug line-clamp-2">
+                  {item.desc}
+                </p>
+              </div>
+            </Wrapper>
+          );
+        })}
       </div>
     </div>
   );

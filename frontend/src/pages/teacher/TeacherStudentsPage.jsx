@@ -253,7 +253,7 @@ export default function TeacherStudentsPage() {
                             setDeletingStudent(student);
                             setModalError(null);
                           }}
-                          className="btn-secondary btn-sm text-rose-600 hover:bg-rose-50 hover:border-rose-200 dark:text-rose-400"
+                          className="btn-danger-outline btn-sm"
                         >
                           Xóa
                         </button>

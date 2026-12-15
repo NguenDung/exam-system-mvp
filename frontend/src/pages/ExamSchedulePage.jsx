@@ -149,27 +149,27 @@ export default function ExamSchedulePage() {
     return (
       <div
         key={item.id}
-        className={`bg-white dark:bg-[#0B1628] rounded-2xl border border-slate-200/90 dark:border-[#182A46] border-l-4 p-5 shadow-sm transition-all hover:shadow-md flex flex-col justify-between ${item.time_status === 'ongoing'
+        className={`group bg-white dark:bg-[#0B1628] rounded-2xl border border-slate-200/90 dark:border-[#182A46] border-l-4 p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-[#0055B8]/[0.08] hover:border-[#7CC9FF] dark:hover:border-[#009FE3]/60 flex flex-col justify-between ${item.time_status === 'ongoing'
           ? 'border-l-emerald-500 ring-1 ring-emerald-500/15'
           : item.time_status === 'upcoming'
             ? 'border-l-[#009FE3]'
-            : 'border-l-slate-400 opacity-90'
+            : 'border-l-slate-400 dark:border-l-slate-600 opacity-95'
           }`}
       >
         <div>
-          <div className="flex items-start justify-between gap-3 mb-2">
-            <span className="text-xs font-mono font-bold px-2 py-0.5 bg-slate-100 text-slate-800 rounded border border-slate-200">
+          <div className="flex items-start justify-between gap-2.5 mb-2.5">
+            <span className="text-xs font-mono font-bold px-2.5 py-0.5 bg-[#EBF5FF] text-[#0055B8] border border-[#CBE6FF] dark:bg-[#0F264A] dark:text-[#7CD4FF] dark:border-[#1E3F73] rounded-lg">
               {item.exam_code}
             </span>
             {renderCountdown(item)}
           </div>
 
-          <h3 className="text-base font-bold text-slate-900 leading-snug mb-1">
+          <h3 className="text-base font-extrabold text-slate-900 dark:text-slate-100 leading-snug mb-1 group-hover:text-[#0055B8] dark:group-hover:text-[#56C8FF] transition-colors">
             {item.title}
           </h3>
 
           {item.description && (
-            <p className="text-xs text-slate-600 line-clamp-2 mb-3">
+            <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 mb-3 leading-relaxed">
               {item.description}
             </p>
           )}
@@ -354,10 +354,48 @@ export default function ExamSchedulePage() {
       />
 
       {error && (
-        <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl">
+        <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs rounded-xl">
           {error}
         </div>
       )}
+
+      {/* cmcu.edu.vn-inspired Live Schedule Metrics Ribbon (clickable filters) */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#003E8A] via-[#006CC4] to-[#009FE3] dark:from-[#071A3F] dark:via-[#0B2D69] dark:to-[#0066B3] text-white p-4 shadow-lg shadow-[#0055B8]/15 border border-white/15">
+        <div className="pointer-events-none absolute inset-0 cmc-circuit-grid opacity-60" aria-hidden="true" />
+        <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+          {[
+            { id: 'all', label: 'Tổng ca thi', value: totalAll, sub: 'Tất cả lịch thi', dot: 'bg-[#FFE84D]' },
+            { id: 'ongoing', label: 'Đang diễn ra', value: allOngoing.length, sub: 'Đang mở phòng thi', dot: 'bg-emerald-400 animate-pulse' },
+            { id: 'upcoming', label: 'Sắp diễn ra', value: allUpcoming.length, sub: 'Chờ tới giờ mở', dot: 'bg-[#7DD3FC]' },
+            { id: 'past', label: 'Đã kết thúc', value: allPast.length, sub: 'Lưu trữ kết quả', dot: 'bg-slate-300' },
+          ].map((m) => {
+            const active = activeTab === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setActiveTab(m.id)}
+                className={`rounded-xl px-3.5 py-3 text-left transition-all border ${
+                  active
+                    ? 'bg-white/22 border-[#FFE84D]/80 shadow-md ring-1 ring-[#FFE84D]/40'
+                    : 'bg-white/10 hover:bg-white/16 border-white/15'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-sky-100/90">
+                    {m.label}
+                  </span>
+                  <span className={`w-2 h-2 rounded-full ${m.dot}`} />
+                </div>
+                <div className="mt-1 text-2xl sm:text-[26px] font-extrabold tabular-nums leading-none text-white">
+                  {m.value}
+                </div>
+                <div className="mt-1 text-[10px] text-sky-100/80 truncate">{m.sub}</div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Tabs / Filter Badges */}
       <div className="flex items-center gap-2 border-b border-slate-200 dark:border-[#182A46] pb-3 flex-wrap">
@@ -366,7 +404,7 @@ export default function ExamSchedulePage() {
           onClick={() => setActiveTab('all')}
           className={`text-xs font-semibold px-3 py-1.5 rounded-xl transition-colors ${activeTab === 'all'
             ? 'bg-[#0055B8] text-white shadow-sm'
-            : 'text-slate-600 dark:text-slate-400 hover:bg-[#F0F8FF] hover:text-[#0055B8] dark:hover:bg-[#102038]'
+            : 'text-slate-600 dark:text-slate-400 hover:bg-[#F0F8FF] hover:text-[#0055B8] dark:hover:bg-[#102038] dark:hover:text-slate-100'
             }`}
         >
           Tất cả ({totalAll})
@@ -374,13 +412,15 @@ export default function ExamSchedulePage() {
         <button
           type="button"
           onClick={() => setActiveTab('ongoing')}
-          className={`text-xs font-semibold px-3 py-1.5 rounded-md transition-colors flex items-center gap-1.5 ${activeTab === 'ongoing'
-            ? 'bg-emerald-600 text-white'
-            : 'text-slate-600 hover:bg-slate-100'
+          className={`text-xs font-semibold px-3 py-1.5 rounded-xl transition-colors flex items-center gap-1.5 ${activeTab === 'ongoing'
+            ? 'bg-emerald-600 text-white shadow-sm'
+            : 'text-slate-600 dark:text-slate-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-700 dark:hover:text-emerald-300'
             }`}
         >
           <span>Đang diễn ra</span>
-          <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${activeTab === 'ongoing' ? 'bg-emerald-700 text-white' : 'bg-emerald-100 text-emerald-800'
+          <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${activeTab === 'ongoing'
+            ? 'bg-white/20 text-white'
+            : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
             }`}>
             {allOngoing.length}
           </span>
@@ -388,13 +428,15 @@ export default function ExamSchedulePage() {
         <button
           type="button"
           onClick={() => setActiveTab('upcoming')}
-          className={`text-xs font-semibold px-3 py-1.5 rounded-md transition-colors flex items-center gap-1.5 ${activeTab === 'upcoming'
-            ? 'bg-indigo-600 text-white'
-            : 'text-slate-600 hover:bg-slate-100'
+          className={`text-xs font-semibold px-3 py-1.5 rounded-xl transition-colors flex items-center gap-1.5 ${activeTab === 'upcoming'
+            ? 'bg-[#0077C8] text-white shadow-sm'
+            : 'text-slate-600 dark:text-slate-400 hover:bg-[#F0F8FF] dark:hover:bg-[#102038] hover:text-[#0055B8] dark:hover:text-[#7CD4FF]'
             }`}
         >
           <span>Sắp diễn ra</span>
-          <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${activeTab === 'upcoming' ? 'bg-indigo-700 text-white' : 'bg-indigo-100 text-indigo-800'
+          <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${activeTab === 'upcoming'
+            ? 'bg-white/20 text-white'
+            : 'bg-[#EBF5FF] text-[#0055B8] dark:bg-[#0F264A] dark:text-[#7CD4FF]'
             }`}>
             {allUpcoming.length}
           </span>
@@ -402,13 +444,15 @@ export default function ExamSchedulePage() {
         <button
           type="button"
           onClick={() => setActiveTab('past')}
-          className={`text-xs font-semibold px-3 py-1.5 rounded-md transition-colors flex items-center gap-1.5 ${activeTab === 'past'
-            ? 'bg-slate-700 text-white'
-            : 'text-slate-600 hover:bg-slate-100'
+          className={`text-xs font-semibold px-3 py-1.5 rounded-xl transition-colors flex items-center gap-1.5 ${activeTab === 'past'
+            ? 'bg-slate-700 dark:bg-slate-600 text-white shadow-sm'
+            : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#102038]'
             }`}
         >
           <span>Đã kết thúc</span>
-          <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${activeTab === 'past' ? 'bg-slate-800 text-white' : 'bg-slate-200 text-slate-800'
+          <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${activeTab === 'past'
+            ? 'bg-white/20 text-white'
+            : 'bg-slate-200 text-slate-700 dark:bg-[#13223A] dark:text-slate-300'
             }`}>
             {allPast.length}
           </span>
@@ -416,7 +460,7 @@ export default function ExamSchedulePage() {
       </div>
 
       {loading ? (
-        <div className="py-16 text-center text-xs text-slate-500">
+        <div className="py-16 text-center text-xs text-slate-500 dark:text-slate-400">
           Đang tải lịch thi...
         </div>
       ) : (
@@ -424,13 +468,16 @@ export default function ExamSchedulePage() {
           {(activeTab === 'all' || activeTab === 'ongoing') && (
             <section>
               <div className="flex items-center gap-2 mb-3">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wide">
+                <span className="relative flex h-2.5 w-2.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+                </span>
+                <h2 className="text-sm font-extrabold text-[#002B5C] dark:text-slate-100 uppercase tracking-wide">
                   Ca thi đang diễn ra ({ongoingList.length})
                 </h2>
               </div>
               {ongoingList.length === 0 ? (
-                <div className="p-6 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400 shadow-sm">
+                <div className="p-6 bg-white dark:bg-[#0B1628] rounded-2xl border border-dashed border-slate-200 dark:border-[#1E3557] text-center text-xs text-slate-500 dark:text-slate-400 shadow-sm">
                   Hiện tại không có ca thi nào đang diễn ra.
                 </div>
               ) : (
@@ -444,13 +491,13 @@ export default function ExamSchedulePage() {
           {(activeTab === 'all' || activeTab === 'upcoming') && (
             <section>
               <div className="flex items-center gap-2 mb-3">
-                <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" />
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wide">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#009FE3]" />
+                <h2 className="text-sm font-extrabold text-[#002B5C] dark:text-slate-100 uppercase tracking-wide">
                   Ca thi sắp diễn ra ({upcomingList.length})
                 </h2>
               </div>
               {upcomingList.length === 0 ? (
-                <div className="p-6 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400 shadow-sm">
+                <div className="p-6 bg-white dark:bg-[#0B1628] rounded-2xl border border-dashed border-slate-200 dark:border-[#1E3557] text-center text-xs text-slate-500 dark:text-slate-400 shadow-sm">
                   Không có ca thi nào sắp diễn ra trong danh sách.
                 </div>
               ) : (
@@ -465,12 +512,12 @@ export default function ExamSchedulePage() {
             <section>
               <div className="flex items-center gap-2 mb-3">
                 <span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wide">
+                <h2 className="text-sm font-extrabold text-[#002B5C] dark:text-slate-100 uppercase tracking-wide">
                   Ca thi đã kết thúc ({pastList.length})
                 </h2>
               </div>
               {pastList.length === 0 ? (
-                <div className="p-6 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400 shadow-sm">
+                <div className="p-6 bg-white dark:bg-[#0B1628] rounded-2xl border border-dashed border-slate-200 dark:border-[#1E3557] text-center text-xs text-slate-500 dark:text-slate-400 shadow-sm">
                   Chưa có ca thi nào trong danh sách kết thúc.
                 </div>
               ) : (

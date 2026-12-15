@@ -6,7 +6,7 @@ import { useAuth } from '../contexts/AuthContext';
 import Spinner from '../components/Spinner';
 import ThemeToggle from '../components/ThemeToggle';
 import { CmcFullLogo, CmcBannerCarousel, CmcAmbientEffects } from '../components/CmcBrand';
-import { CmcCampusMapModal } from '../components/CmcUniversityFooter';
+import { CmcCampusMapModal, CmcTestimonialSlider, CmcUniversityFooter } from '../components/CmcUniversityFooter';
 import { CMC_SHOWCASE_SLIDES } from '../utils/classTheme';
 import { IU_LOGIN_STEPS, IU_TRUST_BADGES } from '../data/cmcUniversityInfo';
 
@@ -224,7 +224,7 @@ export default function LoginPage() {
         {/* iu.cmcu.edu.vn Twin Floating Elevated Cards */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch my-auto pt-2 lg:pt-4">
           {/* LEFT CARD (7 cols): Onboarding 3 Steps + Animated Banner + Signature Orange CTA */}
-          <section className="lg:col-span-7 bg-white dark:bg-[#0B1628] text-slate-900 dark:text-slate-100 rounded-3xl p-6 sm:p-7 shadow-2xl shadow-[#031033]/45 border border-white/60 dark:border-[#1E3A63] flex flex-col justify-between gap-5">
+          <section className="lg:col-span-7 bg-white dark:bg-[#0B1628] text-slate-900 dark:text-slate-100 rounded-2xl p-6 sm:p-7 shadow-2xl shadow-[#031033]/45 border border-white/60 dark:border-[#1E3A63] flex flex-col justify-between gap-5">
             <div className="space-y-4">
               {/* Card Title Row matching iu.cmcu.edu.vn */}
               <div className="flex items-start justify-between gap-4">
@@ -302,9 +302,9 @@ export default function LoginPage() {
           </section>
 
           {/* RIGHT CARD (5 cols): iu.cmcu.edu.vn Floating Lock Circle Login Box */}
-          <section className="lg:col-span-5 relative bg-white dark:bg-[#0B1628] text-slate-900 dark:text-slate-100 rounded-3xl px-6 sm:px-7 pt-10 pb-6 shadow-2xl shadow-[#031033]/45 border border-white/60 dark:border-[#1E3A63] flex flex-col justify-between mt-4 lg:mt-0">
+          <section className="lg:col-span-5 relative bg-white dark:bg-[#0B1628] text-slate-900 dark:text-slate-100 rounded-2xl px-6 sm:px-7 pt-10 pb-6 shadow-2xl shadow-[#031033]/45 border border-white/60 dark:border-[#1E3A63] flex flex-col justify-between mt-4 lg:mt-0">
             {/* Floating Circular Lock Emblem straddling top edge (Signature iu.cmcu.edu.vn!) */}
-            <div className="absolute -top-7 left-1/2 -translate-x-1/2 w-14 h-14 rounded-full bg-white dark:bg-[#0F2342] border-4 border-[#0B3595] dark:border-[#1B3E78] shadow-xl flex items-center justify-center text-[#123A97] dark:text-[#56C8FF] animate-cmc-ring">
+            <div className="absolute -top-7 left-1/2 -translate-x-1/2 w-14 h-14 rounded-full bg-white dark:bg-[#0F2342] border-4 border-[#0B3595] dark:border-[#1B3E78] shadow-xl flex items-center justify-center text-[#123A97] dark:text-[#56C8FF]">
               <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
               </svg>
@@ -466,24 +466,25 @@ export default function LoginPage() {
         </div>
 
         {/* iu.cmcu.edu.vn Bottom Glassmorphic 4-Column Trust Strip */}
-        <footer className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 p-3.5 sm:p-4">
-            {TRUST_DETAILS.map((item) => (
-              <div key={item.title} className="flex items-start gap-3">
-                <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center text-[#7CD4FF] flex-shrink-0">
-                  <TrustIcon type={item.icon} />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-white leading-tight">{item.title}</div>
-                  <p className="text-[11px] text-sky-100/75 leading-snug mt-0.5">{item.desc}</p>
-                </div>
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 p-3.5 sm:p-4">
+          {TRUST_DETAILS.map((item) => (
+            <div key={item.title} className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center text-[#7CD4FF] flex-shrink-0">
+                <TrustIcon type={item.icon} />
               </div>
-            ))}
-          </div>
-          <div className="text-center text-[11px] text-sky-100/70">
-            &copy; 2026 Trường Đại học CMC (CMC University) · Aspire to Inspire the Digital World
-          </div>
-        </footer>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white leading-tight">{item.title}</div>
+                <p className="text-[11px] text-sky-100/75 leading-snug mt-0.5">{item.desc}</p>
+              </div>
+            </div>
+          ))}
+        </section>
+      </div>
+
+      {/* cmcu.edu.vn Bright Blue 5-Star Student Quote Slider + Full 2-Tier Constellation Footer */}
+      <div className="relative z-10">
+        <CmcTestimonialSlider />
+        <CmcUniversityFooter />
       </div>
 
       <CmcCampusMapModal open={mapOpen} onClose={() => setMapOpen(false)} />

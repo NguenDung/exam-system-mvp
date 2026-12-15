@@ -56,35 +56,59 @@ export default function StudentHistoryDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <button onClick={() => navigate('/student/history')} className="btn-secondary btn-sm">
-          Quay lại danh sách
+      <div>
+        <button
+          type="button"
+          onClick={() => navigate('/student/history')}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline"
+        >
+          <span>&larr;</span>
+          <span>Quay lại lịch sử bài làm</span>
         </button>
-        <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">{detail.exam.title}</h1>
       </div>
 
-      <section className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-4 shadow-sm">
-        <div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wide">Điểm đạt được</p>
-          <p className="mt-1 text-2xl font-bold text-slate-900 dark:text-slate-100">
-            {Number(detail.score).toFixed(2)} / {Number(detail.max_score).toFixed(2)}
-          </p>
+      {/* CMC Branded Submission Summary Banner */}
+      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#002259] via-[#0055B8] to-[#009FE3] text-white p-6 shadow-xl shadow-[#0055B8]/20 border border-white/15 space-y-4">
+        <div className="pointer-events-none absolute inset-0 cmc-circuit-grid opacity-60" aria-hidden="true" />
+        <img
+          src="/brand/cmc-icon.png"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute -right-4 -bottom-5 w-36 h-36 object-contain brightness-0 invert opacity-[0.12]"
+        />
+
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
+            <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-[10px] font-bold uppercase tracking-wider text-[#FFE84D]">
+              <span>CMC UNIVERSITY · CHI TIẾT BÀI NỘP</span>
+            </div>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-white leading-snug">
+              {detail.exam.title}
+            </h1>
+            <div className="text-xs text-sky-100/90 flex items-center gap-3 flex-wrap">
+              <span>
+                Mã đề:{' '}
+                <code className="font-mono font-bold bg-white/15 px-2 py-0.5 rounded-md text-white">
+                  {detail.exam.exam_code}
+                </code>
+              </span>
+              <span>Bắt đầu: {formatDate(detail.started_at)}</span>
+              <span>Nộp bài: {formatDate(detail.submitted_at)}</span>
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-[#00183D]/55 backdrop-blur-md border border-white/25 px-5 py-3.5 text-center shadow-lg flex-shrink-0">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-sky-200">Điểm đạt được</p>
+            <p className="mt-1 text-2xl sm:text-3xl font-extrabold text-white tabular-nums">
+              {Number(detail.score).toFixed(2)}{' '}
+              <span className="text-sm font-semibold text-[#FFE84D]">/ {Number(detail.max_score).toFixed(2)}</span>
+            </p>
+          </div>
         </div>
-        <div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wide">Thời gian bắt đầu</p>
-          <p className="mt-1 text-sm font-medium text-slate-800 dark:text-slate-200">{formatDate(detail.started_at)}</p>
-        </div>
-        <div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wide">Thời gian nộp bài</p>
-          <p className="mt-1 text-sm font-medium text-slate-800 dark:text-slate-200">{formatDate(detail.submitted_at)}</p>
-        </div>
-        <div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wide">Mã đề</p>
-          <p className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-slate-100">{detail.exam.exam_code}</p>
-        </div>
+
         {detail.teacher_note && (
-          <div className="sm:col-span-2 lg:col-span-4 rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 p-3 text-sm text-blue-900 dark:text-blue-200">
-            <span className="font-semibold">Ghi chú từ giảng viên: </span>
+          <div className="relative z-10 rounded-xl bg-white/15 backdrop-blur-sm border border-white/25 p-3.5 text-xs sm:text-sm text-sky-50">
+            <span className="font-bold text-[#FFE84D]">Ghi chú từ giảng viên: </span>
             {detail.teacher_note}
           </div>
         )}

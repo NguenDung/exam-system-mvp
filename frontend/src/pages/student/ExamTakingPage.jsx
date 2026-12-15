@@ -729,23 +729,37 @@ export default function ExamTakingPage() {
         </div>
       )}
 
-      {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-30 bg-slate-900 text-white border-b border-slate-800 shadow-sm">
+      {/* Top CMC Exam Room Header (distraction-free) */}
+      <header className="sticky top-0 z-30 bg-gradient-to-r from-[#001A45] via-[#00367A] to-[#0055B8] text-white border-b border-white/15 shadow-md">
         <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
-          <div className="flex items-center gap-3">
-            <span className="font-bold text-sm tracking-tight uppercase">Phòng thi trực tuyến</span>
-            <span className="text-xs text-slate-400 font-mono hidden sm:inline">#{attempt?.id}</span>
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-white/15 border border-white/25 p-1.5 flex items-center justify-center flex-shrink-0">
+              <img src="/brand/cmc-icon.png" alt="CMC" className="w-full h-full object-contain brightness-0 invert" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#FFE84D] leading-none">
+                CMC UNIVERSITY · PHÒNG THI TRỰC TUYẾN
+              </div>
+              <div className="font-bold text-xs sm:text-sm tracking-tight text-white truncate mt-0.5">
+                Phiên làm bài <span className="font-mono text-sky-200">#{attempt?.id}</span>
+              </div>
+            </div>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 sm:gap-4">
             {violationCount > 0 && (
-              <span className="text-xs px-2 py-0.5 rounded font-medium bg-red-100 text-red-800 border border-red-200">
+              <span className="text-xs px-2.5 py-1 rounded-full font-bold bg-rose-500/25 text-rose-100 border border-rose-300/40 whitespace-nowrap">
                 Vi phạm: {violationCount}/{maxViolations}
               </span>
             )}
-            {saveStatus === 'saving' && <span className="text-xs text-slate-300">Đang lưu...</span>}
-            {saveStatus === 'saved' && <span className="text-xs text-emerald-400 font-medium">Đã lưu tự động</span>}
-            {saveStatus === 'error' && <span className="text-xs text-red-400">Lưu lỗi mạng</span>}
+            {saveStatus === 'saving' && <span className="text-xs text-sky-200">Đang lưu...</span>}
+            {saveStatus === 'saved' && (
+              <span className="hidden sm:inline-flex items-center gap-1 text-xs text-emerald-300 font-semibold">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                Đã lưu tự động
+              </span>
+            )}
+            {saveStatus === 'error' && <span className="text-xs text-rose-300 font-semibold">Lưu lỗi mạng</span>}
 
             {attempt && (
               <CountdownTimer
@@ -759,7 +773,7 @@ export default function ExamTakingPage() {
             <button
               onClick={() => setShowConfirm(true)}
               disabled={submitting}
-              className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-medium text-xs sm:text-sm transition-colors"
+              className="px-4 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl font-bold text-xs sm:text-sm shadow-sm transition-colors"
             >
               {submitting ? <Spinner size="sm" /> : 'Nộp bài'}
             </button>
@@ -814,13 +828,13 @@ export default function ExamTakingPage() {
                       key={opt}
                       onClick={() => handleSelectAnswer(currentQuestion.id, opt)}
                       disabled={submitting}
-                      className={`w-full flex items-start gap-3 p-4 rounded-lg border text-left text-sm sm:text-base transition-colors ${isSelected
-                        ? 'border-indigo-600 dark:border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/50 text-indigo-950 dark:text-indigo-200 font-medium'
-                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      className={`w-full flex items-start gap-3 p-4 rounded-xl border text-left text-sm sm:text-base transition-all ${isSelected
+                        ? 'border-[#0077C8] dark:border-[#36B3FF] bg-[#EBF5FF] dark:bg-[#0F2A52] text-[#002B5C] dark:text-sky-100 font-semibold shadow-sm'
+                        : 'border-slate-200 dark:border-[#1E3557] bg-white dark:bg-[#0D1B33] text-slate-700 dark:text-slate-200 hover:border-[#7CC9FF] dark:hover:border-[#009FE3] hover:bg-[#F7FBFF] dark:hover:bg-[#112442]'
                         }`}
                     >
                       <span
-                        className={`w-7 h-7 rounded flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5 ${isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-600'
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5 ${isSelected ? 'bg-[#0055B8] text-white shadow-sm' : 'bg-slate-100 dark:bg-[#152B4F] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-[#24436F]'
                           }`}
                       >
                         {opt}
@@ -888,7 +902,7 @@ export default function ExamTakingPage() {
                   <span>Chưa làm</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="w-3.5 h-3.5 rounded border-2 border-indigo-600 bg-white dark:bg-slate-800 inline-block" />
+                  <span className="w-3.5 h-3.5 rounded border-2 border-[#0055B8] dark:border-[#36B3FF] bg-white dark:bg-slate-800 inline-block" />
                   <span>Đang xem</span>
                 </div>
               </div>

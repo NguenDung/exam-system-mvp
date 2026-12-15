@@ -238,11 +238,18 @@ export default function StudentLayout() {
         ))}
       </div>
 
-      {/* Logout Footer */}
-      <div className="p-4 border-t border-slate-100 dark:border-slate-800 flex-shrink-0 bg-slate-50/50 dark:bg-slate-950/40">
+      {/* Logout Footer + Edition Badge */}
+      <div className="p-4 border-t border-slate-100 dark:border-[#182A46] flex-shrink-0 bg-slate-50/50 dark:bg-[#081224]/70 space-y-2.5">
+        <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#F0F8FF] dark:bg-[#0D1F3B] border border-[#CBE6FF]/80 dark:border-[#1B355B] text-[10px]">
+          <span className="font-bold text-[#0055B8] dark:text-[#7CD4FF]">CUni Exam · CMC</span>
+          <span className="inline-flex items-center gap-1 font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+            v1.1
+          </span>
+        </div>
         <button
           onClick={handleLogout}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50/60 dark:hover:bg-rose-950/30 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors"
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50/60 dark:hover:bg-rose-950/30 rounded-xl border border-slate-200 dark:border-[#243B5E] transition-colors"
         >
           <IconLogout className="w-4 h-4" />
           <span>Đăng xuất tài khoản</span>
@@ -346,7 +353,9 @@ export default function StudentLayout() {
 
         {/* Dynamic Page Content */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          <Outlet />
+          <div key={location.pathname} className="animate-page-enter">
+            <Outlet />
+          </div>
         </main>
 
         {/* Official CMC University Footer & Live 5-Campus Map */}
