@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, NavLink, Outlet, Link } from 'react-router-dom';
+import { useNavigate, useLocation, NavLink, Outlet, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import NotificationDropdown from './NotificationDropdown';
 import ThemeToggle from './ThemeToggle';
@@ -11,10 +11,10 @@ function SidebarLink({ to, end, children, icon: Icon, onClick }) {
       end={end}
       onClick={onClick}
       className={({ isActive }) =>
-        `flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
+        `relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
           isActive
-            ? 'bg-indigo-50 text-indigo-700 font-semibold shadow-sm dark:bg-indigo-950/60 dark:text-indigo-300'
-            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/60'
+            ? 'bg-indigo-50/90 text-indigo-700 font-semibold shadow-sm ring-1 ring-indigo-500/15 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-400/20'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/60'
         }`
       }
     >
@@ -107,7 +107,21 @@ function IconX({ className }) {
 export default function TeacherLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const pageLabel = (() => {
+    const p = location.pathname;
+    if (p === '/teacher') return 'Quản lý đề thi';
+    if (p.startsWith('/teacher/question-bank')) return 'Kho câu hỏi';
+    if (p.startsWith('/teacher/exams/')) return 'Chi tiết & soạn đề thi';
+    if (p.startsWith('/teacher/students')) return 'Quản lý sinh viên';
+    if (p.startsWith('/classes')) return 'Lớp học phần';
+    if (p.startsWith('/schedule')) return 'Lịch thi';
+    if (p.startsWith('/directory')) return 'Danh bạ trường';
+    if (p.startsWith('/profile')) return 'Hồ sơ cá nhân';
+    return 'Phân hệ Giảng viên';
+  })();
 
   const handleLogout = () => {
     logout();
@@ -120,8 +134,8 @@ export default function TeacherLayout() {
     {
       title: 'QUẢN LÝ KHẢO THÍ',
       links: [
-        { to: '/teacher', label: 'Ngân hàng đề thi', end: true, icon: IconExam },
-        { to: '/teacher/question-bank', label: 'Ngân hàng câu hỏi', icon: IconQuestionBank },
+        { to: '/teacher', label: 'Quản lý đề thi', end: true, icon: IconExam },
+        { to: '/teacher/question-bank', label: 'Kho câu hỏi', icon: IconQuestionBank },
         { to: '/schedule', label: 'Lịch thi', icon: IconCalendar },
         { to: '/classes', label: 'Lớp học phần', icon: IconClassroom },
       ],
@@ -140,14 +154,14 @@ export default function TeacherLayout() {
     <div className="flex flex-col h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 transition-colors">
       {/* Brand Header */}
       <div className="h-16 flex items-center gap-3 px-5 border-b border-slate-100 dark:border-slate-800 flex-shrink-0">
-        <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold text-xs tracking-wider shadow-sm flex-shrink-0">
+        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-600 flex items-center justify-center text-white font-extrabold text-xs tracking-wider shadow-sm shadow-indigo-600/25 flex-shrink-0">
           EX
         </div>
         <div className="flex flex-col min-w-0">
-          <span className="font-bold text-sm text-slate-900 dark:text-slate-100 tracking-tight leading-none truncate">
+          <span className="font-extrabold text-sm text-slate-900 dark:text-slate-100 tracking-tight leading-none truncate">
             Cổng Khảo Thí
           </span>
-          <span className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold mt-0.5">Giảng viên</span>
+          <span className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold mt-1">Phân hệ Giảng viên</span>
         </div>
       </div>
 
@@ -257,8 +271,10 @@ export default function TeacherLayout() {
             >
               <IconBars className="w-5 h-5" />
             </button>
-            <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 hidden sm:block">
-              Phân hệ Giảng viên &middot; Quản lý Khảo thí &amp; Đánh giá
+            <div className="hidden sm:flex items-center gap-2 text-xs">
+              <span className="font-medium text-slate-400 dark:text-slate-500">Giảng viên</span>
+              <span className="text-slate-300 dark:text-slate-700">/</span>
+              <span className="font-semibold text-slate-700 dark:text-slate-200">{pageLabel}</span>
             </div>
           </div>
 

@@ -1,12 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
-import { teacherAPI } from '../../api/endpoints';
+import { useNavigate } from 'react-router-dom';
+import { teacherAPI, fetchAllPages } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 import PaginationBar from '../../components/PaginationBar';
+import CreateExamModal from '../../components/CreateExamModal';
+import BulkQuestionImportModal from '../../components/BulkQuestionImportModal';
 import {
   OPTION_LABELS,
   DIFFICULTY_OPTIONS,
   getDifficultyMeta,
-  parseBulkQuestionsText,
   formatQuestionsAsJSON,
 } from '../../utils/questionParser';
 
@@ -61,7 +63,7 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
       <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
           <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            {item ? `Chỉnh sửa câu hỏi #${item.id}` : 'Thêm câu hỏi vào Ngân hàng'}
+            {item ? `Chỉnh sửa câu hỏi #${item.id}` : 'Thêm câu hỏi vào Kho'}
           </h3>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none">
             &times;
@@ -176,7 +178,7 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
               Hủy
             </button>
             <button type="submit" disabled={saving} className="btn-primary">
-              {saving ? <Spinner size="sm" /> : null} {item ? 'Lưu thay đổi' : 'Thêm vào ngân hàng'}
+              {saving ? <Spinner size="sm" /> : null} {item ? 'Lưu thay đổi' : 'Thêm vào Kho'}
             </button>
           </div>
         </form>
@@ -185,146 +187,184 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
   );
 }
 
-function BulkBankImportModal({ categories = [], onImport, onClose, importing }) {
-  const [content, setContent] = useState('');
-  const [defaultCategory, setDefaultCategory] = useState('');
-  const [defaultDifficulty, setDefaultDifficulty] = useState('medium');
+function AddToDraftExamModal({ selectedIds, onAdded, onSwitchToCreateNew, onClose }) {
+  const [drafts, setDrafts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedExamId, setSelectedExamId] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const sampleFormat = `Câu: Cổng mặc định của giao thức SSH là bao nhiêu?
-A. 21
-B. 22
-C. 23
-D. 25
-Đáp án: B
-Điểm: 1
-Chủ đề: Mạng máy tính
-Độ khó: Dễ
+  useEffect(() => {
+    fetchAllPages(teacherAPI.listExams, 'exams')
+      .then((list) => {
+        const onlyDrafts = list.filter((ex) => ex.status === 'draft');
+        setDrafts(onlyDrafts);
+        if (onlyDrafts.length > 0) {
+          setSelectedExamId(String(onlyDrafts[0].id));
+        }
+      })
+      .catch((err) => {
+        setError(err.response?.data?.error || 'Không thể tải danh sách đề thi nháp.');
+      })
+      .finally(() => setLoading(false));
+  }, []);
 
----
-
-Câu: Cấu trúc dữ liệu nào hoạt động theo nguyên tắc LIFO?
-A. Queue
-B. Stack
-C. Heap
-D. Hash Table
-Đáp án: B
-Điểm: 1
-Chủ đề: Cấu trúc dữ liệu
-Độ khó: Trung bình`;
-
-  const handleSubmit = async (e) => {
+  const handleConfirm = async (e) => {
     e.preventDefault();
+    if (!selectedExamId) return;
+    setSubmitting(true);
     setError('');
     try {
-      const parsed = parseBulkQuestionsText(content, {
-        category: defaultCategory,
-        difficulty: defaultDifficulty,
+      const targetExam = drafts.find((d) => String(d.id) === String(selectedExamId));
+      const { data } = await teacherAPI.copyQuestionsToExam(parseInt(selectedExamId, 10), {
+        bank_item_ids: selectedIds,
       });
-      await onImport(parsed);
+      onAdded(targetExam, (data.questions || []).length || selectedIds.length);
     } catch (err) {
-      setError(err.response?.data?.error || err.message || 'Lỗi định dạng dữ liệu');
+      setError(err.response?.data?.error || 'Không thể đưa câu hỏi vào đề nháp.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
+      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-lg w-full p-6 space-y-4 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Nhập nhanh câu hỏi vào Ngân hàng</h3>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              Đưa {selectedIds.length} câu hỏi vào đề thi nháp
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Chỉ các đề đang ở trạng thái Bản nháp mới nhận thêm câu hỏi.
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 text-xl leading-none">
             &times;
           </button>
         </div>
-        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-          Hỗ trợ định dạng Text phân cách câu bằng <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">---</code> (có thể thêm dòng <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">Chủ đề:</code> và <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">Độ khó:</code>) hoặc dán mảng JSON xuất từ đề thi khác.
-        </p>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="label">Chủ đề mặc định (nếu câu chưa ghi)</label>
-              <input
-                list="bulk-bank-categories"
-                value={defaultCategory}
-                onChange={(e) => setDefaultCategory(e.target.value)}
-                className="input"
-                placeholder="VD: Lập trình Web"
-              />
-              <datalist id="bulk-bank-categories">
-                {categories.map((cat) => (
-                  <option key={cat} value={cat} />
-                ))}
-              </datalist>
-            </div>
-            <div>
-              <label className="label">Độ khó mặc định</label>
-              <select
-                value={defaultDifficulty}
-                onChange={(e) => setDefaultDifficulty(e.target.value)}
-                className="input"
-              >
-                {DIFFICULTY_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+        {loading ? (
+          <div className="py-10 flex justify-center">
+            <Spinner size="md" />
           </div>
-
-          <div>
-            <div className="flex justify-between items-center mb-1">
-              <label className="label mb-0">Nội dung câu hỏi *</label>
-              <button
-                type="button"
-                onClick={() => setContent(sampleFormat)}
-                className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
-              >
-                Tải văn bản mẫu
+        ) : drafts.length === 0 ? (
+          <div className="py-6 text-center space-y-3">
+            <p className="text-sm text-slate-600 dark:text-slate-300 font-medium">
+              Hiện chưa có đề thi nháp nào để thêm câu hỏi.
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Bạn có thể tạo ngay một đề thi mới từ {selectedIds.length} câu hỏi đang chọn.
+            </p>
+            <div className="flex justify-center gap-2 pt-2">
+              <button type="button" onClick={onClose} className="btn-secondary btn-sm">
+                Đóng
+              </button>
+              <button type="button" onClick={onSwitchToCreateNew} className="btn-primary btn-sm">
+                Tạo đề mới từ {selectedIds.length} câu này
               </button>
             </div>
-            <textarea
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              className="input font-mono text-xs resize-none"
-              rows={11}
-              placeholder={sampleFormat}
-              required
-            />
           </div>
-
-          {error && (
-            <div className="rounded bg-red-50 dark:bg-rose-950/40 p-3 text-xs text-red-700 dark:text-rose-300 border border-red-200 dark:border-rose-800">
-              {error}
+        ) : (
+          <form onSubmit={handleConfirm} className="space-y-4">
+            <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+              {drafts.map((ex) => {
+                const checked = String(ex.id) === String(selectedExamId);
+                return (
+                  <label
+                    key={ex.id}
+                    className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-all ${
+                      checked
+                        ? 'border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/40'
+                        : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="target_draft_exam"
+                      value={ex.id}
+                      checked={checked}
+                      onChange={() => setSelectedExamId(String(ex.id))}
+                      className="mt-1 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <code className="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                          {ex.exam_code}
+                        </code>
+                        <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {ex.title}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                        Thời lượng: {ex.duration} phút · Mở: {new Date(ex.start_time).toLocaleString('vi-VN')}
+                      </p>
+                    </div>
+                  </label>
+                );
+              })}
             </div>
-          )}
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <button type="button" onClick={onClose} disabled={importing} className="btn-secondary">
-              Hủy
-            </button>
-            <button type="submit" disabled={importing || !content.trim()} className="btn-primary">
-              {importing ? <Spinner size="sm" /> : null} Nhập vào ngân hàng
-            </button>
-          </div>
-        </form>
+            {error && (
+              <div className="rounded bg-red-50 dark:bg-rose-950/40 p-3 text-xs text-red-700 dark:text-rose-300 border border-red-200 dark:border-rose-800">
+                {error}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={onSwitchToCreateNew}
+                className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+              >
+                + Hoặc tạo đề thi mới
+              </button>
+              <div className="flex gap-2">
+                <button type="button" onClick={onClose} disabled={submitting} className="btn-secondary btn-sm">
+                  Hủy
+                </button>
+                <button type="submit" disabled={submitting || !selectedExamId} className="btn-primary btn-sm">
+                  {submitting ? <Spinner size="sm" /> : null} Đưa vào đề đã chọn
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );
 }
 
-function BankQuestionCard({ item, index, onEdit, onDelete }) {
+function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDelete }) {
   const [confirming, setConfirming] = useState(false);
   const diffMeta = getDifficultyMeta(item.difficulty);
 
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+    <div
+      className={`bg-white dark:bg-slate-900 rounded-xl border p-5 shadow-sm transition-all ${
+        checked
+          ? 'border-indigo-500 ring-1 ring-indigo-500/30 bg-indigo-50/30 dark:bg-indigo-950/20 dark:border-indigo-600'
+          : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+      }`}
+    >
       <div className="flex items-start gap-3">
-        <span className="flex-shrink-0 w-7 h-7 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs flex items-center justify-center">
-          {index}
-        </span>
-        <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2.5 flex-shrink-0 pt-0.5">
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={() => onToggleSelect(item.id)}
+            aria-label={`Chọn câu hỏi ${index}`}
+            className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+          />
+          <span className="w-7 h-7 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs flex items-center justify-center">
+            {index}
+          </span>
+        </div>
+
+        <div
+          className="flex-1 min-w-0 cursor-pointer"
+          onClick={() => onToggleSelect(item.id)}
+        >
           <div className="flex items-center gap-2 flex-wrap mb-2">
             {item.category && (
               <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800">
@@ -400,6 +440,7 @@ function BankQuestionCard({ item, index, onEdit, onDelete }) {
 }
 
 export default function TeacherQuestionBankPage() {
+  const navigate = useNavigate();
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
   const [page, setPage] = useState(1);
@@ -415,12 +456,38 @@ export default function TeacherQuestionBankPage() {
   const [saving, setSaving] = useState(false);
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [bulkImporting, setBulkImporting] = useState(false);
+  const [showToolsMenu, setShowToolsMenu] = useState(false);
+
+  // 2-way multi-select state
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [showAddToDraftModal, setShowAddToDraftModal] = useState(false);
+  const [showCreateExamFromBankModal, setShowCreateExamFromBankModal] = useState(false);
+
   const [toast, setToast] = useState(null);
 
-  const showToast = useCallback((msg, type = 'success') => {
-    setToast({ msg, type });
-    setTimeout(() => setToast(null), 3500);
+  const showToast = useCallback((msg, type = 'success', action = null) => {
+    setToast({ msg, type, action });
+    setTimeout(() => setToast(null), action ? 6000 : 3500);
   }, []);
+
+  useEffect(() => {
+    if (!showToolsMenu) return undefined;
+    const handleOutside = () => setShowToolsMenu(false);
+    document.addEventListener('click', handleOutside);
+    return () => document.removeEventListener('click', handleOutside);
+  }, [showToolsMenu]);
+
+  // Debounced live search
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setAppliedQuery((prev) => {
+        const next = searchInput.trim();
+        if (prev !== next) setPage(1);
+        return next;
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   const fetchBank = useCallback(async (targetPage = page) => {
     setLoading(true);
@@ -435,7 +502,7 @@ export default function TeacherQuestionBankPage() {
       setCategories(data.categories || []);
       setPagination(data.pagination || { page: targetPage, page_size: 20, total: (data.items || []).length, total_pages: 1 });
     } catch (err) {
-      setFetchError(err.response?.data?.error || 'Không thể tải ngân hàng câu hỏi.');
+      setFetchError(err.response?.data?.error || 'Không thể tải Kho câu hỏi.');
     } finally {
       setLoading(false);
     }
@@ -445,10 +512,26 @@ export default function TeacherQuestionBankPage() {
     fetchBank(page);
   }, [fetchBank, page]);
 
-  const handleSearchSubmit = (e) => {
-    e.preventDefault();
-    setPage(1);
-    setAppliedQuery(searchInput.trim());
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectCurrentPage = () => {
+    const pageIds = items.map((i) => i.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      pageIds.forEach((id) => {
+        if (allSelected) next.delete(id);
+        else next.add(id);
+      });
+      return next;
+    });
   };
 
   const handleCreate = async (payload) => {
@@ -456,7 +539,7 @@ export default function TeacherQuestionBankPage() {
     try {
       await teacherAPI.createQuestionBankItem(payload);
       setShowCreateModal(false);
-      showToast('Đã thêm câu hỏi vào ngân hàng.');
+      showToast('Đã thêm câu hỏi vào Kho.');
       setPage(1);
       fetchBank(1);
     } finally {
@@ -470,7 +553,7 @@ export default function TeacherQuestionBankPage() {
     try {
       await teacherAPI.updateQuestionBankItem(editingItem.id, payload);
       setEditingItem(null);
-      showToast('Đã cập nhật câu hỏi trong ngân hàng.');
+      showToast('Đã cập nhật câu hỏi trong Kho.');
       fetchBank(page);
     } finally {
       setSaving(false);
@@ -482,7 +565,7 @@ export default function TeacherQuestionBankPage() {
     try {
       const { data } = await teacherAPI.bulkCreateQuestionBankItems({ questions: parsedQuestions });
       setShowBulkModal(false);
-      showToast(`Đã nhập ${data.count || parsedQuestions.length} câu hỏi vào ngân hàng.`);
+      showToast(`Đã nhập ${data.count || parsedQuestions.length} câu hỏi vào Kho.`);
       setPage(1);
       fetchBank(1);
     } finally {
@@ -493,7 +576,13 @@ export default function TeacherQuestionBankPage() {
   const handleDelete = async (itemId) => {
     try {
       await teacherAPI.deleteQuestionBankItem(itemId);
-      showToast('Đã xóa câu hỏi khỏi ngân hàng.');
+      setSelectedIds((prev) => {
+        if (!prev.has(itemId)) return prev;
+        const next = new Set(prev);
+        next.delete(itemId);
+        return next;
+      });
+      showToast('Đã xóa câu hỏi khỏi Kho.');
       fetchBank(page);
     } catch (err) {
       showToast(err.response?.data?.error || 'Không thể xóa câu hỏi.', 'error');
@@ -511,88 +600,112 @@ export default function TeacherQuestionBankPage() {
   };
 
   const pageOffset = (pagination.page - 1) * pagination.page_size;
+  const selectedArray = Array.from(selectedIds);
+  const allCurrentPageSelected = items.length > 0 && items.every((i) => selectedIds.has(i.id));
+  const hasFilters = Boolean(searchInput || selectedCategory || selectedDifficulty);
 
   return (
-    <div>
+    <div className={selectedIds.size > 0 ? 'pb-24' : ''}>
       {toast && (
         <div
-          className={`fixed top-4 right-4 z-[60] px-4 py-2.5 rounded-md shadow-lg text-white text-sm font-medium ${
+          className={`fixed top-4 right-4 z-[60] px-4 py-3 rounded-lg shadow-lg text-white text-sm font-medium flex items-center gap-3 ${
             toast.type === 'error' ? 'bg-red-700' : 'bg-emerald-700'
           }`}
         >
-          {toast.msg}
+          <span>{toast.msg}</span>
+          {toast.action && (
+            <button
+              type="button"
+              onClick={toast.action.onClick}
+              className="underline font-bold text-white hover:text-emerald-100 whitespace-nowrap"
+            >
+              {toast.action.label}
+            </button>
+          )}
         </div>
       )}
 
-      <div className="flex items-start justify-between gap-4 flex-wrap mb-6">
+      <div className="flex items-start justify-between gap-4 flex-wrap mb-5">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">Ngân hàng câu hỏi</h1>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">Kho câu hỏi</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Lưu trữ, phân loại và tái sử dụng câu hỏi nhanh chóng khi soạn đề thi nháp mới.
+            Lưu trữ câu hỏi theo chủ đề &amp; độ khó. Tích chọn các câu hỏi bất kỳ để tạo đề thi mới hoặc đưa thẳng vào đề nháp.
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {items.length > 0 && (
-            <button type="button" onClick={handleCopyJSON} className="btn-secondary btn-sm">
-              Sao chép JSON
-            </button>
-          )}
           <button type="button" onClick={() => setShowBulkModal(true)} className="btn-secondary btn-sm">
-            Nhập hàng loạt
+            Dán nhanh nhiều câu
           </button>
           <button type="button" onClick={() => setShowCreateModal(true)} className="btn-primary btn-sm">
-            Thêm câu hỏi
+            + Thêm câu hỏi
           </button>
+          {items.length > 0 && (
+            <div className="relative" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => setShowToolsMenu((prev) => !prev)}
+                className="btn-secondary btn-sm px-2.5"
+                aria-label="Công cụ khác"
+                title="Công cụ khác"
+              >
+                ⋯
+              </button>
+              {showToolsMenu && (
+                <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-lg py-1.5 z-30 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowToolsMenu(false);
+                      handleCopyJSON();
+                    }}
+                    className="w-full text-left px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium"
+                  >
+                    Sao chép dữ liệu JSON (nâng cao)
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Filters */}
-      <form
-        onSubmit={handleSearchSubmit}
-        className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 mb-5 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center shadow-sm"
-      >
-        <input
-          type="text"
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-          placeholder="Tìm theo nội dung câu hỏi, phương án hoặc chủ đề..."
-          className="input flex-1 text-sm"
-        />
-        <select
-          value={selectedCategory}
-          onChange={(e) => {
-            setSelectedCategory(e.target.value);
-            setPage(1);
-          }}
-          className="input sm:w-48 text-sm"
-        >
-          <option value="">Tất cả chủ đề ({categories.length})</option>
-          {categories.map((cat) => (
-            <option key={cat} value={cat}>
-              {cat}
-            </option>
-          ))}
-        </select>
-        <select
-          value={selectedDifficulty}
-          onChange={(e) => {
-            setSelectedDifficulty(e.target.value);
-            setPage(1);
-          }}
-          className="input sm:w-40 text-sm"
-        >
-          <option value="">Tất cả độ khó</option>
-          {DIFFICULTY_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-        <div className="flex gap-2">
-          <button type="submit" className="btn-primary btn-sm">
-            Tìm kiếm
-          </button>
-          {(appliedQuery || selectedCategory || selectedDifficulty) && (
+      {/* Live Filters + Category Quick Chips */}
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 mb-4 space-y-3 shadow-sm">
+        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+          <div className="relative flex-1">
+            <svg
+              className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+            </svg>
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Gõ để tìm nội dung câu hỏi, đáp án hoặc chủ đề..."
+              className="input pl-9 text-sm"
+            />
+          </div>
+          <select
+            value={selectedDifficulty}
+            onChange={(e) => {
+              setSelectedDifficulty(e.target.value);
+              setPage(1);
+            }}
+            className="input sm:w-44 text-sm"
+          >
+            <option value="">Mọi độ khó</option>
+            {DIFFICULTY_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          {hasFilters && (
             <button
               type="button"
               onClick={() => {
@@ -604,11 +717,77 @@ export default function TeacherQuestionBankPage() {
               }}
               className="btn-secondary btn-sm"
             >
-              Đặt lại
+              Xóa lọc
             </button>
           )}
         </div>
-      </form>
+
+        {categories.length > 0 && (
+          <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-100 dark:border-slate-800">
+            <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mr-1">
+              Chủ đề:
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategory('');
+                setPage(1);
+              }}
+              className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
+                selectedCategory === ''
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700'
+              }`}
+            >
+              Tất cả
+            </button>
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  setSelectedCategory(cat);
+                  setPage(1);
+                }}
+                className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
+                  selectedCategory === cat
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Selection helper bar */}
+      {!loading && items.length > 0 && (
+        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-3 px-1">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={toggleSelectCurrentPage}
+              className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline"
+            >
+              {allCurrentPageSelected ? 'Bỏ chọn trang này' : 'Chọn tất cả trang này'}
+            </button>
+            {selectedIds.size > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                className="text-rose-600 dark:text-rose-400 hover:underline"
+              >
+                Bỏ chọn tất cả ({selectedIds.size})
+              </button>
+            )}
+          </div>
+          <span>
+            Hiển thị {items.length} / {pagination.total} câu hỏi
+          </span>
+        </div>
+      )}
 
       {fetchError && (
         <div className="mb-4 rounded-lg border border-red-200 bg-red-50 dark:bg-rose-950/40 dark:border-rose-800 p-3.5 text-sm text-red-700 dark:text-rose-300 flex items-center justify-between gap-2">
@@ -628,17 +807,17 @@ export default function TeacherQuestionBankPage() {
           <p className="text-slate-600 dark:text-slate-300 font-medium">
             {appliedQuery || selectedCategory || selectedDifficulty
               ? 'Không tìm thấy câu hỏi nào khớp bộ lọc.'
-              : 'Ngân hàng câu hỏi của bạn chưa có câu hỏi nào.'}
+              : 'Kho câu hỏi của bạn chưa có câu hỏi nào.'}
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-            Bạn có thể thêm câu hỏi trực tiếp tại đây, nhập hàng loạt, hoặc vào bất kỳ đề thi nào để bấm &ldquo;Lưu vào ngân hàng&rdquo;.
+            Bạn có thể thêm câu hỏi trực tiếp tại đây, dán nhanh nhiều câu, hoặc mở bất kỳ đề thi nào rồi bấm &ldquo;Lưu vào Kho&rdquo;.
           </p>
           <div className="flex justify-center gap-2 pt-2">
             <button type="button" onClick={() => setShowBulkModal(true)} className="btn-secondary btn-sm">
-              Nhập hàng loạt
+              Dán nhanh nhiều câu
             </button>
             <button type="button" onClick={() => setShowCreateModal(true)} className="btn-primary btn-sm">
-              Thêm câu hỏi đầu tiên
+              + Thêm câu hỏi đầu tiên
             </button>
           </div>
         </div>
@@ -650,6 +829,8 @@ export default function TeacherQuestionBankPage() {
                 key={item.id}
                 item={item}
                 index={pageOffset + idx + 1}
+                checked={selectedIds.has(item.id)}
+                onToggleSelect={toggleSelect}
                 onEdit={(target) => setEditingItem(target)}
                 onDelete={handleDelete}
               />
@@ -657,6 +838,42 @@ export default function TeacherQuestionBankPage() {
           </div>
           <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel="câu hỏi" loading={loading} />
         </>
+      )}
+
+      {/* Floating Bottom Action Bar for 2-Way Reuse */}
+      {selectedIds.size > 0 && (
+        <div className="fixed bottom-4 left-4 right-4 md:left-[17rem] z-40">
+          <div className="max-w-4xl mx-auto rounded-xl bg-slate-900 dark:bg-slate-800 text-white shadow-2xl border border-slate-700 px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-3">
+              <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-md bg-indigo-600 text-white text-xs font-bold">
+                {selectedIds.size} câu đã chọn
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                className="text-xs text-slate-300 hover:text-white underline"
+              >
+                Bỏ chọn
+              </button>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setShowAddToDraftModal(true)}
+                className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-700 hover:bg-slate-600 text-white transition-colors"
+              >
+                Đưa vào đề nháp...
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCreateExamFromBankModal(true)}
+                className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm transition-colors"
+              >
+                + Tạo đề mới từ {selectedIds.size} câu này
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {showCreateModal && (
@@ -679,11 +896,51 @@ export default function TeacherQuestionBankPage() {
       )}
 
       {showBulkModal && (
-        <BulkBankImportModal
+        <BulkQuestionImportModal
+          title="Dán nhanh nhiều câu hỏi vào Kho"
+          submitLabel="Nhập vào Kho"
+          showBankMeta
           categories={categories}
           onImport={handleBulkImport}
           onClose={() => setShowBulkModal(false)}
           importing={bulkImporting}
+        />
+      )}
+
+      {showAddToDraftModal && (
+        <AddToDraftExamModal
+          selectedIds={selectedArray}
+          onClose={() => setShowAddToDraftModal(false)}
+          onSwitchToCreateNew={() => {
+            setShowAddToDraftModal(false);
+            setShowCreateExamFromBankModal(true);
+          }}
+          onAdded={(targetExam, count) => {
+            setShowAddToDraftModal(false);
+            setSelectedIds(new Set());
+            showToast(
+              `Đã đưa ${count} câu hỏi vào đề "${targetExam?.title || 'nháp'}".`,
+              'success',
+              targetExam?.id
+                ? {
+                    label: 'Mở đề ngay →',
+                    onClick: () => navigate(`/teacher/exams/${targetExam.id}?tab=questions`),
+                  }
+                : null
+            );
+          }}
+        />
+      )}
+
+      {showCreateExamFromBankModal && (
+        <CreateExamModal
+          selectedBankIds={selectedArray}
+          onClose={() => setShowCreateExamFromBankModal(false)}
+          onCreated={(exam) => {
+            setShowCreateExamFromBankModal(false);
+            setSelectedIds(new Set());
+            navigate(`/teacher/exams/${exam.id}?tab=questions`);
+          }}
         />
       )}
     </div>

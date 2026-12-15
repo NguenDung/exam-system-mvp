@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { classroomAPI, teacherAPI } from '../api/endpoints';
+import { classroomAPI, directoryAPI } from '../api/endpoints';
 import { getServerNowMs } from '../api/axios';
+import CreateExamModal from '../components/CreateExamModal';
 
 export default function ClassDetailPage() {
   const { id } = useParams();
@@ -30,14 +31,21 @@ export default function ClassDetailPage() {
 
   // Teacher Add Member Modal
   const [showAddModal, setShowAddModal] = useState(false);
+  const [addTab, setAddTab] = useState('pick'); // 'pick' | 'manual'
   const [addMode, setAddMode] = useState('email'); // 'email' | 'student_code'
   const [addInputValue, setAddInputValue] = useState('');
   const [adding, setAdding] = useState(false);
   const [modalError, setModalError] = useState('');
+  const [modalSuccess, setModalSuccess] = useState('');
+  const [studentSearch, setStudentSearch] = useState('');
+  const [directoryStudents, setDirectoryStudents] = useState([]);
+  const [directoryLoading, setDirectoryLoading] = useState(false);
+  const [addingStudentId, setAddingStudentId] = useState(null);
 
-  // Copy code feedback
+  // Copy code feedback & Exam Create/Reuse modal
   const [copiedCode, setCopiedCode] = useState(false);
-  const [cloningExamId, setCloningExamId] = useState(null);
+  const [showCreateExamModal, setShowCreateExamModal] = useState(false);
+  const [cloningExam, setCloningExam] = useState(null);
   const [nowMs, setNowMs] = useState(() => getServerNowMs());
 
   useEffect(() => {
@@ -154,17 +162,54 @@ export default function ClassDetailPage() {
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  const handleQuickCloneExam = async (exam) => {
-    if (cloningExamId) return;
-    setCloningExamId(exam.id);
-    setError('');
+  const memberIdSet = useMemo(() => new Set(members.map((m) => m.student_id)), [members]);
+  const memberEmailSet = useMemo(
+    () => new Set(members.map((m) => String(m.email || '').toLowerCase())),
+    [members]
+  );
+
+  useEffect(() => {
+    if (!showAddModal || addTab !== 'pick' || !isTeacher) return undefined;
+    let active = true;
+    const timer = setTimeout(async () => {
+      setDirectoryLoading(true);
+      try {
+        const params = { role: 'student', page: 1, page_size: 20 };
+        if (studentSearch.trim()) params.q = studentSearch.trim();
+        const { data } = await directoryAPI.getDirectory(params);
+        if (active) {
+          setDirectoryStudents(data.users || []);
+        }
+      } catch {
+        if (active) {
+          setDirectoryStudents([]);
+        }
+      } finally {
+        if (active) setDirectoryLoading(false);
+      }
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [showAddModal, addTab, studentSearch, isTeacher]);
+
+  const handleQuickAddStudent = async (student) => {
+    if (addingStudentId) return;
+    setAddingStudentId(student.id);
+    setModalError('');
+    setModalSuccess('');
     try {
-      const { data } = await teacherAPI.cloneExam(exam.id, {});
-      navigate(`/teacher/exams/${data.exam.id}`);
+      await classroomAPI.addMember(id, { email: student.email });
+      setModalSuccess(`Đã thêm ${student.full_name} vào lớp học.`);
+      fetchClassDetail();
+      if (gradebookData) {
+        fetchGradebook();
+      }
     } catch (err) {
-      setError(err.response?.data?.error || 'Không thể tạo bản sao đề thi');
+      setModalError(err.response?.data?.error || 'Không thể thêm sinh viên này vào lớp');
     } finally {
-      setCloningExamId(null);
+      setAddingStudentId(null);
     }
   };
 
@@ -389,10 +434,24 @@ export default function ClassDetailPage() {
           )}
           {isTeacher && activeTab === 'members' && (
             <button
-              onClick={() => setShowAddModal(true)}
+              onClick={() => {
+                setModalError('');
+                setModalSuccess('');
+                setAddTab('pick');
+                setShowAddModal(true);
+              }}
               className="btn-primary text-xs font-semibold px-3 py-1.5 bg-indigo-600 text-white rounded hover:bg-indigo-700"
             >
-              Thêm sinh viên
+              + Thêm sinh viên
+            </button>
+          )}
+          {isTeacher && activeTab === 'exams' && (
+            <button
+              type="button"
+              onClick={() => setShowCreateExamModal(true)}
+              className="btn-primary text-xs font-semibold px-3 py-1.5 bg-indigo-600 text-white rounded hover:bg-indigo-700"
+            >
+              + Tạo đề cho lớp này
             </button>
           )}
         </div>
@@ -475,8 +534,21 @@ export default function ClassDetailPage() {
       {activeTab === 'exams' && (
         <div className="space-y-4">
           {exams.length === 0 ? (
-            <div className="bg-white dark:bg-slate-900 p-8 rounded-xl border border-slate-200 dark:border-slate-800 text-center text-slate-500 dark:text-slate-400 text-sm shadow-sm">
-              Chưa có đề thi nào được gán cho lớp học này.
+            <div className="bg-white dark:bg-slate-900 p-8 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-3 shadow-sm">
+              <p className="text-slate-600 dark:text-slate-300 text-sm font-medium">
+                Chưa có đề thi nào được gán cho lớp học này.
+              </p>
+              {isTeacher && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateExamModal(true)}
+                    className="btn-primary btn-sm"
+                  >
+                    + Tạo đề thi cho lớp này
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -533,18 +605,17 @@ export default function ClassDetailPage() {
                       <>
                         <button
                           type="button"
-                          onClick={() => handleQuickCloneExam(exam)}
-                          disabled={cloningExamId === exam.id}
-                          className="btn-secondary text-xs font-semibold px-3 py-1.5"
+                          onClick={() => setCloningExam(exam)}
+                          className="btn-secondary text-xs font-semibold px-3 py-1.5 text-indigo-700 dark:text-indigo-300"
                         >
-                          {cloningExamId === exam.id ? 'Đang sao chép...' : 'Tạo bản sao'}
+                          Dùng lại đề
                         </button>
                         <button
                           type="button"
-                          onClick={() => navigate(`/teacher/exams/${exam.id}`)}
+                          onClick={() => navigate(`/teacher/exams/${exam.id}?tab=${exam.status === 'draft' ? 'questions' : 'scores'}`)}
                           className="btn-primary text-xs font-semibold px-3 py-1.5 bg-indigo-600 text-white rounded hover:bg-indigo-700"
                         >
-                          Xem chi tiết đề thi
+                          {exam.status === 'draft' ? 'Tiếp tục soạn' : 'Xem chi tiết đề'}
                         </button>
                       </>
                     ) : isExpired ? (
@@ -863,74 +934,229 @@ export default function ClassDetailPage() {
         </div>
       )}
 
-      {/* Teacher Add Member Modal */}
+      {/* Teacher Add Member Modal (Searchable Picker + Manual Fallback) */}
       {showAddModal && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-md w-full p-6 space-y-4 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Thêm sinh viên vào lớp</h2>
-            {modalError && (
-              <div className="p-2.5 bg-red-50 dark:bg-rose-950/40 border border-red-200 dark:border-rose-800 text-red-700 dark:text-rose-300 text-xs rounded">
-                {modalError}
-              </div>
-            )}
-            <form onSubmit={handleAddMember} className="space-y-4">
-              <div className="flex gap-4 border-b border-slate-200 dark:border-slate-800 pb-2">
-                <button
-                  type="button"
-                  onClick={() => setAddMode('email')}
-                  className={`text-xs font-semibold pb-1 border-b-2 ${
-                    addMode === 'email' ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400' : 'border-transparent text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  Theo địa chỉ Email
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAddMode('student_code')}
-                  className={`text-xs font-semibold pb-1 border-b-2 ${
-                    addMode === 'student_code' ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400' : 'border-transparent text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  Theo Mã sinh viên
-                </button>
-              </div>
-
+          <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-lg w-full max-h-[90vh] flex flex-col border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
-                  {addMode === 'email' ? 'Email sinh viên *' : 'Mã sinh viên *'}
-                </label>
-                <input
-                  type={addMode === 'email' ? 'email' : 'text'}
-                  required
-                  placeholder={addMode === 'email' ? 'sinhvien@hust.edu.vn' : 'SV2026...'}
-                  value={addInputValue}
-                  onChange={(e) => setAddInputValue(e.target.value)}
-                  className="w-full text-sm px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded focus:ring-1 focus:ring-indigo-500 focus:outline-none"
-                />
+                <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Thêm sinh viên vào lớp</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Tìm nhanh theo tên/email để bấm thêm ngay, hoặc nhập mã SV thủ công.
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddModal(false);
+                  setModalError('');
+                  setModalSuccess('');
+                }}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none p-1"
+              >
+                &times;
+              </button>
+            </div>
 
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAddModal(false);
-                    setModalError('');
-                  }}
-                  className="btn-secondary text-xs px-3 py-2 border border-slate-300 dark:border-slate-700 rounded text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={adding}
-                  className="btn-primary text-xs px-4 py-2 bg-indigo-600 text-white font-semibold rounded hover:bg-indigo-700 disabled:opacity-50"
-                >
-                  {adding ? 'Đang thêm...' : 'Thêm sinh viên'}
-                </button>
-              </div>
-            </form>
+            <div className="px-6 pt-3 border-b border-slate-200 dark:border-slate-800 flex gap-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setAddTab('pick');
+                  setModalError('');
+                }}
+                className={`text-xs font-semibold pb-2.5 border-b-2 transition-colors ${
+                  addTab === 'pick'
+                    ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
+                    : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                }`}
+              >
+                Chọn từ danh sách sinh viên
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAddTab('manual');
+                  setModalError('');
+                  setModalSuccess('');
+                }}
+                className={`text-xs font-semibold pb-2.5 border-b-2 transition-colors ${
+                  addTab === 'manual'
+                    ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
+                    : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                }`}
+              >
+                Nhập Email / Mã SV thủ công
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-4">
+              {modalError && (
+                <div className="p-2.5 bg-red-50 dark:bg-rose-950/40 border border-red-200 dark:border-rose-800 text-red-700 dark:text-rose-300 text-xs rounded">
+                  {modalError}
+                </div>
+              )}
+              {modalSuccess && (
+                <div className="p-2.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs rounded">
+                  {modalSuccess}
+                </div>
+              )}
+
+              {addTab === 'pick' ? (
+                <div className="space-y-3">
+                  <input
+                    type="text"
+                    value={studentSearch}
+                    onChange={(e) => setStudentSearch(e.target.value)}
+                    placeholder="Gõ họ tên, email hoặc mã sinh viên để tìm..."
+                    className="input text-sm"
+                  />
+
+                  {directoryLoading ? (
+                    <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                      Đang tìm sinh viên...
+                    </div>
+                  ) : directoryStudents.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-200 dark:border-slate-700">
+                      Không tìm thấy sinh viên phù hợp.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg max-h-72 overflow-y-auto">
+                      {directoryStudents.map((st) => {
+                        const alreadyInClass =
+                          memberIdSet.has(st.id) ||
+                          memberEmailSet.has(String(st.email || '').toLowerCase());
+                        const isAddingThis = addingStudentId === st.id;
+                        return (
+                          <div
+                            key={st.id}
+                            className="flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                {st.full_name}
+                              </div>
+                              <div className="text-xs text-slate-500 dark:text-slate-400 truncate flex items-center gap-2">
+                                <span>{st.email}</span>
+                                {st.student_code && (
+                                  <span className="font-mono text-[11px] bg-slate-100 dark:bg-slate-800 px-1.5 rounded">
+                                    {st.student_code}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            {alreadyInClass ? (
+                              <span className="px-2.5 py-1 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800 flex-shrink-0">
+                                ✓ Đã trong lớp
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={Boolean(addingStudentId)}
+                                onClick={() => handleQuickAddStudent(st)}
+                                className="btn-primary btn-sm flex-shrink-0"
+                              >
+                                {isAddingThis ? 'Đang thêm...' : '+ Thêm'}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="flex justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAddModal(false);
+                        setModalError('');
+                        setModalSuccess('');
+                      }}
+                      className="btn-secondary btn-sm"
+                    >
+                      Xong
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleAddMember} className="space-y-4">
+                  <div className="flex gap-4 border-b border-slate-200 dark:border-slate-800 pb-2">
+                    <button
+                      type="button"
+                      onClick={() => setAddMode('email')}
+                      className={`text-xs font-semibold pb-1 border-b-2 ${
+                        addMode === 'email' ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400' : 'border-transparent text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      Theo địa chỉ Email
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAddMode('student_code')}
+                      className={`text-xs font-semibold pb-1 border-b-2 ${
+                        addMode === 'student_code' ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400' : 'border-transparent text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      Theo Mã sinh viên
+                    </button>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
+                      {addMode === 'email' ? 'Email sinh viên *' : 'Mã sinh viên *'}
+                    </label>
+                    <input
+                      type={addMode === 'email' ? 'email' : 'text'}
+                      required
+                      placeholder={addMode === 'email' ? 'student@test.com' : 'SV2026...'}
+                      value={addInputValue}
+                      onChange={(e) => setAddInputValue(e.target.value)}
+                      className="input text-sm"
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAddModal(false);
+                        setModalError('');
+                      }}
+                      className="btn-secondary btn-sm"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={adding}
+                      className="btn-primary btn-sm"
+                    >
+                      {adding ? 'Đang thêm...' : 'Thêm sinh viên'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           </div>
         </div>
+      )}
+
+      {/* Create / Reuse Exam directly for this class */}
+      {(showCreateExamModal || cloningExam) && (
+        <CreateExamModal
+          initialClassroomId={classData?.id}
+          initialSourceExam={cloningExam}
+          onClose={() => {
+            setShowCreateExamModal(false);
+            setCloningExam(null);
+          }}
+          onCreated={(created) => {
+            setShowCreateExamModal(false);
+            setCloningExam(null);
+            navigate(`/teacher/exams/${created.id}?tab=questions`);
+          }}
+        />
       )}
     </div>
   );

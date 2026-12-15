@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, NavLink, Outlet, Link } from 'react-router-dom';
+import { useNavigate, useLocation, NavLink, Outlet, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import NotificationDropdown from './NotificationDropdown';
 import ThemeToggle from './ThemeToggle';
@@ -11,10 +11,10 @@ function SidebarLink({ to, end, children, icon: Icon, onClick }) {
       end={end}
       onClick={onClick}
       className={({ isActive }) =>
-        `flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
+        `relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
           isActive
-            ? 'bg-blue-50 text-blue-700 font-semibold shadow-sm dark:bg-blue-950/60 dark:text-blue-300'
-            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/60'
+            ? 'bg-blue-50/90 text-blue-700 font-semibold shadow-sm ring-1 ring-blue-500/15 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-400/20'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/60'
         }`
       }
     >
@@ -107,7 +107,21 @@ function IconX({ className }) {
 export default function StudentLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const pageLabel = (() => {
+    const p = location.pathname;
+    if (p === '/student') return 'Đề thi của tôi';
+    if (p.startsWith('/student/grades')) return 'Bảng điểm & GPA';
+    if (p.startsWith('/student/history')) return 'Lịch sử làm bài';
+    if (p.startsWith('/student/attempts')) return 'Kết quả bài thi';
+    if (p.startsWith('/classes')) return 'Lớp học phần';
+    if (p.startsWith('/schedule')) return 'Lịch thi';
+    if (p.startsWith('/directory')) return 'Danh bạ trường';
+    if (p.startsWith('/profile')) return 'Hồ sơ cá nhân';
+    return 'Cổng Sinh viên';
+  })();
 
   const handleLogout = () => {
     logout();
@@ -141,14 +155,14 @@ export default function StudentLayout() {
     <div className="flex flex-col h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 transition-colors">
       {/* Brand Header */}
       <div className="h-16 flex items-center gap-3 px-5 border-b border-slate-100 dark:border-slate-800 flex-shrink-0">
-        <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-xs tracking-wider shadow-sm flex-shrink-0">
+        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-sky-500 flex items-center justify-center text-white font-extrabold text-xs tracking-wider shadow-sm shadow-blue-600/25 flex-shrink-0">
           EX
         </div>
         <div className="flex flex-col min-w-0">
-          <span className="font-bold text-sm text-slate-900 dark:text-slate-100 tracking-tight leading-none truncate">
+          <span className="font-extrabold text-sm text-slate-900 dark:text-slate-100 tracking-tight leading-none truncate">
             Cổng Thi Trực Tuyến
           </span>
-          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">Sinh viên</span>
+          <span className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold mt-1">Phân hệ Sinh viên</span>
         </div>
       </div>
 
@@ -258,8 +272,10 @@ export default function StudentLayout() {
             >
               <IconBars className="w-5 h-5" />
             </button>
-            <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 hidden sm:block">
-              Hệ thống Khảo thí Trực tuyến &middot; Học kỳ 2026
+            <div className="hidden sm:flex items-center gap-2 text-xs">
+              <span className="font-medium text-slate-400 dark:text-slate-500">Sinh viên</span>
+              <span className="text-slate-300 dark:text-slate-700">/</span>
+              <span className="font-semibold text-slate-700 dark:text-slate-200">{pageLabel}</span>
             </div>
           </div>
 

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { useAuth } from '../../contexts/AuthContext';
 import { studentAPI, scheduleAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import { getServerNowMs } from '../../api/axios';
 import Spinner from '../../components/Spinner';
@@ -45,12 +46,19 @@ function resolveEffectiveAttemptStatus(rawAttemptStatus, attemptObj, examObj, li
 }
 
 export default function StudentHomePage() {
+  const { user } = useAuth();
   const navigate = useNavigate();
 
+  const [quickMode, setQuickMode] = useState('exam'); // 'exam' | 'class'
   const [code, setCode] = useState('');
   const [lookupResult, setLookupResult] = useState(null);
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupError, setLookupError] = useState('');
+
+  const [classCode, setClassCode] = useState('');
+  const [joinClassLoading, setJoinClassLoading] = useState(false);
+  const [joinClassError, setJoinClassError] = useState('');
+  const [joinClassSuccess, setJoinClassSuccess] = useState(null);
 
   const [availableExams, setAvailableExams] = useState([]);
   const [examPage, setExamPage] = useState(1);
@@ -154,6 +162,25 @@ export default function StudentHomePage() {
     }
   };
 
+  const handleJoinClass = async (e) => {
+    e.preventDefault();
+    const cleaned = classCode.trim().toUpperCase();
+    if (!cleaned) return;
+    setJoinClassLoading(true);
+    setJoinClassError('');
+    setJoinClassSuccess(null);
+    try {
+      const { data } = await classroomAPI.join(cleaned);
+      setClassCode('');
+      setJoinClassSuccess(data.class || { name: cleaned });
+      fetchDashboardData();
+    } catch (err) {
+      setJoinClassError(err.response?.data?.error || 'Không tìm thấy lớp học với mã này. Kiểm tra lại mã lớp hoặc thử tab "Vào thi bằng Mã đề".');
+    } finally {
+      setJoinClassLoading(false);
+    }
+  };
+
   const handleStartExam = async (examId, confirmed = true) => {
     setStartingLoading(true);
     try {
@@ -189,36 +216,80 @@ export default function StudentHomePage() {
     return map;
   }, [attempts]);
 
+  // Annotated & priority-sorted exam list + live counts per tab
+  const enrichedExams = useMemo(() => {
+    const priorityOrder = (liveExamStatus, effectiveAttemptStatus) => {
+      if (effectiveAttemptStatus === 'in_progress') return 0;
+      if (effectiveAttemptStatus === 'not_attempted' && liveExamStatus === 'open') return 1;
+      if (effectiveAttemptStatus === 'not_attempted' && liveExamStatus === 'not_started_yet') return 2;
+      if (effectiveAttemptStatus === 'submitted' || effectiveAttemptStatus === 'time_up') return 3;
+      return 4;
+    };
+
+    return availableExams
+      .map((ex) => {
+        const liveExamStatus = resolveLiveExamStatus(ex, ex.exam_status, nowMs);
+        const matchedAttempt = attemptsByExamId.get(ex.id);
+        const effectiveAttemptStatus = resolveEffectiveAttemptStatus(
+          ex.attempt_status,
+          ex.attempt || matchedAttempt,
+          ex,
+          liveExamStatus,
+          nowMs
+        );
+        return {
+          ex,
+          liveExamStatus,
+          matchedAttempt,
+          effectiveAttemptStatus,
+          priority: priorityOrder(liveExamStatus, effectiveAttemptStatus),
+        };
+      })
+      .sort((a, b) => a.priority - b.priority);
+  }, [availableExams, nowMs, attemptsByExamId]);
+
+  const tabCounts = useMemo(() => {
+    const counts = { all: enrichedExams.length, actionable: 0, upcoming: 0, submitted: 0, expired: 0 };
+    enrichedExams.forEach(({ liveExamStatus, effectiveAttemptStatus }) => {
+      if (effectiveAttemptStatus === 'in_progress' || (effectiveAttemptStatus === 'not_attempted' && liveExamStatus === 'open')) {
+        counts.actionable += 1;
+      } else if (effectiveAttemptStatus === 'not_attempted' && liveExamStatus === 'not_started_yet') {
+        counts.upcoming += 1;
+      } else if (effectiveAttemptStatus === 'submitted' || effectiveAttemptStatus === 'time_up') {
+        counts.submitted += 1;
+      } else if (effectiveAttemptStatus === 'not_attempted' && liveExamStatus === 'expired') {
+        counts.expired += 1;
+      }
+    });
+    return counts;
+  }, [enrichedExams]);
+
   // Filtered exams
   const filteredExams = useMemo(() => {
-    return availableExams.filter((ex) => {
-      const liveExamStatus = resolveLiveExamStatus(ex, ex.exam_status, nowMs);
-      const matchedAttempt = attemptsByExamId.get(ex.id);
-      const effectiveAttemptStatus = resolveEffectiveAttemptStatus(
-        ex.attempt_status,
-        ex.attempt || matchedAttempt,
-        ex,
-        liveExamStatus,
-        nowMs
-      );
+    return enrichedExams
+      .filter(({ ex, liveExamStatus, effectiveAttemptStatus }) => {
+        // Tab filter
+        if (activeTab === 'actionable') {
+          const isActionable =
+            effectiveAttemptStatus === 'in_progress' ||
+            (effectiveAttemptStatus === 'not_attempted' && liveExamStatus === 'open');
+          if (!isActionable) return false;
+        }
+        if (activeTab === 'upcoming' && !(effectiveAttemptStatus === 'not_attempted' && liveExamStatus === 'not_started_yet')) return false;
+        if (activeTab === 'submitted' && effectiveAttemptStatus !== 'submitted' && effectiveAttemptStatus !== 'time_up') return false;
+        if (activeTab === 'expired' && !(effectiveAttemptStatus === 'not_attempted' && liveExamStatus === 'expired')) return false;
 
-      // Tab filter
-      if (activeTab === 'open' && !(effectiveAttemptStatus === 'not_attempted' && liveExamStatus === 'open')) return false;
-      if (activeTab === 'upcoming' && !(effectiveAttemptStatus === 'not_attempted' && liveExamStatus === 'not_started_yet')) return false;
-      if (activeTab === 'in_progress' && effectiveAttemptStatus !== 'in_progress') return false;
-      if (activeTab === 'submitted' && effectiveAttemptStatus !== 'submitted' && effectiveAttemptStatus !== 'time_up') return false;
-      if (activeTab === 'expired' && !(effectiveAttemptStatus === 'not_attempted' && liveExamStatus === 'expired')) return false;
-
-      // Text search
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchTitle = ex.title?.toLowerCase().includes(q);
-        const matchCode = ex.exam_code?.toLowerCase().includes(q);
-        return matchTitle || matchCode;
-      }
-      return true;
-    });
-  }, [availableExams, activeTab, searchQuery, nowMs, attemptsByExamId]);
+        // Text search
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase().trim();
+          const matchTitle = ex.title?.toLowerCase().includes(q);
+          const matchCode = ex.exam_code?.toLowerCase().includes(q);
+          return matchTitle || matchCode;
+        }
+        return true;
+      })
+      .map((item) => item.ex);
+  }, [enrichedExams, activeTab, searchQuery]);
 
   // Calculations for stats widget (normalized to 10-point scale)
   const stats = useMemo(() => {
@@ -240,6 +311,36 @@ export default function StudentHomePage() {
 
   return (
     <div className="space-y-6">
+      {/* Welcome Greeting Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-50">
+            Xin chào, {user?.full_name || 'Sinh viên'}
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Theo dõi bài thi đang mở, tham gia lớp học phần và xem lại kết quả chấm điểm của bạn.
+          </p>
+        </div>
+        {!availableLoading && (
+          <div className="self-start sm:self-auto">
+            {tabCounts.actionable > 0 ? (
+              <button
+                type="button"
+                onClick={() => setActiveTab('actionable')}
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800 transition-colors"
+              >
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span>Có {tabCounts.actionable} bài thi cần làm ngay</span>
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                Hiện không có bài thi đang mở
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* Top Banner / Alert */}
       {actionError && (
         <div className="rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 p-3.5 text-sm text-rose-800 dark:text-rose-300 flex items-center justify-between shadow-sm">
@@ -257,50 +358,89 @@ export default function StudentHomePage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left Column: Primary Workspace (2 Cols) */}
         <div className="lg:col-span-2 space-y-6">
-          {/* Quick Exam Code Entry Card */}
+          {/* Dual Quick Entry Card: Exam Code OR Classroom Code */}
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 tracking-tight">Vào thi nhanh bằng mã đề</h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Nhập mã phòng thi (ví dụ: <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">MIDTERM-01</span>) do giảng viên cung cấp
-                </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3.5">
+              <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-800 p-1 self-start">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickMode('exam');
+                    setJoinClassError('');
+                  }}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                    quickMode === 'exam'
+                      ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  Vào thi bằng Mã đề
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickMode('class');
+                    setLookupError('');
+                  }}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                    quickMode === 'class'
+                      ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  Tham gia Lớp học
+                </button>
               </div>
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800 self-start sm:self-auto">
-                Khảo thí bảo mật
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                {quickMode === 'exam'
+                  ? 'Dùng khi giảng viên cho Mã phòng thi (VD: IT2026)'
+                  : 'Dùng khi giảng viên cho Mã lớp học phần để nhận đề của lớp'}
               </span>
             </div>
 
-            <form onSubmit={handleLookup} className="flex gap-2">
-              <div className="relative flex-1">
-                <input
-                  value={code}
-                  onChange={(e) => {
-                    setCode(e.target.value.toUpperCase());
-                    setLookupResult(null);
-                    setLookupError('');
-                  }}
-                  className="input font-mono text-sm tracking-wider uppercase"
-                  placeholder="Nhập mã đề thi..."
-                  maxLength={20}
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={lookupLoading || !code.trim()}
-                className="btn-primary h-10 px-5 text-sm font-medium flex items-center gap-2"
-              >
-                {lookupLoading ? <Spinner size="sm" /> : 'Tra cứu'}
-              </button>
-            </form>
+            {quickMode === 'exam' ? (
+              <>
+                <form onSubmit={handleLookup} className="flex gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      value={code}
+                      onChange={(e) => {
+                        setCode(e.target.value.toUpperCase());
+                        setLookupResult(null);
+                        setLookupError('');
+                      }}
+                      className="input font-mono text-sm tracking-wider uppercase"
+                      placeholder="Nhập mã đề thi (VD: IT2026)..."
+                      maxLength={20}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={lookupLoading || !code.trim()}
+                    className="btn-primary h-10 px-5 text-sm font-medium flex items-center gap-2"
+                  >
+                    {lookupLoading ? <Spinner size="sm" /> : 'Tìm đề thi'}
+                  </button>
+                </form>
 
-            {lookupError && (
-              <div className="mt-3 p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg text-rose-700 dark:text-rose-300 text-xs">
-                {lookupError}
-              </div>
-            )}
+                {lookupError && (
+                  <div className="mt-3 p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2 flex-wrap">
+                    <span>{lookupError}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickMode('class');
+                        setClassCode(code);
+                        setLookupError('');
+                      }}
+                      className="font-semibold underline text-indigo-700 dark:text-indigo-300"
+                    >
+                      Đây là Mã lớp học? Thử nhập ở tab Lớp học &rarr;
+                    </button>
+                  </div>
+                )}
 
-            {lookupResult && (() => {
+                {lookupResult && (() => {
               const liveLookupExamStatus = resolveLiveExamStatus(lookupResult.exam, lookupResult.exam_status, nowMs);
               const matchedLookupAttempt = attemptsByExamId.get(lookupResult.exam?.id);
               const effectiveLookupAttemptStatus = resolveEffectiveAttemptStatus(
@@ -377,6 +517,54 @@ export default function StudentHomePage() {
               </div>
               );
             })()}
+              </>
+            ) : (
+              <>
+                <form onSubmit={handleJoinClass} className="flex gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      value={classCode}
+                      onChange={(e) => {
+                        setClassCode(e.target.value.toUpperCase());
+                        setJoinClassError('');
+                      }}
+                      className="input font-mono text-sm tracking-wider uppercase"
+                      placeholder="Nhập mã lớp học phần do giảng viên cung cấp..."
+                      maxLength={24}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={joinClassLoading || !classCode.trim()}
+                    className="btn-primary h-10 px-5 text-sm font-medium flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700"
+                  >
+                    {joinClassLoading ? <Spinner size="sm" /> : 'Tham gia lớp'}
+                  </button>
+                </form>
+
+                {joinClassError && (
+                  <div className="mt-3 p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg text-rose-700 dark:text-rose-300 text-xs">
+                    {joinClassError}
+                  </div>
+                )}
+
+                {joinClassSuccess && (
+                  <div className="mt-3 p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg text-emerald-800 dark:text-emerald-200 text-xs flex items-center justify-between gap-2 flex-wrap">
+                    <span>
+                      Đã tham gia lớp <strong>{joinClassSuccess.name}</strong>! Danh sách đề thi bên dưới đã được cập nhật.
+                    </span>
+                    {joinClassSuccess.id && (
+                      <Link
+                        to={`/classes/${joinClassSuccess.id}`}
+                        className="font-semibold underline text-emerald-700 dark:text-emerald-300"
+                      >
+                        Mở lớp học &rarr;
+                      </Link>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
           </div>
 
           {/* Exam Hub & Filter Tabs */}
@@ -400,33 +588,54 @@ export default function StudentHomePage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0">
                 {[
-                  { id: 'all', label: 'Tất cả' },
-                  { id: 'open', label: 'Đang mở' },
-                  { id: 'upcoming', label: 'Sắp mở' },
-                  { id: 'in_progress', label: 'Đang làm dở' },
-                  { id: 'submitted', label: 'Đã nộp bài' },
-                  { id: 'expired', label: 'Đã hết hạn' },
+                  { id: 'all', label: 'Tất cả', count: tabCounts.all },
+                  { id: 'actionable', label: 'Cần làm', count: tabCounts.actionable },
+                  { id: 'upcoming', label: 'Sắp mở', count: tabCounts.upcoming },
+                  { id: 'submitted', label: 'Đã hoàn thành', count: tabCounts.submitted },
+                  ...(tabCounts.expired > 0 || activeTab === 'expired'
+                    ? [{ id: 'expired', label: 'Quá hạn', count: tabCounts.expired }]
+                    : []),
                 ].map((tab) => (
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${activeTab === tab.id
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${activeTab === tab.id
                       ? 'bg-blue-600 text-white shadow-sm'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
                       }`}
                   >
-                    {tab.label}
+                    <span>{tab.label}</span>
+                    <span
+                      className={`px-1.5 rounded text-[10px] ${
+                        activeTab === tab.id
+                          ? 'bg-white/20 text-white'
+                          : tab.id === 'actionable' && tab.count > 0
+                            ? 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
                   </button>
                 ))}
               </div>
 
-              <div className="w-full sm:w-60">
+              <div className="relative w-full sm:w-60">
+                <svg
+                  className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+                </svg>
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Lọc theo tên hoặc mã đề..."
-                  className="input h-8 px-3 text-xs"
+                  className="input h-8 pl-8 pr-3 text-xs"
                 />
               </div>
             </div>
@@ -751,8 +960,18 @@ export default function StudentHomePage() {
             </div>
 
             {classes.length === 0 ? (
-              <div className="p-4 text-center text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-100 dark:border-slate-800">
-                Chưa có lớp học phần nào. Tham gia lớp bằng mã lớp tại trang Lớp học.
+              <div className="p-4 text-center text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-100 dark:border-slate-800 space-y-2">
+                <p>Chưa tham gia lớp học phần nào.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickMode('class');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline"
+                >
+                  Nhập mã lớp để tham gia ngay &uarr;
+                </button>
               </div>
             ) : (
               <div className="space-y-2">

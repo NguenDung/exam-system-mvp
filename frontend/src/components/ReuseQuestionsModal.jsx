@@ -1,11 +1,24 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { teacherAPI, fetchAllPages } from '../api/endpoints';
 import Spinner from './Spinner';
 import PaginationBar from './PaginationBar';
 import { OPTION_LABELS, DIFFICULTY_OPTIONS, getDifficultyMeta } from '../utils/questionParser';
 
-export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
+function normalizePrompt(text) {
+  return String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCopied, onClose }) {
   const [activeTab, setActiveTab] = useState('bank'); // 'bank' | 'exams'
+
+  const existingPromptSet = useMemo(() => {
+    const set = new Set();
+    (existingPrompts || []).forEach((p) => {
+      const norm = normalizePrompt(p);
+      if (norm) set.add(norm);
+    });
+    return set;
+  }, [existingPrompts]);
 
   // Bank tab state
   const [bankItems, setBankItems] = useState([]);
@@ -31,6 +44,8 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
   const [selectedQuestionIds, setSelectedQuestionIds] = useState(() => new Set());
 
   const [submitting, setSubmitting] = useState(false);
+  const [quickAddingKey, setQuickAddingKey] = useState(null); // e.g. "bank:12" or "exam:45"
+  const [sessionAddedCount, setSessionAddedCount] = useState(0);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -38,6 +53,28 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
       .then((list) => setOtherExams(list.filter((e) => String(e.id) !== String(examId))))
       .catch(() => {});
   }, [examId]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setBankQuery((prev) => {
+        const next = bankQueryInput.trim();
+        if (prev !== next) setBankPage(1);
+        return next;
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [bankQueryInput]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setExamQuery((prev) => {
+        const next = examQueryInput.trim();
+        if (prev !== next) setExamQPage(1);
+        return next;
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [examQueryInput]);
 
   const fetchBank = useCallback(async (targetPage = bankPage) => {
     setBankLoading(true);
@@ -52,7 +89,7 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
       setCategories(data.categories || []);
       setBankPagination(data.pagination || { page: targetPage, page_size: 10, total: (data.items || []).length, total_pages: 1 });
     } catch (err) {
-      setError(err.response?.data?.error || 'Không thể tải ngân hàng câu hỏi.');
+      setError(err.response?.data?.error || 'Không thể tải Kho câu hỏi.');
     } finally {
       setBankLoading(false);
     }
@@ -105,8 +142,19 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
     });
   };
 
+  const selectableBankItems = useMemo(
+    () => bankItems.filter((item) => !existingPromptSet.has(normalizePrompt(item.prompt))),
+    [bankItems, existingPromptSet]
+  );
+
+  const selectableExamQuestions = useMemo(
+    () => examQuestions.filter((q) => !existingPromptSet.has(normalizePrompt(q.prompt))),
+    [examQuestions, existingPromptSet]
+  );
+
   const toggleAllCurrentBankPage = () => {
-    const pageIds = bankItems.map((i) => i.id);
+    const targetItems = selectableBankItems.length > 0 ? selectableBankItems : bankItems;
+    const pageIds = targetItems.map((i) => i.id);
     const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedBankIds.has(id));
     setSelectedBankIds((prev) => {
       const next = new Set(prev);
@@ -119,7 +167,8 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
   };
 
   const toggleAllCurrentExamPage = () => {
-    const pageIds = examQuestions.map((q) => q.id);
+    const targetItems = selectableExamQuestions.length > 0 ? selectableExamQuestions : examQuestions;
+    const pageIds = targetItems.map((q) => q.id);
     const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedQuestionIds.has(id));
     setSelectedQuestionIds((prev) => {
       const next = new Set(prev);
@@ -133,6 +182,43 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
 
   const totalSelected = selectedBankIds.size + selectedQuestionIds.size;
 
+  const handleQuickAddSingle = async (source, id) => {
+    if (quickAddingKey || submitting) return;
+    const key = `${source}:${id}`;
+    setQuickAddingKey(key);
+    setError('');
+    try {
+      const payload =
+        source === 'bank'
+          ? { bank_item_ids: [id], question_ids: [] }
+          : { bank_item_ids: [], question_ids: [id] };
+      const { data } = await teacherAPI.copyQuestionsToExam(examId, payload);
+      const copied = data.questions || [];
+      setSessionAddedCount((c) => c + copied.length);
+      if (source === 'bank') {
+        setSelectedBankIds((prev) => {
+          if (!prev.has(id)) return prev;
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      } else {
+        setSelectedQuestionIds((prev) => {
+          if (!prev.has(id)) return prev;
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      }
+      // Keep drawer open so teacher can click + Thêm on multiple questions effortlessly
+      onCopied(copied, { keepOpen: true });
+    } catch (err) {
+      setError(err.response?.data?.error || 'Không thể thêm câu hỏi vào đề thi.');
+    } finally {
+      setQuickAddingKey(null);
+    }
+  };
+
   const handleConfirmCopy = async () => {
     if (totalSelected === 0) return;
     setSubmitting(true);
@@ -142,7 +228,7 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
         bank_item_ids: Array.from(selectedBankIds),
         question_ids: Array.from(selectedQuestionIds),
       });
-      onCopied(data.questions || []);
+      onCopied(data.questions || [], { keepOpen: false });
     } catch (err) {
       setError(err.response?.data?.error || 'Không thể sao chép câu hỏi vào đề thi.');
     } finally {
@@ -150,26 +236,47 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
     }
   };
 
+  const hasBankFilter = Boolean(bankQueryInput || bankCategory || bankDifficulty);
+  const hasExamFilter = Boolean(examQueryInput || filterExamId);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-4xl w-full max-h-[90vh] flex flex-col border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[2px] animate-fade-in"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white dark:bg-slate-900 w-full max-w-2xl h-full flex flex-col shadow-2xl border-l border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 animate-slide-in-right"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-start justify-between gap-3 px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex-shrink-0">
           <div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              Chọn câu hỏi tái sử dụng vào đề thi
-            </h3>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                Kho câu hỏi &amp; Đề cũ
+              </h3>
+              {sessionAddedCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800">
+                  +{sessionAddedCount} vừa thêm
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Chọn câu hỏi từ Ngân hàng câu hỏi cá nhân hoặc sao chép trực tiếp từ các đề thi trước đây.
+              Bấm <strong>+ Thêm</strong> để đưa ngay 1 câu vào đề, hoặc tích chọn nhiều câu để thêm cùng lúc.
             </p>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none">
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-xl leading-none p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            aria-label="Đóng ngăn kéo"
+          >
             &times;
           </button>
         </div>
 
         {/* Tabs */}
-        <div className="px-6 pt-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+        <div className="px-6 pt-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap flex-shrink-0">
           <div className="flex gap-2">
             <button
               type="button"
@@ -180,7 +287,7 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
                   : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
               }`}
             >
-              Ngân hàng câu hỏi {selectedBankIds.size > 0 && `(${selectedBankIds.size})`}
+              Kho câu hỏi {selectedBankIds.size > 0 && `(${selectedBankIds.size})`}
             </button>
             <button
               type="button"
@@ -202,77 +309,100 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
                 setSelectedBankIds(new Set());
                 setSelectedQuestionIds(new Set());
               }}
-              className="text-xs text-rose-600 dark:text-rose-400 hover:underline pb-2"
+              className="text-xs text-rose-600 dark:text-rose-400 hover:underline pb-2 font-medium"
             >
-              Bỏ chọn tất cả ({totalSelected})
+              Bỏ chọn ({totalSelected})
             </button>
           )}
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {error && (
-            <div className="rounded bg-red-50 dark:bg-rose-950/40 p-3 text-xs text-red-700 dark:text-rose-300 border border-red-200 dark:border-rose-800">
+            <div className="rounded-lg bg-red-50 dark:bg-rose-950/40 p-3 text-xs text-red-700 dark:text-rose-300 border border-red-200 dark:border-rose-800">
               {error}
             </div>
           )}
 
           {activeTab === 'bank' ? (
             <>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setBankPage(1);
-                  setBankQuery(bankQueryInput.trim());
-                }}
-                className="flex flex-col sm:flex-row gap-2"
-              >
-                <input
-                  type="text"
-                  value={bankQueryInput}
-                  onChange={(e) => setBankQueryInput(e.target.value)}
-                  placeholder="Tìm nội dung câu hỏi hoặc chủ đề..."
-                  className="input flex-1 text-xs"
-                />
-                <select
-                  value={bankCategory}
-                  onChange={(e) => {
-                    setBankCategory(e.target.value);
-                    setBankPage(1);
-                  }}
-                  className="input sm:w-44 text-xs"
-                >
-                  <option value="">Tất cả chủ đề</option>
-                  {categories.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={bankDifficulty}
-                  onChange={(e) => {
-                    setBankDifficulty(e.target.value);
-                    setBankPage(1);
-                  }}
-                  className="input sm:w-36 text-xs"
-                >
-                  <option value="">Mọi độ khó</option>
-                  {DIFFICULTY_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-                <button type="submit" className="btn-secondary btn-sm">
-                  Lọc
-                </button>
-              </form>
+              <div className="space-y-2.5">
+                <div className="relative">
+                  <svg
+                    className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+                  </svg>
+                  <input
+                    type="text"
+                    value={bankQueryInput}
+                    onChange={(e) => setBankQueryInput(e.target.value)}
+                    placeholder="Gõ để tìm nội dung câu hỏi, đáp án hoặc chủ đề..."
+                    className="input pl-9 text-xs"
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-2 items-center">
+                  <select
+                    value={bankCategory}
+                    onChange={(e) => {
+                      setBankCategory(e.target.value);
+                      setBankPage(1);
+                    }}
+                    className="input w-auto min-w-[160px] flex-1 text-xs py-1.5"
+                  >
+                    <option value="">Tất cả chủ đề ({categories.length})</option>
+                    {categories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={bankDifficulty}
+                    onChange={(e) => {
+                      setBankDifficulty(e.target.value);
+                      setBankPage(1);
+                    }}
+                    className="input w-36 text-xs py-1.5"
+                  >
+                    <option value="">Mọi độ khó</option>
+                    {DIFFICULTY_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  {hasBankFilter && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBankQueryInput('');
+                        setBankQuery('');
+                        setBankCategory('');
+                        setBankDifficulty('');
+                        setBankPage(1);
+                      }}
+                      className="btn-secondary btn-sm"
+                    >
+                      Xóa lọc
+                    </button>
+                  )}
+                </div>
+              </div>
 
               {bankItems.length > 0 && (
                 <div className="flex items-center justify-between text-xs text-slate-500">
-                  <button type="button" onClick={toggleAllCurrentBankPage} className="text-indigo-600 dark:text-indigo-400 font-medium hover:underline">
-                    {bankItems.every((i) => selectedBankIds.has(i.id)) ? 'Bỏ chọn trang này' : 'Chọn tất cả trang này'}
+                  <button type="button" onClick={toggleAllCurrentBankPage} className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline">
+                    {(selectableBankItems.length > 0 ? selectableBankItems : bankItems).every((i) => selectedBankIds.has(i.id))
+                      ? 'Bỏ chọn trang này'
+                      : selectableBankItems.length < bankItems.length && selectableBankItems.length > 0
+                        ? `Chọn nhanh ${selectableBankItems.length} câu chưa có`
+                        : 'Chọn tất cả trang này'}
                   </button>
                   <span>Hiển thị {bankItems.length} / {bankPagination.total} câu</span>
                 </div>
@@ -283,21 +413,38 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
                   <Spinner size="md" />
                 </div>
               ) : bankItems.length === 0 ? (
-                <p className="text-center py-10 text-sm text-slate-500 dark:text-slate-400">
-                  Không có câu hỏi nào trong ngân hàng phù hợp bộ lọc.
-                </p>
+                <div className="text-center py-10 space-y-3">
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
+                    {hasBankFilter
+                      ? 'Không có câu hỏi nào trong Kho khớp bộ lọc.'
+                      : 'Kho câu hỏi hiện chưa có câu hỏi nào.'}
+                  </p>
+                  {!hasBankFilter && otherExams.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('exams')}
+                      className="btn-secondary btn-sm text-indigo-700 dark:text-indigo-300"
+                    >
+                      Chuyển sang lấy từ đề thi khác &rarr;
+                    </button>
+                  )}
+                </div>
               ) : (
                 <div className="space-y-2.5">
                   {bankItems.map((item) => {
                     const checked = selectedBankIds.has(item.id);
+                    const alreadyInExam = existingPromptSet.has(normalizePrompt(item.prompt));
+                    const isAddingThis = quickAddingKey === `bank:${item.id}`;
                     const diffMeta = getDifficultyMeta(item.difficulty);
                     return (
-                      <label
+                      <div
                         key={item.id}
-                        className={`block rounded-lg border p-3.5 cursor-pointer transition-all ${
+                        className={`rounded-xl border p-3.5 transition-all ${
                           checked
                             ? 'border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/30 dark:border-indigo-600'
-                            : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                            : alreadyInExam
+                              ? 'border-emerald-200/80 bg-emerald-50/20 dark:border-emerald-900/60 dark:bg-emerald-950/10'
+                              : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                         }`}
                       >
                         <div className="flex items-start gap-3">
@@ -305,10 +452,14 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
                             type="checkbox"
                             checked={checked}
                             onChange={() => toggleBankId(item.id)}
-                            className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            aria-label={`Chọn câu hỏi ${item.id}`}
+                            className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer flex-shrink-0"
                           />
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap mb-1">
+                          <div
+                            className="flex-1 min-w-0 cursor-pointer"
+                            onClick={() => toggleBankId(item.id)}
+                          >
+                            <div className="flex items-center gap-1.5 flex-wrap mb-1">
                               {item.category && (
                                 <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
                                   {item.category}
@@ -319,8 +470,8 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
                               </span>
                               <span className="text-[11px] text-slate-500">{item.points} điểm</span>
                             </div>
-                            <p className="text-sm font-medium text-slate-900 dark:text-slate-100 mb-2">{item.prompt}</p>
-                            <div className="grid grid-cols-2 gap-1.5 text-xs">
+                            <p className="text-sm font-medium text-slate-900 dark:text-slate-100 mb-2 leading-snug">{item.prompt}</p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
                               {OPTION_LABELS.map((opt) => (
                                 <div
                                   key={opt}
@@ -335,8 +486,24 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
                               ))}
                             </div>
                           </div>
+                          <div className="flex-shrink-0">
+                            {alreadyInExam ? (
+                              <span className="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
+                                ✓ Đã có
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={Boolean(quickAddingKey) || submitting}
+                                onClick={() => handleQuickAddSingle('bank', item.id)}
+                                className="btn-secondary btn-sm text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 whitespace-nowrap"
+                              >
+                                {isAddingThis ? <Spinner size="sm" /> : '+ Thêm'}
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </label>
+                      </div>
                     );
                   })}
                 </div>
@@ -346,45 +513,66 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
             </>
           ) : (
             <>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setExamQPage(1);
-                  setExamQuery(examQueryInput.trim());
-                }}
-                className="flex flex-col sm:flex-row gap-2"
-              >
-                <input
-                  type="text"
-                  value={examQueryInput}
-                  onChange={(e) => setExamQueryInput(e.target.value)}
-                  placeholder="Tìm nội dung câu hỏi, mã đề hoặc tên đề..."
-                  className="input flex-1 text-xs"
-                />
-                <select
-                  value={filterExamId}
-                  onChange={(e) => {
-                    setFilterExamId(e.target.value);
-                    setExamQPage(1);
-                  }}
-                  className="input sm:w-64 text-xs"
-                >
-                  <option value="">Tất cả đề thi khác ({otherExams.length})</option>
-                  {otherExams.map((ex) => (
-                    <option key={ex.id} value={ex.id}>
-                      [{ex.exam_code}] {ex.title}
-                    </option>
-                  ))}
-                </select>
-                <button type="submit" className="btn-secondary btn-sm">
-                  Lọc
-                </button>
-              </form>
+              <div className="space-y-2.5">
+                <div className="relative">
+                  <svg
+                    className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+                  </svg>
+                  <input
+                    type="text"
+                    value={examQueryInput}
+                    onChange={(e) => setExamQueryInput(e.target.value)}
+                    placeholder="Gõ để tìm câu hỏi, mã đề hoặc tên đề..."
+                    className="input pl-9 text-xs"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2 items-center">
+                  <select
+                    value={filterExamId}
+                    onChange={(e) => {
+                      setFilterExamId(e.target.value);
+                      setExamQPage(1);
+                    }}
+                    className="input flex-1 text-xs py-1.5"
+                  >
+                    <option value="">Tất cả đề thi khác ({otherExams.length})</option>
+                    {otherExams.map((ex) => (
+                      <option key={ex.id} value={ex.id}>
+                        [{ex.exam_code}] {ex.title}
+                      </option>
+                    ))}
+                  </select>
+                  {hasExamFilter && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExamQueryInput('');
+                        setExamQuery('');
+                        setFilterExamId('');
+                        setExamQPage(1);
+                      }}
+                      className="btn-secondary btn-sm"
+                    >
+                      Xóa lọc
+                    </button>
+                  )}
+                </div>
+              </div>
 
               {examQuestions.length > 0 && (
                 <div className="flex items-center justify-between text-xs text-slate-500">
-                  <button type="button" onClick={toggleAllCurrentExamPage} className="text-indigo-600 dark:text-indigo-400 font-medium hover:underline">
-                    {examQuestions.every((q) => selectedQuestionIds.has(q.id)) ? 'Bỏ chọn trang này' : 'Chọn tất cả trang này'}
+                  <button type="button" onClick={toggleAllCurrentExamPage} className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline">
+                    {(selectableExamQuestions.length > 0 ? selectableExamQuestions : examQuestions).every((q) => selectedQuestionIds.has(q.id))
+                      ? 'Bỏ chọn trang này'
+                      : selectableExamQuestions.length < examQuestions.length && selectableExamQuestions.length > 0
+                        ? `Chọn nhanh ${selectableExamQuestions.length} câu chưa có`
+                        : 'Chọn tất cả trang này'}
                   </button>
                   <span>Hiển thị {examQuestions.length} / {examQPagination.total} câu</span>
                 </div>
@@ -402,13 +590,17 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
                 <div className="space-y-2.5">
                   {examQuestions.map((q) => {
                     const checked = selectedQuestionIds.has(q.id);
+                    const alreadyInExam = existingPromptSet.has(normalizePrompt(q.prompt));
+                    const isAddingThis = quickAddingKey === `exam:${q.id}`;
                     return (
-                      <label
+                      <div
                         key={q.id}
-                        className={`block rounded-lg border p-3.5 cursor-pointer transition-all ${
+                        className={`rounded-xl border p-3.5 transition-all ${
                           checked
                             ? 'border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/30 dark:border-indigo-600'
-                            : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                            : alreadyInExam
+                              ? 'border-emerald-200/80 bg-emerald-50/20 dark:border-emerald-900/60 dark:bg-emerald-950/10'
+                              : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                         }`}
                       >
                         <div className="flex items-start gap-3">
@@ -416,20 +608,24 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
                             type="checkbox"
                             checked={checked}
                             onChange={() => toggleQuestionId(q.id)}
-                            className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            aria-label={`Chọn câu hỏi ${q.id}`}
+                            className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer flex-shrink-0"
                           />
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap mb-1">
+                          <div
+                            className="flex-1 min-w-0 cursor-pointer"
+                            onClick={() => toggleQuestionId(q.id)}
+                          >
+                            <div className="flex items-center gap-1.5 flex-wrap mb-1">
                               <span className="px-2 py-0.5 rounded font-mono text-[11px] font-semibold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                                 {q.exam_code}
                               </span>
-                              <span className="text-xs text-slate-600 dark:text-slate-400 truncate max-w-xs">
+                              <span className="text-xs text-slate-600 dark:text-slate-400 truncate max-w-[200px]">
                                 {q.exam_title}
                               </span>
-                              <span className="text-[11px] text-slate-500 ml-auto">{q.points} điểm</span>
+                              <span className="text-[11px] text-slate-500">{q.points} điểm</span>
                             </div>
-                            <p className="text-sm font-medium text-slate-900 dark:text-slate-100 mb-2">{q.prompt}</p>
-                            <div className="grid grid-cols-2 gap-1.5 text-xs">
+                            <p className="text-sm font-medium text-slate-900 dark:text-slate-100 mb-2 leading-snug">{q.prompt}</p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
                               {OPTION_LABELS.map((opt) => (
                                 <div
                                   key={opt}
@@ -444,8 +640,24 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
                               ))}
                             </div>
                           </div>
+                          <div className="flex-shrink-0">
+                            {alreadyInExam ? (
+                              <span className="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
+                                ✓ Đã có
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={Boolean(quickAddingKey) || submitting}
+                                onClick={() => handleQuickAddSingle('exam', q.id)}
+                                className="btn-secondary btn-sm text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 whitespace-nowrap"
+                              >
+                                {isAddingThis ? <Spinner size="sm" /> : '+ Thêm'}
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </label>
+                      </div>
                     );
                   })}
                 </div>
@@ -457,22 +669,34 @@ export default function ReuseQuestionsModal({ examId, onCopied, onClose }) {
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 rounded-b-xl">
+        <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex-shrink-0">
           <span className="text-xs text-slate-600 dark:text-slate-300">
-            Đã chọn <strong>{totalSelected}</strong> câu hỏi ({selectedBankIds.size} từ ngân hàng, {selectedQuestionIds.size} từ đề khác)
+            {totalSelected > 0 ? (
+              <>
+                Đã tích chọn <strong>{totalSelected}</strong> câu ({selectedBankIds.size} từ Kho, {selectedQuestionIds.size} từ đề khác)
+              </>
+            ) : sessionAddedCount > 0 ? (
+              <span className="text-emerald-700 dark:text-emerald-300 font-medium">
+                Đã thêm nhanh {sessionAddedCount} câu vào đề thi.
+              </span>
+            ) : (
+              'Chọn từng câu hoặc tích nhiều câu để thêm một lượt'
+            )}
           </span>
           <div className="flex gap-2">
             <button type="button" onClick={onClose} disabled={submitting} className="btn-secondary btn-sm">
-              Hủy
+              {sessionAddedCount > 0 && totalSelected === 0 ? 'Xong' : 'Đóng'}
             </button>
-            <button
-              type="button"
-              onClick={handleConfirmCopy}
-              disabled={submitting || totalSelected === 0}
-              className="btn-primary btn-sm"
-            >
-              {submitting ? <Spinner size="sm" /> : null} Thêm {totalSelected > 0 ? `${totalSelected} câu ` : ''}vào đề
-            </button>
+            {totalSelected > 0 && (
+              <button
+                type="button"
+                onClick={handleConfirmCopy}
+                disabled={submitting}
+                className="btn-primary btn-sm"
+              >
+                {submitting ? <Spinner size="sm" /> : null} Thêm {totalSelected} câu vào đề
+              </button>
+            )}
           </div>
         </div>
       </div>

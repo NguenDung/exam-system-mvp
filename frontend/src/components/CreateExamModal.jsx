@@ -1,0 +1,627 @@
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { teacherAPI, classroomAPI, fetchAllPages } from '../api/endpoints';
+import { getServerNowMs } from '../api/axios';
+import Spinner from './Spinner';
+
+const DURATION_PRESETS = [15, 30, 45, 60, 90];
+
+function toLocalDatetimeInputValue(isoString) {
+  if (!isoString) return '';
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function buildPresetRange(presetKey) {
+  const nowMs = getServerNowMs();
+  const now = new Date(nowMs);
+  if (presetKey === 'now_2h') {
+    const start = new Date(nowMs);
+    const end = new Date(nowMs + 2 * 60 * 60 * 1000);
+    return {
+      start_time: toLocalDatetimeInputValue(start.toISOString()),
+      end_time: toLocalDatetimeInputValue(end.toISOString()),
+    };
+  }
+  if (presetKey === 'tomorrow_morning') {
+    const start = new Date(now);
+    start.setDate(start.getDate() + 1);
+    start.setHours(8, 0, 0, 0);
+    const end = new Date(start);
+    end.setHours(10, 0, 0, 0);
+    return {
+      start_time: toLocalDatetimeInputValue(start.toISOString()),
+      end_time: toLocalDatetimeInputValue(end.toISOString()),
+    };
+  }
+  if (presetKey === '3_days') {
+    const start = new Date(nowMs);
+    const end = new Date(nowMs + 3 * 24 * 60 * 60 * 1000);
+    return {
+      start_time: toLocalDatetimeInputValue(start.toISOString()),
+      end_time: toLocalDatetimeInputValue(end.toISOString()),
+    };
+  }
+  // Default: 'now_7d'
+  const start = new Date(nowMs);
+  const end = new Date(nowMs + 7 * 24 * 60 * 60 * 1000);
+  return {
+    start_time: toLocalDatetimeInputValue(start.toISOString()),
+    end_time: toLocalDatetimeInputValue(end.toISOString()),
+  };
+}
+
+function defaultFutureRange(srcExam) {
+  const nowMs = getServerNowMs();
+  const srcStartMs = srcExam?.start_time ? new Date(srcExam.start_time).getTime() : NaN;
+  const srcEndMs = srcExam?.end_time ? new Date(srcExam.end_time).getTime() : NaN;
+  if (!Number.isNaN(srcStartMs) && !Number.isNaN(srcEndMs) && srcStartMs > nowMs && srcEndMs > srcStartMs) {
+    return {
+      start_time: toLocalDatetimeInputValue(new Date(srcStartMs).toISOString()),
+      end_time: toLocalDatetimeInputValue(new Date(srcEndMs).toISOString()),
+    };
+  }
+  const durationMs = Math.max(Number(srcExam?.duration || 30), 15) * 60 * 1000;
+  const srcWindowMs = !Number.isNaN(srcStartMs) && !Number.isNaN(srcEndMs) ? srcEndMs - srcStartMs : 0;
+  const windowMs = srcWindowMs >= Math.max(durationMs, 60 * 60 * 1000) ? srcWindowMs : 7 * 24 * 60 * 60 * 1000;
+  const start = new Date(nowMs + 10 * 60 * 1000);
+  const end = new Date(start.getTime() + windowMs);
+  return {
+    start_time: toLocalDatetimeInputValue(start.toISOString()),
+    end_time: toLocalDatetimeInputValue(end.toISOString()),
+  };
+}
+
+export default function CreateExamModal({
+  onClose,
+  onCreated,
+  initialSourceExam = null,
+  initialClassroomId = null,
+  selectedBankIds = null,
+  classes: providedClasses = null,
+}) {
+  const isFromBank = Array.isArray(selectedBankIds) && selectedBankIds.length > 0;
+  const defaultClassroomStr =
+    initialClassroomId !== null && initialClassroomId !== undefined && initialClassroomId !== ''
+      ? String(initialClassroomId)
+      : initialSourceExam?.classroom_id
+        ? String(initialSourceExam.classroom_id)
+        : '';
+
+  const initialTimes = initialSourceExam ? defaultFutureRange(initialSourceExam) : buildPresetRange('now_7d');
+  const initialAutoFilled = initialSourceExam
+    ? {
+        title: `[Dùng lại] ${initialSourceExam.title || ''}`.slice(0, 200),
+        description: initialSourceExam.description || '',
+        duration: initialSourceExam.duration || 30,
+        start_time: initialTimes.start_time,
+        end_time: initialTimes.end_time,
+        classroom_id: defaultClassroomStr,
+      }
+    : null;
+
+  const autoFilledRef = useRef(initialAutoFilled);
+  const createdExamRef = useRef(null);
+
+  const [mode, setMode] = useState(() => {
+    if (isFromBank) return 'bank';
+    return initialSourceExam ? 'reuse' : 'blank';
+  });
+  const [sourceExamId, setSourceExamId] = useState(initialSourceExam ? String(initialSourceExam.id) : '');
+  const [examSearch, setExamSearch] = useState('');
+  const [existingExams, setExistingExams] = useState(() => (initialSourceExam ? [initialSourceExam] : []));
+  const [classes, setClasses] = useState(() => (Array.isArray(providedClasses) ? providedClasses : []));
+  const [activeSchedulePreset, setActiveSchedulePreset] = useState(initialSourceExam ? '' : 'now_7d');
+
+  const [form, setForm] = useState({
+    title: initialAutoFilled?.title || '',
+    description: initialAutoFilled?.description || '',
+    duration: initialAutoFilled?.duration || 30,
+    start_time: initialTimes.start_time,
+    end_time: initialTimes.end_time,
+    classroom_id: defaultClassroomStr,
+  });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!Array.isArray(providedClasses)) {
+      fetchAllPages(classroomAPI.list, 'classes').then(setClasses).catch(() => {});
+    }
+    if (!isFromBank) {
+      fetchAllPages(teacherAPI.listExams, 'exams')
+        .then((list) => {
+          setExistingExams(list);
+        })
+        .catch(() => {});
+    }
+  }, [isFromBank, providedClasses]);
+
+  const filteredExistingExams = useMemo(() => {
+    const q = examSearch.trim().toLowerCase();
+    if (!q) return existingExams;
+    return existingExams.filter(
+      (item) =>
+        (item.title || '').toLowerCase().includes(q) ||
+        (item.exam_code || '').toLowerCase().includes(q)
+    );
+  }, [existingExams, examSearch]);
+
+  const selectedSourceExam = useMemo(
+    () => existingExams.find((item) => String(item.id) === String(sourceExamId)) || initialSourceExam || null,
+    [existingExams, sourceExamId, initialSourceExam]
+  );
+
+  const applySourceExam = (src) => {
+    const prevAuto = autoFilledRef.current;
+    if (!src) {
+      setSourceExamId('');
+      setForm((prev) => ({
+        title: !prevAuto || prev.title === prevAuto.title ? '' : prev.title,
+        description: !prevAuto || prev.description === prevAuto.description ? '' : prev.description,
+        duration: !prevAuto || String(prev.duration) === String(prevAuto.duration) ? 30 : prev.duration,
+        classroom_id:
+          !prevAuto || String(prev.classroom_id) === String(prevAuto.classroom_id)
+            ? initialClassroomId
+              ? String(initialClassroomId)
+              : ''
+            : prev.classroom_id,
+        start_time: prev.start_time,
+        end_time: prev.end_time,
+      }));
+      autoFilledRef.current = null;
+      return;
+    }
+
+    setSourceExamId(String(src.id));
+    const times = defaultFutureRange(src);
+    const nextClassId =
+      initialClassroomId !== null && initialClassroomId !== undefined && initialClassroomId !== ''
+        ? String(initialClassroomId)
+        : src.classroom_id
+          ? String(src.classroom_id)
+          : '';
+    const nextAuto = {
+      title: `[Dùng lại] ${src.title || ''}`.slice(0, 200),
+      description: src.description || '',
+      duration: src.duration || 30,
+      classroom_id: nextClassId,
+      start_time: times.start_time,
+      end_time: times.end_time,
+    };
+    setActiveSchedulePreset('');
+    setForm((prev) => ({
+      title: !prev.title.trim() || (prevAuto && prev.title === prevAuto.title) ? nextAuto.title : prev.title,
+      description:
+        !prev.description.trim() || (prevAuto && prev.description === prevAuto.description)
+          ? nextAuto.description
+          : prev.description,
+      duration: !prevAuto || String(prev.duration) === String(prevAuto.duration) ? nextAuto.duration : prev.duration,
+      classroom_id:
+        !prevAuto || String(prev.classroom_id) === String(prevAuto.classroom_id)
+          ? nextAuto.classroom_id
+          : prev.classroom_id,
+      start_time:
+        !prev.start_time || (prevAuto && prev.start_time === prevAuto.start_time) || activeSchedulePreset === 'now_7d'
+          ? nextAuto.start_time
+          : prev.start_time,
+      end_time:
+        !prev.end_time || (prevAuto && prev.end_time === prevAuto.end_time) || activeSchedulePreset === 'now_7d'
+          ? nextAuto.end_time
+          : prev.end_time,
+    }));
+    autoFilledRef.current = nextAuto;
+  };
+
+  const handleModeSwitch = (nextMode) => {
+    setMode(nextMode);
+    setError('');
+    if (nextMode === 'blank') {
+      applySourceExam(null);
+      if (!form.start_time || !form.end_time) {
+        const range = buildPresetRange('now_7d');
+        setForm((prev) => ({ ...prev, ...range }));
+        setActiveSchedulePreset('now_7d');
+      }
+    }
+  };
+
+  const handleApplySchedulePreset = (presetKey) => {
+    const range = buildPresetRange(presetKey);
+    setForm((prev) => ({ ...prev, ...range }));
+    setActiveSchedulePreset(presetKey);
+    setError('');
+  };
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    if (name === 'start_time' || name === 'end_time') {
+      setActiveSchedulePreset('');
+    }
+    setForm((f) => ({ ...f, [name]: value }));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (mode === 'reuse' && !sourceExamId) {
+      setError('Vui lòng chọn 1 đề thi gốc để dùng lại câu hỏi');
+      return;
+    }
+    if (!form.start_time || !form.end_time || new Date(form.end_time) <= new Date(form.start_time)) {
+      setError('Thời gian kết thúc phải sau thời gian bắt đầu');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const parsedDuration = parseInt(form.duration, 10);
+      if (isFromBank) {
+        let createdExam = createdExamRef.current;
+        if (!createdExam) {
+          const payload = {
+            title: form.title,
+            description: form.description,
+            duration: parsedDuration,
+            start_time: new Date(form.start_time).toISOString(),
+            end_time: new Date(form.end_time).toISOString(),
+            classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : null,
+          };
+          const { data } = await teacherAPI.createExam(payload);
+          createdExam = data.exam;
+          createdExamRef.current = createdExam;
+        }
+        await teacherAPI.copyQuestionsToExam(createdExam.id, {
+          bank_item_ids: selectedBankIds,
+        });
+        onCreated(createdExam);
+      } else if (mode === 'reuse' && sourceExamId) {
+        const clonePayload = {
+          title: form.title,
+          description: form.description,
+          duration: parsedDuration,
+          start_time: new Date(form.start_time).toISOString(),
+          end_time: new Date(form.end_time).toISOString(),
+          classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : 0,
+        };
+        const { data } = await teacherAPI.cloneExam(parseInt(sourceExamId, 10), clonePayload);
+        onCreated(data.exam);
+      } else {
+        const payload = {
+          title: form.title,
+          description: form.description,
+          duration: parsedDuration,
+          start_time: new Date(form.start_time).toISOString(),
+          end_time: new Date(form.end_time).toISOString(),
+          classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : null,
+        };
+        const { data } = await teacherAPI.createExam(payload);
+        onCreated(data.exam);
+      }
+    } catch (err) {
+      setError(
+        err.response?.data?.error ||
+          (mode === 'reuse'
+            ? 'Không thể dùng lại đề thi này'
+            : isFromBank && createdExamRef.current
+              ? 'Đã tạo đề nháp nhưng sao chép câu hỏi chưa thành công. Hãy bấm thử lại.'
+              : 'Tạo đề thi không thành công')
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const modalTitle = isFromBank
+    ? `Tạo đề thi từ ${selectedBankIds.length} câu hỏi đã chọn`
+    : mode === 'reuse' && selectedSourceExam
+      ? `Dùng lại đề [${selectedSourceExam.exam_code}]`
+      : 'Tạo đề thi mới';
+
+  return (
+    <div className="fixed inset-0 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 animate-scale-in">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{modalTitle}</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Đề tạo xong sẽ ở trạng thái Bản nháp — bạn có thể xem lại, chỉnh sửa câu hỏi rồi mới Xuất bản.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none p-1"
+            aria-label="Đóng"
+          >
+            &times;
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {/* Mode selector cards */}
+          {isFromBank ? (
+            <div className="rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 px-3.5 py-2.5 text-xs text-indigo-900 dark:text-indigo-200 leading-relaxed">
+              Hệ thống sẽ tự động đưa <strong>{selectedBankIds.length} câu hỏi</strong> bạn đã tích chọn từ{' '}
+              <strong>Kho câu hỏi</strong> vào đề nháp mới này.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleModeSwitch('blank')}
+                className={`text-left rounded-xl border p-3.5 transition-all ${
+                  mode === 'blank'
+                    ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40 ring-1 ring-blue-600/30'
+                    : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100">Soạn đề mới từ đầu</span>
+                  <span
+                    className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                      mode === 'blank'
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : 'border-slate-300 dark:border-slate-600'
+                    }`}
+                  >
+                    {mode === 'blank' && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                  Tạo đề nháp trống, sau đó tự nhập hoặc lấy từng câu từ Kho câu hỏi.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleModeSwitch('reuse')}
+                className={`text-left rounded-xl border p-3.5 transition-all ${
+                  mode === 'reuse'
+                    ? 'border-indigo-600 bg-indigo-50/70 dark:bg-indigo-950/40 ring-1 ring-indigo-600/30'
+                    : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100">Dùng lại từ đề có sẵn</span>
+                  <span
+                    className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                      mode === 'reuse'
+                        ? 'border-indigo-600 bg-indigo-600 text-white'
+                        : 'border-slate-300 dark:border-slate-600'
+                    }`}
+                  >
+                    {mode === 'reuse' && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                  Chép toàn bộ câu hỏi của 1 đề cũ sang mã đề mới cho lớp hoặc ca thi mới.
+                </p>
+              </button>
+            </div>
+          )}
+
+          {/* Source Exam Picker (Reuse Mode) */}
+          {mode === 'reuse' && !isFromBank && (
+            <div className="rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/40 dark:bg-indigo-950/20 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="label mb-0 text-indigo-900 dark:text-indigo-200">Chọn đề thi gốc *</label>
+                {selectedSourceExam && (
+                  <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                    Đang chọn: {selectedSourceExam.exam_code}
+                  </span>
+                )}
+              </div>
+              {existingExams.length > 4 && (
+                <input
+                  type="text"
+                  value={examSearch}
+                  onChange={(e) => setExamSearch(e.target.value)}
+                  placeholder="Tìm nhanh theo tên đề hoặc mã đề..."
+                  className="input text-xs py-1.5"
+                />
+              )}
+              {existingExams.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
+                  Bạn chưa có đề thi nào trước đó. Hãy chuyển sang &ldquo;Soạn đề mới từ đầu&rdquo;.
+                </p>
+              ) : filteredExistingExams.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
+                  Không tìm thấy đề thi nào khớp &ldquo;{examSearch}&rdquo;.
+                </p>
+              ) : (
+                <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                  {filteredExistingExams.map((item) => {
+                    const isSelected = String(item.id) === String(sourceExamId);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => applySourceExam(item)}
+                        className={`w-full text-left px-3 py-2 rounded-lg border text-xs transition-all flex items-center justify-between gap-2 ${
+                          isSelected
+                            ? 'border-indigo-600 bg-white dark:bg-slate-900 shadow-sm ring-1 ring-indigo-500/30'
+                            : 'border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60 hover:border-indigo-300 dark:hover:border-indigo-700'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <code className="font-mono font-bold text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                              {item.exam_code}
+                            </code>
+                            <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {item.title}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 flex-shrink-0">
+                          {item.duration}p
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {selectedSourceExam && (
+                <p className="text-[11px] text-indigo-800 dark:text-indigo-300">
+                  Toàn bộ câu hỏi của đề <strong>{selectedSourceExam.exam_code}</strong> sẽ được chép sang bản nháp mới (không ảnh hưởng đề cũ).
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Exam Details */}
+          <div>
+            <label className="label">Tên đề thi / môn thi *</label>
+            <input
+              name="title"
+              value={form.title}
+              onChange={handleChange}
+              className="input"
+              placeholder="Ví dụ: Kiểm tra giữa kỳ Cơ sở dữ liệu - Ca 1"
+              required
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="label">Áp dụng cho lớp học</label>
+              <select
+                name="classroom_id"
+                value={form.classroom_id || ''}
+                onChange={handleChange}
+                className="input"
+              >
+                <option value="">Công khai cho tất cả sinh viên</option>
+                {classes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label">Thời lượng làm bài (phút) *</label>
+              <input
+                name="duration"
+                type="number"
+                min="1"
+                max="720"
+                value={form.duration}
+                onChange={handleChange}
+                className="input"
+                required
+              />
+            </div>
+          </div>
+
+          {/* Quick Duration Chips */}
+          <div className="flex items-center gap-1.5 flex-wrap -mt-2">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-1">Chọn nhanh thời lượng:</span>
+            {DURATION_PRESETS.map((mins) => {
+              const active = Number(form.duration) === mins;
+              return (
+                <button
+                  key={mins}
+                  type="button"
+                  onClick={() => setForm((prev) => ({ ...prev, duration: mins }))}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
+                    active
+                      ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {mins} phút
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Schedule Presets + Datetime Inputs */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between flex-wrap gap-1.5">
+              <span className="label mb-0">Khung giờ mở &amp; đóng đề *</span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {[
+                  { key: 'now_7d', label: 'Mở ngay · 7 ngày' },
+                  { key: '3_days', label: 'Mở ngay · 3 ngày' },
+                  { key: 'now_2h', label: 'Hôm nay (+2 giờ)' },
+                  { key: 'tomorrow_morning', label: 'Ngày mai 8h–10h' },
+                ].map((preset) => (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    onClick={() => handleApplySchedulePreset(preset.key)}
+                    className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-colors ${
+                      activeSchedulePreset === preset.key
+                        ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] text-slate-500 dark:text-slate-400 block mb-1">Thời gian mở đề</label>
+                <input
+                  name="start_time"
+                  type="datetime-local"
+                  value={form.start_time}
+                  onChange={handleChange}
+                  className="input"
+                  required
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-slate-500 dark:text-slate-400 block mb-1">Thời gian đóng đề</label>
+                <input
+                  name="end_time"
+                  type="datetime-local"
+                  value={form.end_time}
+                  onChange={handleChange}
+                  className="input"
+                  required
+                />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="label">Mô tả kỳ thi (tùy chọn)</label>
+            <textarea
+              name="description"
+              rows={2}
+              value={form.description}
+              onChange={handleChange}
+              className="input resize-none"
+              placeholder="Ghi chú phạm vi kiến thức, lưu ý cho sinh viên..."
+            />
+          </div>
+
+          {error && (
+            <div className="rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+              {error}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <button type="button" onClick={onClose} disabled={loading} className="btn-secondary">
+              Hủy bỏ
+            </button>
+            <button type="submit" disabled={loading} className="btn-primary">
+              {loading ? <Spinner size="sm" /> : null}
+              {isFromBank
+                ? `Tạo đề & thêm ${selectedBankIds.length} câu`
+                : mode === 'reuse'
+                  ? 'Dùng lại & mở soạn đề'
+                  : 'Tạo đề & soạn câu hỏi'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
