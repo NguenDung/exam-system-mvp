@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate, useLocation, NavLink, Outlet, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import NotificationDropdown from './NotificationDropdown';
 import ThemeToggle from './ThemeToggle';
+import { CmcLogoMark } from './CmcBrand';
+import { CmcTopUtilityBar, CmcUniversityFooter, CmcFloatingSupportWidget } from './CmcUniversityFooter';
 
 function SidebarLink({ to, end, children, icon: Icon, onClick }) {
   return (
@@ -11,15 +13,25 @@ function SidebarLink({ to, end, children, icon: Icon, onClick }) {
       end={end}
       onClick={onClick}
       className={({ isActive }) =>
-        `relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
+        `relative flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#009FE3]/50 ${
           isActive
-            ? 'bg-indigo-50/90 text-indigo-700 font-semibold shadow-sm ring-1 ring-indigo-500/15 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-400/20'
-            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/60'
+            ? 'bg-[#EBF5FF] text-[#0055B8] font-semibold shadow-sm dark:bg-[#0055B8]/25 dark:text-[#56C8FF]'
+            : 'text-slate-600 hover:text-[#0055B8] hover:bg-[#F0F8FF]/80 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-[#102038]'
         }`
       }
     >
-      {Icon && <Icon className="w-4 h-4 flex-shrink-0" />}
-      <span>{children}</span>
+      {({ isActive }) => (
+        <>
+          {isActive && (
+            <span
+              aria-hidden="true"
+              className="absolute left-1 top-2 bottom-2 w-1 rounded-full bg-[#009FE3] dark:bg-[#36B3FF]"
+            />
+          )}
+          {Icon && <Icon className="w-4 h-4 flex-shrink-0" />}
+          <span>{children}</span>
+        </>
+      )}
     </NavLink>
   );
 }
@@ -109,6 +121,16 @@ export default function TeacherLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [clockText, setClockText] = useState(() =>
+    new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+  );
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      setClockText(new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }));
+    }, 30000);
+    return () => clearInterval(t);
+  }, []);
 
   const pageLabel = (() => {
     const p = location.pathname;
@@ -153,16 +175,17 @@ export default function TeacherLayout() {
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 transition-colors">
       {/* Brand Header */}
-      <div className="h-16 flex items-center gap-3 px-5 border-b border-slate-100 dark:border-slate-800 flex-shrink-0">
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-600 flex items-center justify-center text-white font-extrabold text-xs tracking-wider shadow-sm shadow-indigo-600/25 flex-shrink-0">
-          EX
-        </div>
+      <div className="relative h-16 flex items-center gap-3 px-4 border-b border-slate-100 dark:border-[#182A46] flex-shrink-0">
+        <CmcLogoMark size="md" />
         <div className="flex flex-col min-w-0">
-          <span className="font-extrabold text-sm text-slate-900 dark:text-slate-100 tracking-tight leading-none truncate">
-            Cổng Khảo Thí
+          <span className="font-extrabold text-sm text-[#002B5C] dark:text-slate-100 tracking-tight leading-none truncate">
+            CMC UNIVERSITY
           </span>
-          <span className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold mt-1">Phân hệ Giảng viên</span>
+          <span className="text-[11px] text-[#0072CE] dark:text-[#36B3FF] font-semibold mt-1 truncate">
+            CUni Exam · Giảng viên
+          </span>
         </div>
+        <span className="pointer-events-none absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#0055B8] via-[#009FE3] to-transparent opacity-70" />
       </div>
 
       {/* User Mini Card */}
@@ -170,7 +193,7 @@ export default function TeacherLayout() {
         <Link
           to="/profile"
           onClick={() => setMobileMenuOpen(false)}
-          className="flex items-center gap-3 p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 hover:border-indigo-300 dark:hover:border-indigo-500 transition-colors"
+          className="flex items-center gap-3 p-2 rounded-xl bg-white dark:bg-[#0D1E38] border border-slate-200/80 dark:border-[#1E3557] hover:border-[#009FE3] dark:hover:border-[#36B3FF] transition-colors"
         >
           {user?.avatar_url ? (
             <img
@@ -179,7 +202,7 @@ export default function TeacherLayout() {
               className="w-9 h-9 rounded-full object-cover border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex-shrink-0"
             />
           ) : (
-            <div className="w-9 h-9 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 flex items-center justify-center font-bold text-xs border border-indigo-200 dark:border-indigo-800 flex-shrink-0">
+            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#0055B8] to-[#009FE3] text-white flex items-center justify-center font-bold text-xs shadow-sm flex-shrink-0">
               {initial}
             </div>
           )}
@@ -261,8 +284,11 @@ export default function TeacherLayout() {
 
       {/* Main Wrapper */}
       <div className="flex-1 md:pl-64 flex flex-col min-w-0">
+        {/* Iconic cmcu.edu.vn Blue Top Utility Ribbon */}
+        <CmcTopUtilityBar clockText={clockText} />
+
         {/* Top Header Bar */}
-        <header className="h-16 bg-white/80 dark:bg-slate-900/80 backdrop-blur border-b border-slate-200/80 dark:border-slate-800 sticky top-0 z-30 px-4 sm:px-6 flex items-center justify-between transition-colors">
+        <header className="h-14 bg-white/95 dark:bg-[#0B1628]/95 backdrop-blur-md border-b border-slate-200/90 dark:border-[#182A46] sticky top-0 z-30 px-4 sm:px-6 flex items-center justify-between transition-colors shadow-[0_1px_0_rgba(0,85,184,0.04)]">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setMobileMenuOpen(true)}
@@ -272,13 +298,21 @@ export default function TeacherLayout() {
               <IconBars className="w-5 h-5" />
             </button>
             <div className="hidden sm:flex items-center gap-2 text-xs">
-              <span className="font-medium text-slate-400 dark:text-slate-500">Giảng viên</span>
+              <span className="font-bold text-[#0055B8] dark:text-[#36B3FF]">CUni Giảng viên</span>
               <span className="text-slate-300 dark:text-slate-700">/</span>
               <span className="font-semibold text-slate-700 dark:text-slate-200">{pageLabel}</span>
             </div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            {/* Live Campus Status Pill */}
+            <div className="hidden lg:inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-[#F0F8FF] dark:bg-[#0F2342] border border-[#CBE6FF] dark:border-[#1E3F73] text-[11px] font-semibold text-[#0055B8] dark:text-[#7CD4FF]">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+              </span>
+              <span className="font-mono tabular-nums">{clockText}</span>
+            </div>
             {/* Theme Toggle */}
             <ThemeToggle />
 
@@ -298,7 +332,7 @@ export default function TeacherLayout() {
                   className="w-7 h-7 rounded-full object-cover border border-slate-300 dark:border-slate-700"
                 />
               ) : (
-                <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 flex items-center justify-center font-bold text-xs border border-indigo-200 dark:border-indigo-800">
+                <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#0055B8] to-[#009FE3] text-white flex items-center justify-center font-bold text-xs shadow-sm">
                   {initial}
                 </div>
               )}
@@ -313,7 +347,13 @@ export default function TeacherLayout() {
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           <Outlet />
         </main>
+
+        {/* Official CMC University Footer & Live 5-Campus Map */}
+        <CmcUniversityFooter />
       </div>
+
+      {/* Floating cmcu.edu.vn Online Support Bubble */}
+      <CmcFloatingSupportWidget />
     </div>
   );
 }

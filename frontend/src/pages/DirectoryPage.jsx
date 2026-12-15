@@ -2,6 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { directoryAPI, teacherAPI } from '../api/endpoints';
 import PaginationBar from '../components/PaginationBar';
+import { PageBannerHeader } from '../components/CmcBrand';
+import { CmcCampusMapModal } from '../components/CmcUniversityFooter';
+import { CMC_DEPARTMENTS } from '../data/cmcUniversityInfo';
 
 export default function DirectoryPage() {
   const { user: currentUser } = useAuth();
@@ -16,6 +19,7 @@ export default function DirectoryPage() {
   const [roleFilter, setRoleFilter] = useState('');
   const [updatingId, setUpdatingId] = useState(null);
   const [confirmRoleChange, setConfirmRoleChange] = useState(null);
+  const [mapOpen, setMapOpen] = useState(false);
 
   const fetchDirectory = useCallback(async (silent = false, targetPage = page) => {
     try {
@@ -79,14 +83,16 @@ export default function DirectoryPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">Danh bạ người dùng</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Tra cứu thông tin giảng viên, sinh viên và đơn vị đào tạo trong toàn hệ thống.
-          </p>
-        </div>
-      </div>
+      <PageBannerHeader
+        eyebrow="CMC UNIVERSITY · DANH BẠ"
+        title="Danh bạ trường"
+        description="Tra cứu thông tin giảng viên, sinh viên và đơn vị đào tạo trong toàn hệ thống CUni."
+        icon={
+          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.85}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" />
+          </svg>
+        }
+      />
 
       {error && (
         <div className="p-3 bg-red-50 dark:bg-rose-950/40 border border-red-200 dark:border-rose-800 text-red-700 dark:text-rose-300 text-sm rounded-md">
@@ -100,8 +106,54 @@ export default function DirectoryPage() {
         </div>
       )}
 
+      {/* Official CMC University Contact & 5-Campus Quick Strip */}
+      <div className="rounded-2xl bg-gradient-to-r from-[#F0F8FF] via-white to-[#F4FAFF] dark:from-[#0B1E3B] dark:via-[#0B1628] dark:to-[#0B1E3B] border border-[#CBE6FF] dark:border-[#1B355B] p-4 shadow-sm space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#0072CE] dark:text-[#56C8FF]">
+              Đầu mối hỗ trợ chính thức · Trường Đại học CMC
+            </div>
+            <div className="text-sm font-bold text-[#002B5C] dark:text-slate-100">
+              Liên hệ phòng ban &amp; Tra cứu 5 cơ sở Hà Nội · TP. HCM
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMapOpen(true)}
+            className="btn-primary btn-sm whitespace-nowrap self-start sm:self-auto"
+          >
+            Xem bản đồ 5 cơ sở CMC
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+          {CMC_DEPARTMENTS.map((dept) => (
+            <div
+              key={dept.id}
+              className="rounded-xl bg-white/90 dark:bg-[#0D1E38] border border-slate-200/80 dark:border-[#1E3557] px-3.5 py-2.5 text-xs space-y-1"
+            >
+              <div className="font-bold text-[#002B5C] dark:text-slate-100">{dept.title}</div>
+              <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                {dept.phones.map((p) => (
+                  <a
+                    key={p.number}
+                    href={`tel:${p.number.replace(/\s+/g, '')}`}
+                    className="font-mono font-bold text-[#0055B8] dark:text-[#56C8FF] hover:underline"
+                  >
+                    {p.label}: {p.number}
+                  </a>
+                ))}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
+                {dept.email}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* Filter and Search Bar */}
-      <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row gap-3">
+      <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="flex-1">
           <input
             type="text"
@@ -111,7 +163,7 @@ export default function DirectoryPage() {
               setSearchQuery(e.target.value);
               setPage(1);
             }}
-            className="w-full text-sm px-3.5 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+            className="input"
           />
         </div>
         <div className="w-full sm:w-48">
@@ -121,7 +173,7 @@ export default function DirectoryPage() {
               setRoleFilter(e.target.value);
               setPage(1);
             }}
-            className="w-full text-sm px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg focus:ring-1 focus:ring-blue-500 focus:outline-none bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+            className="input"
           >
             <option value="">Tất cả vai trò</option>
             <option value="teacher">Giảng viên</option>
@@ -272,7 +324,7 @@ export default function DirectoryPage() {
                 type="button"
                 disabled={updatingId === confirmRoleChange.user.id}
                 onClick={handleConfirmRoleChange}
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition-colors disabled:opacity-50"
+                className="btn-primary btn-sm disabled:opacity-50"
               >
                 {updatingId === confirmRoleChange.user.id ? 'Đang xử lý...' : 'Xác nhận'}
               </button>
@@ -280,6 +332,8 @@ export default function DirectoryPage() {
           </div>
         </div>
       )}
+
+      <CmcCampusMapModal open={mapOpen} onClose={() => setMapOpen(false)} />
     </div>
   );
 }

@@ -5,6 +5,8 @@ import { studentAPI, scheduleAPI, classroomAPI, fetchAllPages } from '../../api/
 import { getServerNowMs } from '../../api/axios';
 import Spinner from '../../components/Spinner';
 import PaginationBar from '../../components/PaginationBar';
+import { CmcHeroBanner, CmcBannerCarousel } from '../../components/CmcBrand';
+import { getTimeGreeting, CMC_SHOWCASE_SLIDES } from '../../utils/classTheme';
 
 const STATUS_LABELS = {
   not_attempted: { label: 'Chưa thi', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700' },
@@ -311,35 +313,69 @@ export default function StudentHomePage() {
 
   return (
     <div className="space-y-6">
-      {/* Welcome Greeting Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-50">
-            Xin chào, {user?.full_name || 'Sinh viên'}
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Theo dõi bài thi đang mở, tham gia lớp học phần và xem lại kết quả chấm điểm của bạn.
-          </p>
-        </div>
-        {!availableLoading && (
-          <div className="self-start sm:self-auto">
-            {tabCounts.actionable > 0 ? (
+      {/* CMC / CUni Student Hero Banner */}
+      <CmcHeroBanner
+        eyebrow="MÃ TRƯỜNG: CMC · CỔNG SINH VIÊN"
+        title={`${getTimeGreeting()},`}
+        highlightText={user?.full_name || 'Sinh viên'}
+        subtitle={
+          !availableLoading && tabCounts.actionable > 0
+            ? `Bạn hiện có ${tabCounts.actionable} bài thi cần làm ngay. Chọn bài thi bên dưới hoặc nhập mã phòng thi để bắt đầu.`
+            : 'Theo dõi các ca thi đang mở, tham gia lớp học phần bằng mã lớp và xem lại kết quả chấm điểm tức thì.'
+        }
+        variant="student"
+        backgroundImage="/brand/cmc-student-hero.jpg"
+        floatingBadge="CMC University · CUni 2026"
+        quickLinks={[
+          { label: 'Lịch thi tuần này', onClick: () => navigate('/schedule') },
+          { label: 'Lớp học phần', onClick: () => navigate('/classes') },
+          { label: 'Bảng điểm & GPA', onClick: () => navigate('/student/grades') },
+          { label: 'Lịch sử làm bài', onClick: () => navigate('/student/history') },
+          { label: 'Danh bạ & Liên hệ', onClick: () => navigate('/directory') },
+          { label: 'Cổng Đào tạo IU ↗', href: 'https://iu.cmcu.edu.vn/sinhvien/login/sinhvien' },
+        ]}
+        actions={
+          <>
+            {!availableLoading && tabCounts.actionable > 0 && (
               <button
                 type="button"
                 onClick={() => setActiveTab('actionable')}
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800 transition-colors"
+                className="cmc-btn-white inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md shadow-[#00204A]/25 transition-all hover:-translate-y-0.5 active:scale-[0.98]"
               >
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Có {tabCounts.actionable} bài thi cần làm ngay</span>
+                <span>Xem {tabCounts.actionable} bài cần làm ngay</span>
               </button>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                Hiện không có bài thi đang mở
-              </span>
             )}
-          </div>
-        )}
-      </div>
+            <button
+              type="button"
+              onClick={() => setQuickMode('class')}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-sm border border-white/25 text-white font-semibold text-xs sm:text-sm transition-all"
+            >
+              <span>Tham gia Lớp học</span>
+            </button>
+          </>
+        }
+        stats={[
+          {
+            label: 'Cần làm',
+            value: tabCounts.actionable,
+            sub: 'Đang mở / làm dở',
+            onClick: () => setActiveTab('actionable'),
+          },
+          {
+            label: 'Điểm TB',
+            value: stats.avgScore,
+            sub: `Đạt ${stats.passRate}%`,
+            onClick: () => navigate('/student/grades'),
+          },
+          {
+            label: 'Đã nộp',
+            value: stats.totalCompleted,
+            sub: `${classes.length} lớp học phần`,
+            onClick: () => navigate('/student/history'),
+          },
+        ]}
+      />
 
       {/* Top Banner / Alert */}
       {actionError && (
@@ -409,7 +445,7 @@ export default function StudentHomePage() {
                         setLookupResult(null);
                         setLookupError('');
                       }}
-                      className="input font-mono text-sm tracking-wider uppercase"
+                      className="input font-mono text-sm tracking-wider uppercase placeholder:normal-case placeholder:font-sans placeholder:tracking-normal"
                       placeholder="Nhập mã đề thi (VD: IT2026)..."
                       maxLength={20}
                     />
@@ -528,7 +564,7 @@ export default function StudentHomePage() {
                         setClassCode(e.target.value.toUpperCase());
                         setJoinClassError('');
                       }}
-                      className="input font-mono text-sm tracking-wider uppercase"
+                      className="input font-mono text-sm tracking-wider uppercase placeholder:normal-case placeholder:font-sans placeholder:tracking-normal"
                       placeholder="Nhập mã lớp học phần do giảng viên cung cấp..."
                       maxLength={24}
                     />
@@ -586,7 +622,7 @@ export default function StudentHomePage() {
 
             {/* Filter Bar: Tabs + Search input */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
-              <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0">
+              <div className="flex items-center gap-1 flex-wrap">
                 {[
                   { id: 'all', label: 'Tất cả', count: tabCounts.all },
                   { id: 'actionable', label: 'Cần làm', count: tabCounts.actionable },
@@ -599,9 +635,9 @@ export default function StudentHomePage() {
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${activeTab === tab.id
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${activeTab === tab.id
+                      ? 'bg-[#0055B8] text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-[#0055B8] hover:bg-[#F0F8FF] dark:hover:text-slate-100 dark:hover:bg-[#102038]'
                       }`}
                   >
                     <span>{tab.label}</span>
@@ -676,10 +712,20 @@ export default function StudentHomePage() {
                   const attemptId = ex.attempt?.id ?? ex.attempt_id ?? matchedAttempt?.id;
                   const attemptScore = ex.attempt?.score ?? ex.score ?? matchedAttempt?.score;
 
+                  const cardStripe = isInProgress
+                    ? 'border-l-amber-500'
+                    : isNotAttempted && isExamOpen
+                      ? 'border-l-emerald-500'
+                      : isNotAttempted && liveExamStatus === 'not_started_yet'
+                        ? 'border-l-[#009FE3]'
+                        : isFinished
+                          ? 'border-l-[#0055B8]'
+                          : 'border-l-rose-400';
+
                   return (
                     <div
                       key={ex.id}
-                      className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col justify-between hover:border-blue-400 dark:hover:border-blue-600 hover:shadow transition-all"
+                      className={`bg-white dark:bg-[#0B1628] rounded-2xl border border-slate-200 dark:border-[#182A46] border-l-4 ${cardStripe} p-4 shadow-sm flex flex-col justify-between hover:border-[#7CC9FF] dark:hover:border-[#009FE3]/60 hover:shadow-md transition-all`}
                     >
                       <div className="space-y-3">
                         <div className="flex items-center justify-between gap-2">
@@ -823,8 +869,8 @@ export default function StudentHomePage() {
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {attempts.slice(0, 4).map((a) => (
                       <tr key={a.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
-                        <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100 max-w-[180px] truncate">
-                          {a.exam_title}
+                        <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100 max-w-[260px]">
+                          <span className="line-clamp-2 leading-snug">{a.exam_title}</span>
                         </td>
                         <td className="px-4 py-3 text-center">
                           <code className="font-mono bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded text-slate-700 dark:text-slate-300">
@@ -895,7 +941,7 @@ export default function StudentHomePage() {
               </div>
               <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
                 <div
-                  className="bg-blue-600 h-full rounded-full transition-all duration-500"
+                  className="bg-gradient-to-r from-[#0055B8] to-[#009FE3] h-full rounded-full transition-all duration-500"
                   style={{ width: `${stats.passRate}%` }}
                 />
               </div>
@@ -933,7 +979,7 @@ export default function StudentHomePage() {
                     key={idx}
                     className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 hover:border-slate-200 dark:hover:border-slate-700 transition-colors"
                   >
-                    <div className="font-semibold text-xs text-slate-900 dark:text-slate-100 line-clamp-1">
+                    <div className="font-semibold text-xs text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug">
                       {ev.title || ev.exam_title || 'Bài thi định kỳ'}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
@@ -988,6 +1034,47 @@ export default function StudentHomePage() {
               </div>
             )}
           </div>
+          {/* Widget 4: Animated CMC University Campus Highlights Carousel */}
+          <div className="rounded-2xl border border-[#CBE6FF] dark:border-[#1A355C] bg-gradient-to-b from-[#001F4A] to-[#00337A] text-white shadow-md shadow-[#0055B8]/15 p-3 space-y-3">
+            <CmcBannerCarousel
+              slides={CMC_SHOWCASE_SLIDES}
+              heightClass="h-36"
+              intervalMs={4800}
+              compact
+            />
+            <div className="px-1 pb-1 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <img
+                    src="/brand/cmc-icon.png"
+                    alt="CMC University"
+                    className="w-5 h-5 object-contain brightness-0 invert"
+                  />
+                  <span className="text-[11px] font-bold tracking-wider uppercase text-[#7CD4FF]">
+                    CUni Digital Exam
+                  </span>
+                </div>
+                <span className="w-2 h-2 rounded-full bg-[#38BDF8] animate-pulse" />
+              </div>
+              <p className="text-xs text-sky-100/90 leading-relaxed">
+                Hệ thống khảo thí số chuẩn đại học công nghệ CMC — lưu bài tự động, chấm điểm minh bạch và xem lại lịch sử bất cứ lúc nào.
+              </p>
+              <div className="pt-1 flex items-center gap-2">
+                <Link
+                  to="/schedule"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-[11px] font-semibold text-white transition-colors"
+                >
+                  Lịch thi tuần này &rarr;
+                </Link>
+                <Link
+                  to="/profile"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-transparent hover:bg-white/10 text-[11px] font-medium text-sky-200 transition-colors"
+                >
+                  Đổi bìa hồ sơ
+                </Link>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -996,7 +1083,7 @@ export default function StudentHomePage() {
         const modalLiveStatus = resolveLiveExamStatus(startingExam, startingExam.exam_status, nowMs);
         const canStartNow = modalLiveStatus === 'open';
         return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 p-6 shadow-xl border border-slate-200 dark:border-slate-800 space-y-4">
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Xác nhận vào phòng thi</h2>
             <div className="text-xs text-slate-600 dark:text-slate-300 space-y-2 bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-lg border border-slate-200 dark:border-slate-700">

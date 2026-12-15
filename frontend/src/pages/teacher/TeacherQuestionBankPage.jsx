@@ -5,6 +5,7 @@ import Spinner from '../../components/Spinner';
 import PaginationBar from '../../components/PaginationBar';
 import CreateExamModal from '../../components/CreateExamModal';
 import BulkQuestionImportModal from '../../components/BulkQuestionImportModal';
+import { PageBannerHeader } from '../../components/CmcBrand';
 import {
   OPTION_LABELS,
   DIFFICULTY_OPTIONS,
@@ -133,9 +134,9 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
                 {OPTION_LABELS.map((opt) => (
                   <label
                     key={opt}
-                    className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded border text-sm font-semibold transition-all ${
+                    className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded-lg border text-sm font-semibold transition-all ${
                       form.correct_option === opt
-                        ? 'border-indigo-600 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                        ? 'border-[#0055B8] bg-[#EBF5FF] text-[#0055B8] dark:bg-[#0055B8]/30 dark:text-[#56C8FF] dark:border-[#36B3FF]'
                         : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400'
                     }`}
                   >
@@ -273,9 +274,9 @@ function AddToDraftExamModal({ selectedIds, onAdded, onSwitchToCreateNew, onClos
                 return (
                   <label
                     key={ex.id}
-                    className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-all ${
+                    className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-all ${
                       checked
-                        ? 'border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/40'
+                        ? 'border-[#0055B8] bg-[#EBF5FF]/70 dark:bg-[#0055B8]/25 dark:border-[#36B3FF]'
                         : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
                     }`}
                   >
@@ -341,10 +342,10 @@ function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDele
 
   return (
     <div
-      className={`bg-white dark:bg-slate-900 rounded-xl border p-5 shadow-sm transition-all ${
+      className={`bg-white dark:bg-[#0B1628] rounded-2xl border p-5 shadow-sm transition-all duration-200 ${
         checked
-          ? 'border-indigo-500 ring-1 ring-indigo-500/30 bg-indigo-50/30 dark:bg-indigo-950/20 dark:border-indigo-600'
-          : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+          ? 'border-[#009FE3] ring-2 ring-[#009FE3]/25 bg-[#F0F8FF]/60 dark:bg-[#0E2444]/60 dark:border-[#36B3FF]'
+          : 'border-slate-200/90 dark:border-[#182A46] hover:border-[#7CC9FF] dark:hover:border-[#009FE3]/50 hover:shadow-md'
       }`}
     >
       <div className="flex items-start gap-3">
@@ -354,9 +355,9 @@ function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDele
             checked={checked}
             onChange={() => onToggleSelect(item.id)}
             aria-label={`Chọn câu hỏi ${index}`}
-            className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+            className="h-4 w-4 rounded border-slate-300 dark:border-[#2C4770] cursor-pointer"
           />
-          <span className="w-7 h-7 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs flex items-center justify-center">
+          <span className="w-7 h-7 rounded-lg bg-[#EBF5FF] dark:bg-[#13284A] text-[#0055B8] dark:text-[#56C8FF] font-bold text-xs flex items-center justify-center">
             {index}
           </span>
         </div>
@@ -367,11 +368,11 @@ function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDele
         >
           <div className="flex items-center gap-2 flex-wrap mb-2">
             {item.category && (
-              <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#EBF5FF] text-[#0055B8] border border-[#CBE6FF] dark:bg-[#0055B8]/30 dark:text-[#7CC9FF] dark:border-[#0072CE]/50">
                 {item.category}
               </span>
             )}
-            <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${diffMeta.badgeClass}`}>
+            <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${diffMeta.badgeClass}`}>
               {diffMeta.label}
             </span>
             <span className="text-xs text-slate-500 dark:text-slate-400">
@@ -379,31 +380,38 @@ function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDele
             </span>
           </div>
 
-          <p className="font-medium text-slate-900 dark:text-slate-100 mb-3 whitespace-pre-wrap">{item.prompt}</p>
+          <p className="font-semibold text-slate-900 dark:text-slate-100 mb-3 whitespace-pre-wrap leading-relaxed">{item.prompt}</p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {OPTION_LABELS.map((opt) => (
-              <div
-                key={opt}
-                className={`flex items-center gap-2 px-3 py-2 rounded border text-xs sm:text-sm ${
-                  item.correct_option === opt
-                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-300'
-                }`}
-              >
-                <span
-                  className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold flex-shrink-0 ${
-                    item.correct_option === opt ? 'bg-emerald-600 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+            {OPTION_LABELS.map((opt) => {
+              const isCorrect = item.correct_option === opt;
+              return (
+                <div
+                  key={opt}
+                  className={`flex items-start gap-2.5 px-3 py-2.5 rounded-xl border text-xs sm:text-sm transition-colors ${
+                    isCorrect
+                      ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950 font-semibold dark:bg-emerald-950/40 dark:border-emerald-700/80 dark:text-emerald-200'
+                      : 'bg-slate-50/80 border-slate-200/80 text-slate-700 dark:bg-[#0F1E36] dark:border-[#1E3354] dark:text-slate-300'
                   }`}
                 >
-                  {opt}
-                </span>
-                <span className="truncate">{item[`option_${opt.toLowerCase()}`]}</span>
-                {item.correct_option === opt && (
-                  <span className="ml-auto text-xs text-emerald-700 dark:text-emerald-300 font-medium flex-shrink-0">Đáp án đúng</span>
-                )}
-              </div>
-            ))}
+                  <span
+                    className={`w-5 h-5 mt-0.5 rounded-md flex items-center justify-center text-[11px] font-bold flex-shrink-0 ${
+                      isCorrect ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-200/90 dark:bg-[#1B3154] text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    {opt}
+                  </span>
+                  <div className="flex-1 min-w-0 leading-snug break-words">
+                    <span>{item[`option_${opt.toLowerCase()}`]}</span>
+                    {isCorrect && (
+                      <span className="inline-flex items-center gap-1 ml-2 align-middle px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/25 dark:text-emerald-300 whitespace-nowrap">
+                        ✓ Đáp án đúng
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
@@ -411,7 +419,7 @@ function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDele
           <button
             type="button"
             onClick={() => onEdit(item)}
-            className="btn-secondary btn-sm text-slate-700 dark:text-slate-200"
+            className="btn-secondary btn-sm"
           >
             Sửa
           </button>
@@ -428,7 +436,7 @@ function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDele
             <button
               type="button"
               onClick={() => setConfirming(true)}
-              className="btn-secondary btn-sm text-red-600 hover:bg-red-50 hover:border-red-200"
+              className="btn-danger-outline btn-sm"
             >
               Xóa
             </button>
@@ -625,48 +633,54 @@ export default function TeacherQuestionBankPage() {
         </div>
       )}
 
-      <div className="flex items-start justify-between gap-4 flex-wrap mb-5">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">Kho câu hỏi</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Lưu trữ câu hỏi theo chủ đề &amp; độ khó. Tích chọn các câu hỏi bất kỳ để tạo đề thi mới hoặc đưa thẳng vào đề nháp.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <button type="button" onClick={() => setShowBulkModal(true)} className="btn-secondary btn-sm">
-            Dán nhanh nhiều câu
-          </button>
-          <button type="button" onClick={() => setShowCreateModal(true)} className="btn-primary btn-sm">
-            + Thêm câu hỏi
-          </button>
-          {items.length > 0 && (
-            <div className="relative" onClick={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                onClick={() => setShowToolsMenu((prev) => !prev)}
-                className="btn-secondary btn-sm px-2.5"
-                aria-label="Công cụ khác"
-                title="Công cụ khác"
-              >
-                ⋯
+      <div className="mb-5">
+        <PageBannerHeader
+          eyebrow="CMC UNIVERSITY · TÁI SỬ DỤNG CÂU HỎI"
+          title="Kho câu hỏi"
+          description="Lưu trữ, phân loại theo chủ đề & độ khó. Tích chọn các câu hỏi bất kỳ để tạo đề thi mới hoặc đưa nhanh vào đề nháp."
+          icon={
+            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.85}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6.429 9.75L2.25 12l4.179 2.25m0-4.5l5.571 3 5.571-3m-11.142 0L2.25 7.5 12 2.25l9.75 5.25-4.179 2.25m0 0L21.75 12l-4.179 2.25m0 0l4.179 2.25L12 21.75 2.25 16.5l4.179-2.25m11.142 0l-5.571 3-5.571-3" />
+            </svg>
+          }
+          actions={
+            <>
+              <button type="button" onClick={() => setShowBulkModal(true)} className="btn-secondary btn-sm">
+                Dán nhanh nhiều câu
               </button>
-              {showToolsMenu && (
-                <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-lg py-1.5 z-30 text-xs">
+              <button type="button" onClick={() => setShowCreateModal(true)} className="btn-primary btn-sm">
+                + Thêm câu hỏi
+              </button>
+              {items.length > 0 && (
+                <div className="relative" onClick={(e) => e.stopPropagation()}>
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowToolsMenu(false);
-                      handleCopyJSON();
-                    }}
-                    className="w-full text-left px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium"
+                    onClick={() => setShowToolsMenu((prev) => !prev)}
+                    className="btn-secondary btn-sm px-2.5"
+                    aria-label="Công cụ khác"
+                    title="Công cụ khác"
                   >
-                    Sao chép dữ liệu JSON (nâng cao)
+                    ⋯
                   </button>
+                  {showToolsMenu && (
+                    <div className="absolute right-0 mt-1.5 w-64 rounded-xl bg-white dark:bg-[#0B1628] border border-slate-200 dark:border-[#182A46] shadow-xl py-1.5 z-30 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowToolsMenu(false);
+                          handleCopyJSON();
+                        }}
+                        className="w-full text-left px-3.5 py-2 hover:bg-[#F0F8FF] dark:hover:bg-[#102038] text-slate-700 dark:text-slate-200 font-medium whitespace-nowrap"
+                      >
+                        Sao chép dữ liệu JSON (nâng cao)
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
-          )}
-        </div>
+            </>
+          }
+        />
       </div>
 
       {/* Live Filters + Category Quick Chips */}
@@ -735,8 +749,8 @@ export default function TeacherQuestionBankPage() {
               }}
               className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
                 selectedCategory === ''
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700'
+                  ? 'bg-[#0055B8] text-white shadow-sm'
+                  : 'bg-slate-100 dark:bg-[#13223A] text-slate-600 dark:text-slate-300 hover:bg-[#EBF5FF] hover:text-[#0055B8] dark:hover:bg-[#182F52]'
               }`}
             >
               Tất cả
@@ -751,8 +765,8 @@ export default function TeacherQuestionBankPage() {
                 }}
                 className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
                   selectedCategory === cat
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700'
+                    ? 'bg-[#0055B8] text-white shadow-sm'
+                    : 'bg-slate-100 dark:bg-[#13223A] text-slate-600 dark:text-slate-300 hover:bg-[#EBF5FF] hover:text-[#0055B8] dark:hover:bg-[#182F52]'
                 }`}
               >
                 {cat}
@@ -769,7 +783,7 @@ export default function TeacherQuestionBankPage() {
             <button
               type="button"
               onClick={toggleSelectCurrentPage}
-              className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline"
+              className="text-[#0055B8] dark:text-[#56C8FF] font-semibold hover:underline"
             >
               {allCurrentPageSelected ? 'Bỏ chọn trang này' : 'Chọn tất cả trang này'}
             </button>
@@ -840,18 +854,18 @@ export default function TeacherQuestionBankPage() {
         </>
       )}
 
-      {/* Floating Bottom Action Bar for 2-Way Reuse */}
+      {/* Floating Bottom Action Bar for 2-Way Reuse (Light & Dark Adaptive) */}
       {selectedIds.size > 0 && (
         <div className="fixed bottom-4 left-4 right-4 md:left-[17rem] z-40">
-          <div className="max-w-4xl mx-auto rounded-xl bg-slate-900 dark:bg-slate-800 text-white shadow-2xl border border-slate-700 px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+          <div className="max-w-4xl mx-auto rounded-2xl bg-white/95 dark:bg-[#0B2245]/95 backdrop-blur-md text-slate-900 dark:text-white shadow-2xl shadow-[#0055B8]/15 dark:shadow-[#00163A]/50 border border-[#7CC9FF] dark:border-[#009FE3]/50 px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-3">
-              <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-md bg-indigo-600 text-white text-xs font-bold">
+              <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-lg bg-[#0055B8] dark:bg-[#009FE3] text-white text-xs font-bold shadow-sm">
                 {selectedIds.size} câu đã chọn
               </span>
               <button
                 type="button"
                 onClick={() => setSelectedIds(new Set())}
-                className="text-xs text-slate-300 hover:text-white underline"
+                className="text-xs font-semibold text-slate-600 hover:text-rose-600 dark:text-sky-200 dark:hover:text-white underline"
               >
                 Bỏ chọn
               </button>
@@ -860,14 +874,14 @@ export default function TeacherQuestionBankPage() {
               <button
                 type="button"
                 onClick={() => setShowAddToDraftModal(true)}
-                className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-700 hover:bg-slate-600 text-white transition-colors"
+                className="btn-secondary btn-sm"
               >
                 Đưa vào đề nháp...
               </button>
               <button
                 type="button"
                 onClick={() => setShowCreateExamFromBankModal(true)}
-                className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm transition-colors"
+                className="btn-primary btn-sm"
               >
                 + Tạo đề mới từ {selectedIds.size} câu này
               </button>

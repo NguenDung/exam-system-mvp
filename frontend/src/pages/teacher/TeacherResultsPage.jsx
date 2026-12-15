@@ -4,6 +4,7 @@ import { getServerNowMs } from '../../api/axios';
 import { teacherAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 import TeacherAttemptDetailModal from '../../components/TeacherAttemptDetailModal';
+import { PageBannerHeader } from '../../components/CmcBrand';
 
 function StatCard({ label, value }) {
   return (
@@ -216,26 +217,40 @@ export default function TeacherResultsPage() {
   const completedCount = data.stats?.completed ?? results.filter((r) => r.status === 'completed').length;
 
   return (
-    <div>
-      {/* Header */}
-      <div className="flex items-start gap-4 mb-6 flex-wrap">
-        <button onClick={() => navigate(`/teacher/exams/${id}`)} className="btn-secondary btn-sm mt-0.5">
-          Quay lại đề thi
+    <div className="space-y-5">
+      <div>
+        <button
+          type="button"
+          onClick={() => navigate(`/teacher/exams/${id}`)}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline"
+        >
+          <span>&larr;</span>
+          <span>Quay lại chi tiết đề thi</span>
         </button>
-        <div className="flex-1">
-          <h1 className="text-xl font-bold text-slate-900">{exam.title}</h1>
-        </div>
-        <div className="flex gap-2 flex-wrap">
-          <button
-            onClick={handleExportCSV}
-            disabled={exportingCSV}
-            className="btn-secondary btn-sm"
-          >
-            {exportingCSV ? 'Đang xuất CSV...' : 'Xuất CSV'}
-          </button>
-          <button onClick={fetchResults} className="btn-secondary btn-sm">Làm mới</button>
-        </div>
       </div>
+
+      <PageBannerHeader
+        eyebrow="CMC UNIVERSITY · THỐNG KÊ KẾT QUẢ"
+        title={exam.title}
+        description="Tổng hợp điểm số, số câu đúng/sai, cảnh báo vi phạm và thao tác hiệu chỉnh bài làm của sinh viên."
+        icon={
+          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.85}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+          </svg>
+        }
+        actions={
+          <>
+            <button
+              onClick={handleExportCSV}
+              disabled={exportingCSV}
+              className="btn-secondary btn-sm"
+            >
+              {exportingCSV ? 'Đang xuất CSV...' : 'Xuất CSV'}
+            </button>
+            <button onClick={fetchResults} className="btn-primary btn-sm">Làm mới</button>
+          </>
+        }
+      />
 
       {feedbackMsg && (
         <div className="mb-4 rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">
@@ -271,84 +286,90 @@ export default function TeacherResultsPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-left text-slate-600 dark:text-slate-300">
-                  <th className="px-5 py-3 font-semibold">STT</th>
-                  <th className="px-5 py-3 font-semibold">Họ và tên</th>
-                  <th className="px-5 py-3 font-semibold">Email</th>
-                  <th className="px-5 py-3 font-semibold text-center">Điểm số</th>
-                  <th className="px-5 py-3 font-semibold text-center">Đúng</th>
-                  <th className="px-5 py-3 font-semibold text-center">Sai / Trống</th>
-                  <th className="px-5 py-3 font-semibold text-center">Trạng thái</th>
-                  <th className="px-5 py-3 font-semibold text-center">Vi phạm</th>
-                  <th className="px-5 py-3 font-semibold">Ghi chú</th>
-                  <th className="px-5 py-3 font-semibold text-right">Thao tác</th>
+                <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-left text-slate-600 dark:text-slate-300 text-xs uppercase tracking-wider">
+                  <th className="px-3.5 py-3 font-semibold whitespace-nowrap w-10">STT</th>
+                  <th className="px-3.5 py-3 font-semibold">Thí sinh</th>
+                  <th className="px-3.5 py-3 font-semibold text-center whitespace-nowrap">Điểm số</th>
+                  <th className="px-3.5 py-3 font-semibold text-center whitespace-nowrap">Đúng / Sai</th>
+                  <th className="px-3.5 py-3 font-semibold text-center whitespace-nowrap">Trạng thái</th>
+                  <th className="px-3.5 py-3 font-semibold text-center whitespace-nowrap">Vi phạm</th>
+                  <th className="px-3.5 py-3 font-semibold">Ghi chú</th>
+                  <th className="px-3.5 py-3 font-semibold text-right whitespace-nowrap">Thao tác</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {results.map((r, i) => (
                   <tr key={r.attempt_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors">
-                    <td className="px-5 py-3.5 text-slate-400 font-mono">{i + 1}</td>
-                    <td className="px-5 py-3.5 font-medium text-slate-900">{r.full_name}</td>
-                    <td className="px-5 py-3.5 text-slate-500">{r.email}</td>
-                    <td className="px-5 py-3.5 text-center">
-                      <span className="font-bold text-slate-900">
+                    <td className="px-3.5 py-3 text-slate-400 font-mono text-xs">{i + 1}</td>
+                    <td className="px-3.5 py-3 min-w-[175px]">
+                      <div className="font-semibold text-slate-900 dark:text-slate-100 leading-snug">{r.full_name}</div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[210px]">{r.email}</div>
+                    </td>
+                    <td className="px-3.5 py-3 text-center whitespace-nowrap">
+                      <span className="font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
                         {r.status === 'completed' ? Number(r.score).toFixed(2) : '—'}
                       </span>
                     </td>
-                    <td className="px-5 py-3.5 text-center text-emerald-700 font-medium">
-                      {r.correct_count}
+                    <td className="px-3.5 py-3 text-center whitespace-nowrap tabular-nums text-xs font-semibold">
+                      <span className="text-emerald-700 dark:text-emerald-400">{r.correct_count}</span>
+                      <span className="text-slate-400 mx-1">/</span>
+                      <span className="text-rose-600 dark:text-rose-400">{r.wrong_count}</span>
                     </td>
-                    <td className="px-5 py-3.5 text-center text-red-600 font-medium">
-                      {r.wrong_count}
-                    </td>
-                    <td className="px-5 py-3.5 text-center">
-                      <span className={`px-2.5 py-0.5 rounded text-xs font-semibold ${r.status === 'completed' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'
-                        }`}>
+                    <td className="px-3.5 py-3 text-center whitespace-nowrap">
+                      <span
+                        className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${
+                          r.status === 'completed'
+                            ? 'bg-[#EBF5FF] text-[#0055B8] border border-[#CBE6FF] dark:bg-[#0055B8]/30 dark:text-[#7CC9FF] dark:border-[#0072CE]/50'
+                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                        }`}
+                      >
                         {r.status === 'completed' ? 'Đã nộp' : 'Đang làm'}
                       </span>
                     </td>
-                    <td className="px-5 py-3.5 text-center">
+                    <td className="px-3.5 py-3 text-center whitespace-nowrap">
                       {r.violation_count >= 3 ? (
-                        <span className="px-2.5 py-0.5 rounded text-xs font-bold bg-red-100 text-red-800 border border-red-200">
+                        <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800 whitespace-nowrap">
                           {r.violation_count} (Đình chỉ)
                         </span>
                       ) : r.violation_count > 0 ? (
-                        <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                        <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800 whitespace-nowrap">
                           {r.violation_count}
                         </span>
                       ) : (
                         <span className="text-slate-400 text-xs">0</span>
                       )}
                     </td>
-                    <td className="px-5 py-3.5 text-slate-500 text-xs max-w-xs truncate">
+                    <td className="px-3.5 py-3 text-slate-500 dark:text-slate-400 text-xs max-w-[180px] truncate" title={r.teacher_note || ''}>
                       {r.teacher_note || '—'}
                     </td>
-                    <td className="px-5 py-3.5 text-right whitespace-nowrap space-x-2">
-                      <button
-                        onClick={() => setViewingAttemptId(r.attempt_id)}
-                        className="btn-secondary btn-sm text-xs py-1 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
-                      >
-                        Xem bài làm
-                      </button>
-                      {r.status === 'completed' && (
+                    <td className="px-3.5 py-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
                         <button
-                          onClick={() => setEditingAttempt(r)}
-                          className="btn-secondary btn-sm text-xs py-1"
+                          onClick={() => setViewingAttemptId(r.attempt_id)}
+                          className="btn-secondary btn-sm text-xs py-1 px-2.5 text-[#0055B8] dark:text-[#56C8FF]"
                         >
-                          Sửa điểm
+                          Xem bài làm
                         </button>
-                      )}
-                      <button
-                        onClick={() => {
-                          setResetError('');
-                          setResettingAttempt(r);
-                        }}
-                        disabled={isExamEnded}
-                        title={isExamEnded ? 'Kỳ thi đã kết thúc, không thể xóa lượt thi' : 'Xóa lượt thi để cho sinh viên thi lại'}
-                        className="btn-secondary btn-sm text-xs py-1 text-red-600 hover:bg-red-50 hover:border-red-200 disabled:opacity-40 disabled:cursor-not-allowed"
-                      >
-                        Cho thi lại
-                      </button>
+                        {r.status === 'completed' && (
+                          <button
+                            onClick={() => setEditingAttempt(r)}
+                            className="btn-secondary btn-sm text-xs py-1 px-2.5"
+                          >
+                            Sửa điểm
+                          </button>
+                        )}
+                        <button
+                          onClick={() => {
+                            setResetError('');
+                            setResettingAttempt(r);
+                          }}
+                          disabled={isExamEnded}
+                          title={isExamEnded ? 'Kỳ thi đã kết thúc, không thể xóa lượt thi' : 'Xóa lượt thi để cho sinh viên thi lại'}
+                          className="btn-danger-outline btn-sm text-xs py-1 px-2.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          Cho thi lại
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { studentAPI, fetchAllPages } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
+import { PageBannerHeader } from '../../components/CmcBrand';
 
 // Map 10-point score to Vietnamese university credit letter grade and 4.0 GPA scale.
 function calculateScale(score10) {
@@ -250,18 +251,17 @@ export default function StudentGradesPage() {
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200 dark:border-slate-800">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
-            Bảng Điểm &amp; Học Bạ Sinh Viên
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Dữ liệu kết quả khảo thí thực tế từ cơ sở dữ liệu hệ thống &middot; Thang điểm 4 và Thang điểm 10
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5">
+      {/* CMC Branded Page Banner Header */}
+      <PageBannerHeader
+        eyebrow="CMC UNIVERSITY · HỌC BẠ & TÍCH LŨY"
+        title="Bảng Điểm & Học Bạ Sinh Viên"
+        description="Dữ liệu kết quả khảo thí thực tế từ cơ sở dữ liệu hệ thống · Quy đổi tự động thang điểm 4 và thang điểm 10."
+        icon={
+          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.85}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+          </svg>
+        }
+        actions={
           <button
             onClick={handlePrint}
             className="btn-secondary btn-sm flex items-center gap-1.5"
@@ -272,8 +272,8 @@ export default function StudentGradesPage() {
             </svg>
             <span>In bảng điểm</span>
           </button>
-        </div>
-      </div>
+        }
+      />
 
       {loading ? (
         <div className="flex justify-center py-20"><Spinner size="lg" /></div>
@@ -490,7 +490,7 @@ export default function StudentGradesPage() {
                                   height={phHeight}
                                   rx="6"
                                   strokeDasharray="4 4"
-                                  className="stroke-slate-300 dark:stroke-slate-600 fill-slate-100/40 dark:fill-slate-800/40"
+                                  className="stroke-slate-300 dark:stroke-slate-600 fill-slate-50 dark:fill-[#0F1E36]"
                                   strokeWidth="1.5"
                                 />
                                 <text

@@ -10,7 +10,7 @@ export default function ThemeToggle({ className = '' }) {
       onClick={toggleTheme}
       aria-label={isDark ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'}
       title={isDark ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
-      className={`p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 transition-colors ${className}`}
+      className={`p-2 rounded-xl border border-slate-200/90 bg-white/90 text-slate-600 hover:text-[#0055B8] hover:border-[#7CC9FF] hover:bg-[#F0F8FF] dark:border-[#1E3A63] dark:bg-[#0F2342]/90 dark:text-amber-300 dark:hover:text-amber-200 dark:hover:border-[#36B3FF] dark:hover:bg-[#16315B] shadow-sm transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#009FE3]/50 ${className}`}
     >
       {isDark ? (
         <svg

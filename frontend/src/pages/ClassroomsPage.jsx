@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { classroomAPI } from '../api/endpoints';
 import PaginationBar from '../components/PaginationBar';
+import { PageBannerHeader, CmcBannerPattern } from '../components/CmcBrand';
+import { getClassBannerGradient } from '../utils/classTheme';
 
 export default function ClassroomsPage() {
   const { user } = useAuth();
@@ -157,28 +159,30 @@ export default function ClassroomsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-            {isTeacher ? 'Quản lý Lớp học' : 'Lớp học của tôi'}
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            {isTeacher
-              ? 'Tổ chức sinh viên theo lớp học phần, cấp phát mã tham gia và gán đề thi theo lớp.'
-              : 'Danh sách các lớp học phần bạn đã tham gia để làm bài kiểm tra và theo dõi đề thi.'}
-          </p>
-        </div>
-        <div>
-          {isTeacher ? (
+      {/* CMC Page Banner Header */}
+      <PageBannerHeader
+        eyebrow="CMC UNIVERSITY · HỌC PHẦN"
+        title={isTeacher ? 'Lớp học phần' : 'Lớp học của tôi'}
+        description={
+          isTeacher
+            ? 'Tổ chức sinh viên theo lớp học phần, cấp phát mã tham gia và gán đề thi theo từng lớp.'
+            : 'Danh sách các lớp học phần bạn đã tham gia để làm bài kiểm tra và theo dõi đề thi.'
+        }
+        icon={
+          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.85}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M4.26 10.147a60.436 60.436 0 00-.491 6.347A48.627 48.627 0 0112 20.904a48.627 48.627 0 018.232-4.41 60.46 60.46 0 00-.491-6.347m-15.482 0a50.57 50.57 0 00-2.658-.813A59.905 59.905 0 0112 3.493a59.902 59.902 0 0110.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.697 50.697 0 0112 13.489a50.702 50.702 0 017.74-3.342" />
+          </svg>
+        }
+        actions={
+          isTeacher ? (
             <button
               onClick={() => {
                 setModalError('');
                 setShowCreateModal(true);
               }}
-              className="btn-primary text-sm font-semibold px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700"
+              className="btn-primary"
             >
-              Tạo lớp học mới
+              + Tạo lớp học mới
             </button>
           ) : (
             <button
@@ -186,13 +190,13 @@ export default function ClassroomsPage() {
                 setModalError('');
                 setShowJoinModal(true);
               }}
-              className="btn-primary text-sm font-semibold px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700"
+              className="btn-primary"
             >
-              Tham gia lớp học
+              + Tham gia lớp học
             </button>
-          )}
-        </div>
-      </div>
+          )
+        }
+      />
 
       {error && (
         <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-md">
@@ -220,94 +224,131 @@ export default function ClassroomsPage() {
       ) : (
         <>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {classes.map((cls) => (
-            <div
-              key={cls.id}
-              className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition-all"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-3 mb-2">
-                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 leading-snug line-clamp-1">
-                    {cls.name}
-                  </h3>
-                  <div className="flex items-center gap-1.5 flex-shrink-0">
-                    <span className="font-mono text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded">
-                      {cls.code}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyCode(cls.code)}
-                      className="text-xs text-slate-500 hover:text-slate-800 p-1 rounded hover:bg-slate-100"
-                      title="Sao chép mã lớp"
-                    >
-                      {copiedCode === cls.code ? (
-                        <span className="text-emerald-600 font-medium text-[11px]">Đã chép</span>
-                      ) : (
-                        <span className="text-[11px] font-medium underline">Chép</span>
+          {classes.map((cls) => {
+            const coverGradient = getClassBannerGradient(cls.code || cls.id);
+            return (
+              <div
+                key={cls.id}
+                className="group bg-white dark:bg-[#0B1628] rounded-2xl border border-slate-200/90 dark:border-[#182A46] shadow-sm flex flex-col justify-between overflow-hidden hover:border-[#7CC9FF] dark:hover:border-[#009FE3]/60 hover:shadow-xl hover:shadow-[#0055B8]/10 hover:-translate-y-1 transition-all duration-300"
+              >
+                {/* Google Classroom x CMC Animated Gradient Cover Banner */}
+                <div>
+                  <div
+                    onClick={() => navigate(`/classes/${cls.id}`)}
+                    className={`relative min-h-[7.75rem] bg-gradient-to-br ${coverGradient} animate-cmc-gradient p-4 flex flex-col justify-between gap-2 cursor-pointer overflow-hidden`}
+                  >
+                    <CmcBannerPattern showWatermark animated />
+                    <div className="relative z-10 flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-bold bg-white/20 backdrop-blur-md text-white border border-white/25 px-2.5 py-0.5 rounded-full">
+                        {cls.code}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleCopyCode(cls.code);
+                        }}
+                        className="text-[11px] font-semibold bg-white/15 hover:bg-white/25 backdrop-blur-md text-white border border-white/20 px-2 py-0.5 rounded-md transition-colors"
+                        title="Sao chép mã lớp"
+                      >
+                        {copiedCode === cls.code ? '✓ Đã chép' : 'Chép mã'}
+                      </button>
+                    </div>
+                    <div className="relative z-10">
+                      <h3 className="text-base font-extrabold text-white leading-snug line-clamp-2 group-hover:underline drop-shadow-sm">
+                        {cls.name}
+                      </h3>
+                      {!isTeacher && cls.teacher_name && (
+                        <p className="text-[11px] text-sky-100/90 font-medium truncate mt-0.5">
+                          GV: {cls.teacher_name}
+                        </p>
                       )}
-                    </button>
+                    </div>
+                  </div>
+
+                  <div className="p-4 pb-3">
+                    <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 min-h-[32px]">
+                      {cls.description || 'Chưa có mô tả cho lớp học phần này.'}
+                    </p>
+
+                    <div className="flex items-center gap-4 text-xs text-slate-600 dark:text-slate-400 pt-3 mt-3 border-t border-slate-100 dark:border-[#182A46]">
+                      <div className="flex items-center gap-1">
+                        <span className="font-bold text-[#0055B8] dark:text-[#56C8FF]">{cls.member_count}</span> sinh viên
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span className="font-bold text-[#0055B8] dark:text-[#56C8FF]">{cls.exam_count}</span> đề thi
+                      </div>
+                      <div className="text-slate-400 text-[11px] ml-auto">
+                        {new Date(cls.created_at).toLocaleDateString('vi-VN')}
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                {!isTeacher && cls.teacher_name && (
-                  <p className="text-xs text-slate-600 mb-2 font-medium">
-                    Giảng viên: <span className="text-slate-900">{cls.teacher_name}</span>
-                  </p>
-                )}
+                <div className="px-4 py-3 bg-slate-50/70 dark:bg-[#091222] border-t border-slate-100 dark:border-[#182A46] flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/classes/${cls.id}`)}
+                    className="btn-primary btn-sm"
+                  >
+                    Vào lớp học &rarr;
+                  </button>
 
-                <p className="text-xs text-slate-500 line-clamp-2 min-h-[32px] mb-4">
-                  {cls.description || 'Không có mô tả cho lớp học này.'}
-                </p>
-
-                <div className="flex items-center gap-4 text-xs text-slate-600 pt-3 border-t border-slate-100">
-                  <div>
-                    <span className="font-bold text-slate-900">{cls.member_count}</span> sinh viên
-                  </div>
-                  <div>
-                    <span className="font-bold text-slate-900">{cls.exam_count}</span> đề thi
-                  </div>
-                  <div className="text-slate-400 text-[11px] ml-auto">
-                    {new Date(cls.created_at).toLocaleDateString('vi-VN')}
-                  </div>
+                  {isTeacher && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModalError('');
+                          setEditingClass(cls);
+                          setEditName(cls.name);
+                          setEditDesc(cls.description || '');
+                        }}
+                        className="text-xs text-slate-600 dark:text-slate-300 hover:text-[#0055B8] dark:hover:text-[#56C8FF] font-semibold"
+                      >
+                        Sửa
+                      </button>
+                      <span className="text-slate-300 dark:text-slate-700">|</span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteClass(cls)}
+                        className="text-xs text-rose-600 dark:text-rose-400 hover:underline font-semibold"
+                      >
+                        Xóa
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
+            );
+          })}
 
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => navigate(`/classes/${cls.id}`)}
-                  className="btn-primary text-xs font-semibold px-3 py-1.5 bg-indigo-600 text-white rounded hover:bg-indigo-700"
-                >
-                  Vào lớp học
-                </button>
-
-                {isTeacher && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setModalError('');
-                        setEditingClass(cls);
-                        setEditName(cls.name);
-                        setEditDesc(cls.description || '');
-                      }}
-                      className="text-xs text-slate-600 hover:text-indigo-600 font-medium"
-                    >
-                      Sửa
-                    </button>
-                    <span className="text-slate-300">|</span>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteClass(cls)}
-                      className="text-xs text-red-600 hover:text-red-800 font-medium"
-                    >
-                      Xóa
-                    </button>
-                  </div>
-                )}
-              </div>
+          {/* Balanced Quick-Action Card */}
+          <button
+            type="button"
+            onClick={() => {
+              setModalError('');
+              if (isTeacher) setShowCreateModal(true);
+              else setShowJoinModal(true);
+            }}
+            className="group min-h-[240px] rounded-2xl border-2 border-dashed border-[#B6DCFF] dark:border-[#1E3A63] bg-gradient-to-br from-[#F4FAFF] to-white dark:from-[#09182E] dark:to-[#0B1628] hover:border-[#009FE3] dark:hover:border-[#36B3FF] hover:shadow-lg hover:shadow-[#0055B8]/10 hover:-translate-y-1 transition-all duration-300 p-6 flex flex-col items-center justify-center text-center gap-3"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[#EBF5FF] dark:bg-[#13284A] border border-[#CBE6FF] dark:border-[#1E3F73] text-[#0055B8] dark:text-[#56C8FF] flex items-center justify-center group-hover:scale-110 group-hover:bg-[#0055B8] group-hover:text-white transition-all duration-300 shadow-sm">
+              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+              </svg>
             </div>
-          ))}
+            <div>
+              <div className="text-sm font-bold text-[#002B5C] dark:text-slate-100 group-hover:text-[#0055B8] dark:group-hover:text-[#56C8FF] transition-colors">
+                {isTeacher ? 'Tạo lớp học phần mới' : 'Tham gia lớp học bằng mã'}
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-[220px] leading-relaxed">
+                {isTeacher
+                  ? 'Khởi tạo không gian lớp mới để quản lý sinh viên, giao đề thi và sổ điểm.'
+                  : 'Nhập mã lớp do giảng viên cung cấp để đồng bộ đề thi và lịch thi ngay.'}
+              </p>
+            </div>
+          </button>
         </div>
         <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel="lớp học" loading={loading} />
         </>

@@ -4,6 +4,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { classroomAPI, directoryAPI } from '../api/endpoints';
 import { getServerNowMs } from '../api/axios';
 import CreateExamModal from '../components/CreateExamModal';
+import { CmcBannerPattern } from '../components/CmcBrand';
+import { getClassBannerGradient } from '../utils/classTheme';
 
 export default function ClassDetailPage() {
   const { id } = useParams();
@@ -314,69 +316,66 @@ export default function ClassDetailPage() {
         </div>
       )}
 
-      {/* Class Overview Header */}
-      <div className="bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
+      {/* CMC Classroom Animated Hero Cover Banner */}
+      <div
+        className={`group relative overflow-hidden rounded-2xl bg-gradient-to-br ${getClassBannerGradient(classData?.code || classData?.id)} animate-cmc-gradient text-white p-6 shadow-xl shadow-[#0055B8]/20 border border-white/15 space-y-4 animate-fade-in`}
+      >
+        <CmcBannerPattern showWatermark animated />
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 border-b border-white/15 pb-4">
           <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
-                {classData?.name}
-              </h1>
-              <div className="flex items-center gap-1.5">
-                <span className="font-mono text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-0.5 rounded">
-                  {classData?.code}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleCopyCode}
-                  className="text-xs text-slate-500 hover:text-slate-800 p-1 rounded hover:bg-slate-100"
-                  title="Sao chép mã lớp"
-                >
-                  {copiedCode ? (
-                    <span className="text-emerald-600 font-medium text-[11px]">Đã chép</span>
-                  ) : (
-                    <span className="text-[11px] font-medium underline">Chép</span>
-                  )}
-                </button>
-              </div>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="font-mono text-xs font-bold bg-white/20 backdrop-blur-md text-white border border-white/25 px-2.5 py-0.5 rounded-full">
+                {classData?.code}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                className="text-[11px] font-semibold bg-white/15 hover:bg-white/25 backdrop-blur-md text-white border border-white/20 px-2.5 py-0.5 rounded-md transition-colors"
+                title="Sao chép mã lớp"
+              >
+                {copiedCode ? '✓ Đã chép mã lớp' : 'Sao chép mã lớp'}
+              </button>
             </div>
-            <p className="text-sm text-slate-600 mt-2 max-w-2xl">
-              {classData?.description || 'Chưa có mô tả cho lớp học này.'}
+            <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight mt-2.5">
+              {classData?.name}
+            </h1>
+            <p className="text-xs sm:text-sm text-sky-100/90 mt-1.5 max-w-2xl leading-relaxed">
+              {classData?.description || 'Chưa có mô tả cho lớp học phần này.'}
             </p>
           </div>
 
-          {/* Teacher Info Card */}
+          {/* Glass Teacher Info Card */}
           {teacher && (
-            <div className="bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center gap-3 min-w-[240px]">
+            <div className="bg-white/15 backdrop-blur-md p-3.5 rounded-xl border border-white/20 flex items-center gap-3 min-w-[240px]">
               {teacher.avatar_url ? (
                 <img
                   src={teacher.avatar_url}
                   alt={teacher.full_name}
-                  className="w-10 h-10 rounded-full object-cover border border-slate-300"
+                  className="w-10 h-10 rounded-full object-cover border border-white/40"
                 />
               ) : (
-                <div className="w-10 h-10 rounded-full bg-slate-800 text-white flex items-center justify-center font-bold text-sm">
+                <div className="w-10 h-10 rounded-full bg-white/25 border border-white/30 text-white flex items-center justify-center font-bold text-sm">
                   {teacherInitial}
                 </div>
               )}
               <div className="min-w-0">
-                <span className="text-[10px] uppercase font-bold text-slate-500">Giảng viên phụ trách</span>
-                <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">{teacher.full_name}</h4>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{teacher.email}</p>
+                <span className="text-[10px] uppercase font-bold tracking-wider text-sky-200">Giảng viên phụ trách</span>
+                <h4 className="text-xs font-bold text-white truncate">{teacher.full_name}</h4>
+                <p className="text-[11px] text-sky-100/80 truncate">{teacher.email}</p>
               </div>
             </div>
           )}
         </div>
 
-        {/* Stats */}
-        <div className="flex items-center gap-6 text-xs text-slate-600 dark:text-slate-400">
+        {/* Glass Stats Strip */}
+        <div className="relative z-10 flex items-center gap-6 text-xs text-sky-100/90 flex-wrap">
           <div>
-            Số lượng sinh viên: <span className="font-bold text-slate-900 dark:text-slate-100">{members.length}</span>
+            Sinh viên: <span className="font-extrabold text-white">{members.length}</span>
           </div>
           <div>
-            Số đề thi phân bổ: <span className="font-bold text-slate-900 dark:text-slate-100">{exams.length}</span>
+            Đề thi phân bổ: <span className="font-extrabold text-white">{exams.length}</span>
           </div>
-          <div className="text-slate-400">
+          <div className="text-sky-200/80">
             Ngày thành lập: {new Date(classData?.created_at).toLocaleDateString('vi-VN')}
           </div>
         </div>
@@ -389,8 +388,8 @@ export default function ClassDetailPage() {
             onClick={() => setActiveTab('members')}
             className={`pb-3 text-sm font-semibold border-b-2 transition-colors ${
               activeTab === 'members'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                ? 'border-[#0055B8] text-[#0055B8] dark:border-[#36B3FF] dark:text-[#36B3FF]'
+                : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
             Danh sách thành viên ({members.length})
@@ -399,8 +398,8 @@ export default function ClassDetailPage() {
             onClick={() => setActiveTab('exams')}
             className={`pb-3 text-sm font-semibold border-b-2 transition-colors ${
               activeTab === 'exams'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                ? 'border-[#0055B8] text-[#0055B8] dark:border-[#36B3FF] dark:text-[#36B3FF]'
+                : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
             Đề thi lớp học ({exams.length})
@@ -410,7 +409,7 @@ export default function ClassDetailPage() {
               onClick={() => setActiveTab('gradebook')}
               className={`pb-3 text-sm font-semibold border-b-2 transition-colors ${
                 activeTab === 'gradebook'
-                  ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
+                  ? 'border-[#0055B8] text-[#0055B8] dark:border-[#36B3FF] dark:text-[#36B3FF]'
                   : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
@@ -440,7 +439,7 @@ export default function ClassDetailPage() {
                 setAddTab('pick');
                 setShowAddModal(true);
               }}
-              className="btn-primary text-xs font-semibold px-3 py-1.5 bg-indigo-600 text-white rounded hover:bg-indigo-700"
+              className="btn-primary btn-sm"
             >
               + Thêm sinh viên
             </button>
@@ -449,7 +448,7 @@ export default function ClassDetailPage() {
             <button
               type="button"
               onClick={() => setShowCreateExamModal(true)}
-              className="btn-primary text-xs font-semibold px-3 py-1.5 bg-indigo-600 text-white rounded hover:bg-indigo-700"
+              className="btn-primary btn-sm"
             >
               + Tạo đề cho lớp này
             </button>
@@ -686,13 +685,15 @@ export default function ClassDetailPage() {
                   <div className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
                     Biên độ điểm số
                   </div>
-                  <div className="mt-2 flex items-baseline gap-2">
-                    <span className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">
-                      {Number(gradebookData.summary?.highest_average || 0).toFixed(2)}
-                    </span>
-                    <span className="text-xs text-slate-400">cao nhất</span>
-                    <span className="text-xs text-slate-500 font-mono ml-auto">
-                      {Number(gradebookData.summary?.lowest_average || 0).toFixed(2)} min
+                  <div className="mt-2 flex items-baseline justify-between gap-2 flex-wrap">
+                    <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+                      <span className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">
+                        {Number(gradebookData.summary?.highest_average || 0).toFixed(2)}
+                      </span>
+                      <span className="text-[11px] text-slate-400">cao nhất</span>
+                    </div>
+                    <span className="text-xs text-slate-500 dark:text-slate-400 font-mono whitespace-nowrap">
+                      Thấp: {Number(gradebookData.summary?.lowest_average || 0).toFixed(2)}
                     </span>
                   </div>
                   <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -749,7 +750,7 @@ export default function ClassDetailPage() {
                   <select
                     value={gradebookRankFilter}
                     onChange={(e) => setGradebookRankFilter(e.target.value)}
-                    className="text-xs px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    className="input sm:w-52 text-xs py-2"
                   >
                     <option value="all">Tất cả xếp loại</option>
                     <option value="Xuất sắc">Xuất sắc (&gt;= 8.5)</option>
@@ -779,13 +780,13 @@ export default function ClassDetailPage() {
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-800 uppercase tracking-wider text-[11px]">
                       <tr>
-                        <th className="px-3 py-3 whitespace-nowrap text-center">STT</th>
-                        <th className="px-4 py-3 whitespace-nowrap min-w-[200px]">Sinh viên</th>
-                        <th className="px-3 py-3 whitespace-nowrap text-center">Mã SV</th>
-                        <th className="px-3 py-3 whitespace-nowrap">Khoa / Bộ môn</th>
+                        <th className="px-2.5 py-3 whitespace-nowrap text-center w-10">STT</th>
+                        <th className="px-3 py-3 whitespace-nowrap min-w-[170px]">Sinh viên</th>
+                        <th className="px-2.5 py-3 whitespace-nowrap text-center">Mã SV</th>
+                        <th className="px-2.5 py-3 whitespace-nowrap">Khoa</th>
                         {(gradebookData.exams || []).map((ex) => (
-                          <th key={ex.id} className="px-4 py-3 whitespace-nowrap text-center min-w-[120px]">
-                            <div className="font-bold text-slate-800 dark:text-slate-200 truncate max-w-[140px]" title={ex.title}>
+                          <th key={ex.id} className="px-2.5 py-3 whitespace-nowrap text-center min-w-[100px]">
+                            <div className="font-bold text-slate-800 dark:text-slate-200 truncate max-w-[115px] mx-auto" title={ex.title}>
                               {ex.title}
                             </div>
                             <div className="font-mono text-[10px] text-slate-400">
@@ -793,10 +794,10 @@ export default function ClassDetailPage() {
                             </div>
                           </th>
                         ))}
-                        <th className="px-3 py-3 whitespace-nowrap text-center bg-blue-50/60 dark:bg-blue-950/30 text-blue-900 dark:text-blue-300 font-bold min-w-[90px]">
+                        <th className="px-2.5 py-3 whitespace-nowrap text-center bg-blue-50/60 dark:bg-blue-950/30 text-blue-900 dark:text-blue-300 font-bold">
                           Điểm TB
                         </th>
-                        <th className="px-3 py-3 whitespace-nowrap text-center min-w-[110px]">
+                        <th className="px-2.5 py-3 whitespace-nowrap text-center">
                           Xếp loại
                         </th>
                       </tr>

@@ -1065,93 +1065,121 @@ export default function TeacherExamDetailPage() {
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex items-start gap-4 mb-6 flex-wrap">
-        <button onClick={() => navigate('/teacher')} className="btn-secondary btn-sm mt-0.5">
-          Quay lại danh sách đề
+      {/* Top Breadcrumb + Full-Width CMC Exam Header Card */}
+      <div className="mb-3">
+        <button
+          type="button"
+          onClick={() => navigate('/teacher')}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline"
+        >
+          <span>&larr;</span>
+          <span>Quay lại danh sách đề</span>
         </button>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-xl font-bold text-slate-900 truncate">{exam.title}</h1>
-            <span
-              className={`px-2.5 py-0.5 rounded text-xs font-semibold ${
-                isDraft ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
-              }`}
-            >
-              {isDraft ? 'Bản nháp' : 'Đã xuất bản'}
-            </span>
-            {isEnded && (
-              <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
-                Đã kết thúc
-              </span>
-            )}
-            {isLiveNow && (
-              <span className="px-2.5 py-0.5 rounded text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
-                Đang diễn ra
-              </span>
-            )}
-          </div>
-          {exam.description && (
-            <p className="text-slate-600 text-sm mt-1">{exam.description}</p>
-          )}
-          <div className="flex items-center gap-5 mt-1 text-xs text-slate-500 flex-wrap">
-            <span>Mã đề: <code className="bg-slate-100 px-2 py-0.5 rounded font-mono font-bold text-slate-800">{exam.exam_code}</code></span>
-            <span>Thời lượng: <strong>{exam.duration} phút</strong></span>
-            <span>Bắt đầu: {new Date(exam.start_time).toLocaleString('vi-VN')}</span>
-            <span>Kết thúc: {new Date(exam.end_time).toLocaleString('vi-VN')}</span>
-          </div>
-        </div>
-        <div className="flex gap-2 flex-wrap items-center">
-          <button
-            onClick={() => setShowCloneExamModal(true)}
-            className="btn-secondary btn-sm text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
-            title="Chép toàn bộ câu hỏi sang một bản nháp mới cho lớp hoặc ca thi khác"
-          >
-            Dùng lại đề này
-          </button>
-          <span title={editLockTooltip} className="inline-flex">
-            <button
-              onClick={() => setShowEditExamModal(true)}
-              disabled={isEditLocked}
-              className="btn-secondary btn-sm disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {isEditLocked ? 'Đã khóa sửa' : 'Sửa đề thi'}
-            </button>
-          </span>
-          <span title={deleteLockTooltip} className="inline-flex">
-            <button
-              onClick={() => setShowDeleteExamModal(true)}
-              disabled={isDeleteLocked}
-              className="btn-secondary btn-sm text-red-600 hover:bg-red-50 hover:border-red-200 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              Xóa đề thi
-            </button>
-          </span>
-          {!isDraft && (
-            <Link to={`/teacher/exams/${id}/results`} className="btn-secondary btn-sm">
-              Thống kê chi tiết
-            </Link>
-          )}
-          {isDraft && (
-            <span
-              title={questions.length === 0 ? 'Cần thêm ít nhất 1 câu hỏi trước khi xuất bản' : 'Mở đề thi cho sinh viên'}
-              className="inline-flex"
-            >
-              <button
-                onClick={() => setShowPublishModal(true)}
-                disabled={publishing || questions.length === 0}
-                className="btn-primary btn-sm"
+      </div>
+
+      <div className="relative overflow-hidden rounded-2xl bg-white dark:bg-[#0B1628] border border-slate-200/90 dark:border-[#182A46] p-5 sm:p-6 mb-6 shadow-sm space-y-4">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 inset-x-0 h-[3px] bg-gradient-to-r from-[#0055B8] via-[#00C6FF] to-[#0055B8] animate-cmc-gradient"
+        />
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+          <div className="flex-1 min-w-0 space-y-2">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-slate-50 leading-snug">
+                {exam.title}
+              </h1>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${
+                  isDraft
+                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                    : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                }`}
               >
-                {publishing ? <Spinner size="sm" /> : null} Xuất bản đề
+                {isDraft ? 'Bản nháp' : 'Đã xuất bản'}
+              </span>
+              {isEnded && (
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
+                  Đã kết thúc
+                </span>
+              )}
+              {isLiveNow && (
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap bg-[#EBF5FF] text-[#0055B8] dark:bg-[#0055B8]/30 dark:text-[#7CC9FF]">
+                  Đang diễn ra
+                </span>
+              )}
+            </div>
+            {exam.description && (
+              <p className="text-slate-600 dark:text-slate-400 text-sm leading-relaxed max-w-3xl">
+                {exam.description}
+              </p>
+            )}
+            <div className="flex items-center gap-x-5 gap-y-1.5 pt-0.5 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
+              <span>
+                Mã đề:{' '}
+                <code className="bg-[#EBF5FF] dark:bg-[#13284A] text-[#0055B8] dark:text-[#7CC9FF] px-2 py-0.5 rounded-md font-mono font-bold">
+                  {exam.exam_code}
+                </code>
+              </span>
+              <span>
+                Thời lượng: <strong className="text-slate-800 dark:text-slate-200">{exam.duration} phút</strong>
+              </span>
+              <span>Bắt đầu: {new Date(exam.start_time).toLocaleString('vi-VN')}</span>
+              <span>Kết thúc: {new Date(exam.end_time).toLocaleString('vi-VN')}</span>
+            </div>
+          </div>
+
+          <div className="flex gap-2 flex-wrap items-center flex-shrink-0">
+            <button
+              onClick={() => setShowCloneExamModal(true)}
+              className="btn-secondary btn-sm text-[#0055B8] dark:text-[#56C8FF]"
+              title="Chép toàn bộ câu hỏi sang một bản nháp mới cho lớp hoặc ca thi khác"
+            >
+              Dùng lại đề này
+            </button>
+            <span title={editLockTooltip} className="inline-flex">
+              <button
+                onClick={() => setShowEditExamModal(true)}
+                disabled={isEditLocked}
+                className="btn-secondary btn-sm disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isEditLocked ? 'Đã khóa sửa' : 'Sửa đề thi'}
               </button>
             </span>
-          )}
+            <span title={deleteLockTooltip} className="inline-flex">
+              <button
+                onClick={() => setShowDeleteExamModal(true)}
+                disabled={isDeleteLocked}
+                className="btn-danger-outline btn-sm disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                Xóa đề thi
+              </button>
+            </span>
+            {!isDraft && (
+              <Link to={`/teacher/exams/${id}/results`} className="btn-primary btn-sm">
+                Thống kê chi tiết
+              </Link>
+            )}
+            {isDraft && (
+              <span
+                title={questions.length === 0 ? 'Cần thêm ít nhất 1 câu hỏi trước khi xuất bản' : 'Mở đề thi cho sinh viên'}
+                className="inline-flex"
+              >
+                <button
+                  onClick={() => setShowPublishModal(true)}
+                  disabled={publishing || questions.length === 0}
+                  className="btn-primary btn-sm"
+                >
+                  {publishing ? <Spinner size="sm" /> : null} Xuất bản đề
+                </button>
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
       {/* 3-Step Guiding Stepper for Draft Exams */}
       {isDraft && (
-        <div className="mb-5 rounded-xl border border-indigo-200/80 dark:border-indigo-900/70 bg-white dark:bg-slate-900 p-4 shadow-sm">
+        <div className="mb-5 rounded-2xl border border-[#CBE6FF] dark:border-[#1B355B] bg-white dark:bg-[#0B1628] p-4 shadow-sm">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <button
               type="button"
@@ -1159,10 +1187,10 @@ export default function TeacherExamDetailPage() {
                 setActiveTab('info');
                 setSearchParams({});
               }}
-              className={`flex items-center gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
+              className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
                 activeTab === 'info'
-                  ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40'
-                  : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                  ? 'border-[#009FE3] bg-[#EBF5FF]/80 dark:bg-[#0055B8]/25 dark:border-[#36B3FF]'
+                  : 'border-slate-200 dark:border-[#182A46] hover:bg-[#F4FAFF] dark:hover:bg-[#102038]'
               }`}
             >
               <span className="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center flex-shrink-0">
@@ -1182,17 +1210,17 @@ export default function TeacherExamDetailPage() {
                 setActiveTab('questions');
                 setSearchParams({ tab: 'questions' });
               }}
-              className={`flex items-center gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors ${
+              className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
                 activeTab === 'questions'
-                  ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40'
-                  : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                  ? 'border-[#009FE3] bg-[#EBF5FF]/80 dark:bg-[#0055B8]/25 dark:border-[#36B3FF]'
+                  : 'border-slate-200 dark:border-[#182A46] hover:bg-[#F4FAFF] dark:hover:bg-[#102038]'
               }`}
             >
               <span
                 className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center flex-shrink-0 ${
                   questions.length > 0
                     ? 'bg-emerald-600 text-white'
-                    : 'bg-indigo-600 text-white'
+                    : 'bg-[#0055B8] text-white'
                 }`}
               >
                 {questions.length > 0 ? '✓' : '2'}
@@ -1257,7 +1285,7 @@ export default function TeacherExamDetailPage() {
         </div>
       )}
 
-      <nav className="mb-6 flex gap-2 overflow-x-auto border-b border-slate-200" aria-label="Mục chi tiết đề thi">
+      <nav className="mb-6 flex gap-2 overflow-x-auto no-scrollbar border-b border-slate-200 dark:border-[#182A46]" aria-label="Mục chi tiết đề thi">
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -1265,10 +1293,10 @@ export default function TeacherExamDetailPage() {
               setActiveTab(tab.id);
               setSearchParams(tab.id === 'info' ? {} : { tab: tab.id });
             }}
-            className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium ${
+            className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
               activeTab === tab.id
-                ? 'border-indigo-600 text-indigo-700'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                ? 'border-[#0055B8] text-[#0055B8] dark:border-[#36B3FF] dark:text-[#36B3FF]'
+                : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
             {tab.label}
@@ -1613,8 +1641,8 @@ export default function TeacherExamDetailPage() {
                         onClick={() => setScoreStatusFilter(opt.id)}
                         className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
                           scoreStatusFilter === opt.id
-                            ? 'bg-indigo-600 text-white shadow-sm'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                            ? 'bg-[#0055B8] text-white shadow-sm'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-[#EBF5FF] hover:text-[#0055B8] dark:hover:bg-[#182F52]'
                         }`}
                       >
                         {opt.label}
@@ -1656,82 +1684,84 @@ export default function TeacherExamDetailPage() {
                 </p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[700px] text-sm">
+                  <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 text-xs uppercase tracking-wider">
-                        <th className="py-2.5 px-3">Thí sinh</th>
-                        <th className="py-2.5 px-3">Điểm số</th>
-                        <th className="py-2.5 px-3">Trạng thái</th>
-                        <th className="py-2.5 px-3 text-center">Vi phạm</th>
-                        <th className="py-2.5 px-3">Thời gian nộp</th>
-                        <th className="py-2.5 px-3">Ghi chú</th>
-                        <th className="py-2.5 px-3 text-right">Thao tác</th>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 text-[11px] uppercase tracking-wider">
+                        <th className="py-2.5 px-3 whitespace-nowrap">Thí sinh</th>
+                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Điểm</th>
+                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Trạng thái</th>
+                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Vi phạm</th>
+                        <th className="py-2.5 px-2.5 whitespace-nowrap">Nộp lúc</th>
+                        <th className="py-2.5 px-2.5 whitespace-nowrap">Ghi chú</th>
+                        <th className="py-2.5 px-3 text-right whitespace-nowrap">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {filteredResults.map((result) => (
                         <tr key={result.attempt_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
-                          <td className="py-3 px-3">
-                            <p className="font-semibold text-slate-900 dark:text-slate-100">{result.full_name}</p>
-                            <p className="text-xs text-slate-500 dark:text-slate-400">{result.email}</p>
+                          <td className="py-3 px-3 min-w-[155px]">
+                            <p className="font-semibold text-slate-900 dark:text-slate-100 leading-snug">{result.full_name}</p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[180px]">{result.email}</p>
                           </td>
-                          <td className="py-3 px-3 font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                          <td className="py-3 px-2.5 text-center font-bold text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
                             {result.status === 'completed' ? Number(result.score).toFixed(2) : '—'}
                           </td>
-                          <td className="py-3 px-3">
-                            <span className={`px-2 py-0.5 rounded-md text-xs font-semibold ${
+                          <td className="py-3 px-2.5 text-center whitespace-nowrap">
+                            <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${
                               result.status === 'completed'
-                                ? 'bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800'
+                                ? 'bg-[#EBF5FF] text-[#0055B8] border border-[#CBE6FF] dark:bg-[#0055B8]/30 dark:text-[#7CC9FF] dark:border-[#0072CE]/50'
                                 : 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
                             }`}>
                               {result.status === 'completed' ? 'Đã nộp' : 'Đang làm'}
                             </span>
                           </td>
-                          <td className="py-3 px-3 text-center">
+                          <td className="py-3 px-2.5 text-center whitespace-nowrap">
                             {result.violation_count >= 3 ? (
-                              <span className="px-2 py-0.5 rounded text-xs font-bold bg-red-100 text-red-800 border border-red-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800">
+                              <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800 whitespace-nowrap">
                                 {result.violation_count} (Đình chỉ)
                               </span>
                             ) : result.violation_count > 0 ? (
-                              <span className="px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800">
+                              <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800 whitespace-nowrap">
                                 {result.violation_count}
                               </span>
                             ) : (
                               <span className="text-slate-400 text-xs">0</span>
                             )}
                           </td>
-                          <td className="py-3 px-3 text-slate-500 dark:text-slate-400 text-xs tabular-nums">
+                          <td className="py-3 px-2.5 text-slate-500 dark:text-slate-400 text-xs tabular-nums whitespace-nowrap">
                             {result.submitted_at ? new Date(result.submitted_at).toLocaleString('vi-VN') : '—'}
                           </td>
-                          <td className="py-3 px-3 text-xs text-slate-500 dark:text-slate-400 max-w-xs truncate">
+                          <td className="py-3 px-2.5 text-xs text-slate-500 dark:text-slate-400 max-w-[140px] truncate" title={result.teacher_note || ''}>
                             {result.teacher_note || '—'}
                           </td>
-                          <td className="py-3 px-3 text-right whitespace-nowrap space-x-1.5">
-                            <button
-                              onClick={() => setViewingAttemptId(result.attempt_id)}
-                              className="btn-secondary btn-sm text-xs py-1 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
-                            >
-                              Xem bài làm
-                            </button>
-                            {result.status === 'completed' && (
+                          <td className="py-3 px-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
                               <button
-                                onClick={() => setEditingAttempt(result)}
-                                className="btn-secondary btn-sm text-xs py-1"
+                                onClick={() => setViewingAttemptId(result.attempt_id)}
+                                className="btn-secondary btn-sm text-xs py-1 px-2 text-[#0055B8] dark:text-[#56C8FF]"
                               >
-                                Sửa điểm
+                                Xem bài
                               </button>
-                            )}
-                            <button
-                              onClick={() => {
-                                setResetError('');
-                                setResettingAttempt(result);
-                              }}
-                              disabled={isEnded}
-                              title={isEnded ? 'Kỳ thi đã kết thúc, không thể xóa lượt thi' : 'Xóa lượt thi để cho sinh viên thi lại'}
-                              className="btn-secondary btn-sm text-xs py-1 text-red-600 hover:bg-red-50 hover:border-red-200 disabled:opacity-40 disabled:cursor-not-allowed"
-                            >
-                              Cho thi lại
-                            </button>
+                              {result.status === 'completed' && (
+                                <button
+                                  onClick={() => setEditingAttempt(result)}
+                                  className="btn-secondary btn-sm text-xs py-1 px-2"
+                                >
+                                  Sửa điểm
+                                </button>
+                              )}
+                              <button
+                                onClick={() => {
+                                  setResetError('');
+                                  setResettingAttempt(result);
+                                }}
+                                disabled={isEnded}
+                                title={isEnded ? 'Kỳ thi đã kết thúc, không thể xóa lượt thi' : 'Xóa lượt thi để cho sinh viên thi lại'}
+                                className="btn-danger-outline btn-sm text-xs py-1 px-2 disabled:opacity-40 disabled:cursor-not-allowed"
+                              >
+                                Cho thi lại
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}

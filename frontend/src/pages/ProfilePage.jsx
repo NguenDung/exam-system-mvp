@@ -1,8 +1,24 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { AUTH_NOTICE_KEY } from '../api/axios';
 import { profileAPI } from '../api/endpoints';
+import { CmcLogoMark, CmcAmbientEffects, CmcBannerPattern } from '../components/CmcBrand';
+import { CMC_PROFILE_COVERS } from '../utils/classTheme';
+
+const PROFILE_COVER_STORAGE_KEY = 'cuni_profile_cover_id';
+
+function readSavedCoverId() {
+  try {
+    const saved = localStorage.getItem(PROFILE_COVER_STORAGE_KEY);
+    if (saved && CMC_PROFILE_COVERS.some((c) => c.id === saved)) {
+      return saved;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return CMC_PROFILE_COVERS[0].id;
+}
 
 export default function ProfilePage() {
   const { user, updateUser, logout } = useAuth();
@@ -25,6 +41,27 @@ export default function ProfilePage() {
   });
 
   const [avatarPreview, setAvatarPreview] = useState('');
+  const [coverId, setCoverId] = useState(readSavedCoverId);
+  const coverRef = useRef(null);
+
+  const activeCover = CMC_PROFILE_COVERS.find((c) => c.id === coverId) || CMC_PROFILE_COVERS[0];
+
+  const handleSelectCover = (id) => {
+    setCoverId(id);
+    try {
+      localStorage.setItem(PROFILE_COVER_STORAGE_KEY, id);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleCoverMouseMove = (e) => {
+    const el = coverRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+    el.style.setProperty('--my', `${e.clientY - rect.top}px`);
+  };
 
   useEffect(() => {
     async function loadProfile() {
@@ -170,11 +207,112 @@ export default function ProfilePage() {
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
-      <div className="border-b border-slate-200 dark:border-slate-800 pb-4">
-        <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">Hồ sơ cá nhân</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Quản lý thông tin định danh, khoa bộ môn và mật khẩu đăng nhập tài khoản.
-        </p>
+      {/* Living Animated CMC University Profile Cover Banner */}
+      <div className="rounded-2xl overflow-hidden bg-white dark:bg-[#0B1628] border border-slate-200/90 dark:border-[#182A46] shadow-md shadow-[#0055B8]/[0.06] animate-fade-in">
+        <div
+          ref={coverRef}
+          onMouseMove={handleCoverMouseMove}
+          className={`group relative h-44 sm:h-48 overflow-hidden ${
+            activeCover.image
+              ? 'bg-[#001A4D]'
+              : `bg-gradient-to-br ${activeCover.gradient} animate-cmc-gradient`
+          }`}
+        >
+          {activeCover.image ? (
+            <>
+              <img
+                key={activeCover.id}
+                src={activeCover.image}
+                alt={activeCover.label}
+                className={`w-full h-full object-cover ${activeCover.position} animate-cmc-kenburns transition-opacity duration-500`}
+              />
+              <div className={`pointer-events-none absolute inset-0 bg-gradient-to-t ${activeCover.gradient}`} />
+              <CmcAmbientEffects showShimmer showScan dense />
+            </>
+          ) : (
+            <CmcBannerPattern showWatermark animated />
+          )}
+
+          {/* Cursor-reactive cyan spotlight */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 cmc-spotlight-layer opacity-0 group-hover:opacity-100 transition-opacity duration-500"
+          />
+
+          {/* Top-left Interactive Animated Cover Theme Switcher */}
+          <div className="absolute top-3.5 left-4 z-10 flex items-center gap-1 p-1 rounded-full bg-[#001333]/60 backdrop-blur-md border border-white/20 shadow-lg flex-wrap max-w-[68%] sm:max-w-none">
+            {CMC_PROFILE_COVERS.map((preset) => {
+              const selected = preset.id === activeCover.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleSelectCover(preset.id)}
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wide transition-all ${
+                    selected
+                      ? 'bg-[#009FE3] text-white shadow-sm shadow-[#009FE3]/50'
+                      : 'text-sky-100/80 hover:text-white hover:bg-white/15'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Top-right Animated Live CMC ID Badge */}
+          <div className="hidden sm:flex absolute top-3.5 right-4 z-10 items-center gap-2 px-3 py-1 rounded-full bg-[#001333]/60 backdrop-blur-md border border-white/25 text-[10px] font-bold uppercase tracking-wider text-white animate-cmc-float">
+            <img
+              src="/brand/cmc-icon.png"
+              alt=""
+              aria-hidden="true"
+              className="w-3.5 h-3.5 object-contain brightness-0 invert"
+            />
+            <span>{activeCover.badge}</span>
+            <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8] animate-pulse" />
+          </div>
+        </div>
+
+        <div className="px-6 pt-3.5 pb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10 bg-white dark:bg-[#0B1628]">
+          <div className="flex items-start sm:items-center gap-4">
+            <div className="-mt-12 sm:-mt-14 flex-shrink-0">
+              {avatarPreview ? (
+                <img
+                  src={avatarPreview}
+                  alt={formData.full_name}
+                  className="w-20 h-20 rounded-2xl object-cover border-4 border-white dark:border-[#0B1628] shadow-lg bg-white animate-cmc-ring"
+                />
+              ) : (
+                <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-[#0055B8] to-[#009FE3] text-white flex items-center justify-center font-extrabold text-2xl border-4 border-white dark:border-[#0B1628] shadow-lg animate-cmc-ring">
+                  {initial}
+                </div>
+              )}
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-slate-50 leading-tight truncate">
+                {formData.full_name || 'Hồ sơ cá nhân'}
+              </h1>
+              <div className="flex items-center gap-2 flex-wrap mt-1">
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#EBF5FF] text-[#0055B8] border border-[#CBE6FF] dark:bg-[#0055B8]/30 dark:text-[#7CC9FF] dark:border-[#0072CE]/50">
+                  {formData.role === 'teacher' ? 'Giảng viên CMC' : 'Sinh viên CMC'}
+                </span>
+                {formData.student_code && (
+                  <span className="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    {formData.student_code}
+                  </span>
+                )}
+                {formData.department && (
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    · {formData.department}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="hidden sm:block flex-shrink-0">
+            <CmcLogoMark size="sm" />
+          </div>
+        </div>
       </div>
 
       {error && (
@@ -191,16 +329,16 @@ export default function ProfilePage() {
 
       <form onSubmit={handleSubmit} className="space-y-6 bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
         {/* Avatar Section */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 pb-6 border-b border-slate-100 dark:border-slate-800">
-          <div className="relative">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 pb-6 border-b border-slate-100 dark:border-[#182A46]">
+          <div className="relative flex-shrink-0">
             {avatarPreview ? (
               <img
                 src={avatarPreview}
                 alt="Avatar preview"
-                className="w-20 h-20 rounded-full object-cover border-2 border-slate-300 dark:border-slate-700 shadow-sm"
+                className="w-20 h-20 rounded-2xl object-cover border-2 border-[#CBE6FF] dark:border-[#1E3F73] shadow-sm"
               />
             ) : (
-              <div className="w-20 h-20 rounded-full bg-slate-800 text-white flex items-center justify-center font-bold text-2xl border-2 border-slate-300 dark:border-slate-700 shadow-sm">
+              <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-[#0055B8] to-[#009FE3] text-white flex items-center justify-center font-extrabold text-2xl border-2 border-[#CBE6FF] dark:border-[#1E3F73] shadow-sm">
                 {initial}
               </div>
             )}
@@ -243,22 +381,32 @@ export default function ProfilePage() {
         {/* Info Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
-              Email tài khoản
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase">
+                Email tài khoản
+              </label>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                Chỉ đọc
+              </span>
+            </div>
             <input
               type="email"
               value={formData.email}
               disabled
-              className="w-full text-sm px-3 py-2 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded text-slate-500 dark:text-slate-400 cursor-not-allowed font-mono"
+              className="w-full text-sm px-3.5 py-2 bg-slate-100/90 dark:bg-[#07101F] border border-dashed border-slate-300 dark:border-[#1B2F4E] rounded-xl text-slate-500 dark:text-slate-400 cursor-not-allowed font-mono"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
-              Vai trò hệ thống
-            </label>
-            <div className="px-3 py-2 bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded text-sm text-slate-700 dark:text-slate-300 font-medium">
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase">
+                Vai trò hệ thống
+              </label>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                Chỉ đọc
+              </span>
+            </div>
+            <div className="px-3.5 py-2 bg-slate-100/90 dark:bg-[#07101F] border border-dashed border-slate-300 dark:border-[#1B2F4E] rounded-xl text-sm text-slate-600 dark:text-slate-400 font-medium">
               {formData.role === 'teacher' ? 'Giảng viên' : 'Sinh viên'}
             </div>
           </div>
@@ -272,7 +420,7 @@ export default function ProfilePage() {
               required
               value={formData.full_name}
               onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
-              className="w-full text-sm px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+              className="input"
             />
           </div>
 
@@ -285,7 +433,7 @@ export default function ProfilePage() {
               placeholder={formData.role === 'teacher' ? 'GV2026...' : 'SV2026...'}
               value={formData.student_code}
               onChange={(e) => setFormData({ ...formData, student_code: e.target.value })}
-              className="w-full text-sm px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+              className="input"
             />
           </div>
 

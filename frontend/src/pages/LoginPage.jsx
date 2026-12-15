@@ -5,20 +5,88 @@ import { authAPI } from '../api/endpoints';
 import { useAuth } from '../contexts/AuthContext';
 import Spinner from '../components/Spinner';
 import ThemeToggle from '../components/ThemeToggle';
+import { CmcFullLogo, CmcBannerCarousel, CmcAmbientEffects } from '../components/CmcBrand';
+import { CmcCampusMapModal } from '../components/CmcUniversityFooter';
+import { CMC_SHOWCASE_SLIDES } from '../utils/classTheme';
+import { IU_LOGIN_STEPS, IU_TRUST_BADGES } from '../data/cmcUniversityInfo';
 
 const PRIMARY_DEMO_ACCOUNTS = [
   { label: 'Giảng viên 1', badge: 'Admin / GV', hint: 'Lớp WEB, DB · 6 đề · 18 câu kho', email: 'teacher@test.com', password: '123456', isTeacher: true },
-  { label: 'Giảng viên 2', badge: 'GV thường', hint: 'Lớp SEC · Test cô lập dữ liệu', email: 'teacher2@test.com', password: '123456', isTeacher: true },
+  { label: 'Giảng viên 2', badge: 'GV thường', hint: 'Lớp SEC · Cô lập dữ liệu', email: 'teacher2@test.com', password: '123456', isTeacher: true },
   { label: 'Sinh viên 1', badge: 'SV2026001', hint: 'Lớp WEB, DB · Có phúc khảo', email: 'student@test.com', password: '123456', isTeacher: false },
-  { label: 'Sinh viên 2', badge: 'SV2026002', hint: '3 lớp · Có bài cảnh báo vi phạm', email: 'student2@test.com', password: '123456', isTeacher: false },
+  { label: 'Sinh viên 2', badge: 'SV2026002', hint: '3 lớp · Cảnh báo vi phạm', email: 'student2@test.com', password: '123456', isTeacher: false },
 ];
 
 const EXTRA_DEMO_ACCOUNTS = [
-  { label: 'Sinh viên 3', badge: 'SV2026003', hint: 'Lớp WEB · Test vào lớp DB2026', email: 'student3@test.com', password: '123456', isTeacher: false },
-  { label: 'Sinh viên 4', badge: 'SV2026004', hint: 'Lớp SEC · Bài bị đình chỉ (3 VP)', email: 'student4@test.com', password: '123456', isTeacher: false },
-  { label: 'Sinh viên 5', badge: 'SV2026005', hint: 'Sạch · Chưa tham gia lớp nào', email: 'student5@test.com', password: '123456', isTeacher: false },
-  { label: 'Sinh viên 6', badge: 'SV2026006', hint: 'Lớp DB · Dùng cho sổ điểm lớp', email: 'student6@test.com', password: '123456', isTeacher: false },
+  { label: 'Sinh viên 3', badge: 'SV2026003', hint: 'Lớp WEB · Test vào DB2026', email: 'student3@test.com', password: '123456', isTeacher: false },
+  { label: 'Sinh viên 4', badge: 'SV2026004', hint: 'Lớp SEC · Bị đình chỉ (3 VP)', email: 'student4@test.com', password: '123456', isTeacher: false },
+  { label: 'Sinh viên 5', badge: 'SV2026005', hint: 'Sạch · Chưa tham gia lớp', email: 'student5@test.com', password: '123456', isTeacher: false },
+  { label: 'Sinh viên 6', badge: 'SV2026006', hint: 'Lớp DB · Sổ điểm lớp', email: 'student6@test.com', password: '123456', isTeacher: false },
 ];
+
+const TRUST_DETAILS = [
+  { title: IU_TRUST_BADGES[0].label, desc: 'Đồng bộ giờ máy chủ & chống chuyển tab gian lận', icon: 'shield' },
+  { title: IU_TRUST_BADGES[1].label, desc: 'Tự động lưu đáp án liên tục, an toàn khi rớt mạng', icon: 'cloud' },
+  { title: IU_TRUST_BADGES[2].label, desc: 'Phòng CTSV & hỗ trợ kỹ thuật thi trực tuyến', icon: 'phone' },
+  { title: IU_TRUST_BADGES[3].label, desc: 'Chấm điểm tức thì, minh bạch đáp án & phúc khảo', icon: 'check' },
+];
+
+function StepGraphic({ num }) {
+  if (num === '1') {
+    return (
+      <div className="w-12 h-10 rounded-xl bg-gradient-to-br from-[#EBF5FF] to-[#CBE6FF] dark:from-[#0F2A52] dark:to-[#183C70] border border-[#9CD1FF]/70 dark:border-[#25518E] flex items-center justify-center text-[#0055B8] dark:text-[#56C8FF] shadow-sm">
+        <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M15 9h3.75M15 12h3.75M15 15h3.75M4.5 19.5h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5zm6-10.125a1.875 1.875 0 11-3.75 0 1.875 1.875 0 013.75 0zm1.294 6.336a6.721 6.721 0 01-3.17.789 6.721 6.721 0 01-3.168-.789 3.376 3.376 0 016.338 0z" />
+        </svg>
+      </div>
+    );
+  }
+  if (num === '2') {
+    return (
+      <div className="w-12 h-10 rounded-xl bg-gradient-to-br from-[#FFF4E5] to-[#FFE0B2] dark:from-[#3D2508] dark:to-[#5C370C] border border-amber-300/70 dark:border-amber-700/60 flex items-center justify-center text-[#EA580C] dark:text-amber-300 shadow-sm">
+        <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25m18 0A2.25 2.25 0 0018.75 3H5.25A2.25 2.25 0 003 5.25m18 0V12a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 12V5.25" />
+        </svg>
+      </div>
+    );
+  }
+  return (
+    <div className="w-12 h-10 rounded-xl bg-gradient-to-br from-[#ECFDF5] to-[#A7F3D0] dark:from-[#063A29] dark:to-[#0A523B] border border-emerald-300/70 dark:border-emerald-700/60 flex items-center justify-center text-emerald-700 dark:text-emerald-300 shadow-sm">
+      <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12c0 1.268-.63 2.39-1.593 3.068a3.745 3.745 0 01-1.043 3.296 3.745 3.745 0 01-3.296 1.043A3.745 3.745 0 0112 21c-1.268 0-2.39-.63-3.068-1.593a3.746 3.746 0 01-3.296-1.043 3.745 3.745 0 01-1.043-3.296A3.745 3.745 0 013 12c0-1.268.63-2.39 1.593-3.068a3.745 3.745 0 011.043-3.296 3.746 3.746 0 013.296-1.043A3.746 3.746 0 0112 3c1.268 0 2.39.63 3.068 1.593a3.746 3.746 0 013.296 1.043 3.746 3.746 0 011.043 3.296A3.745 3.745 0 0121 12z" />
+      </svg>
+    </div>
+  );
+}
+
+function TrustIcon({ type }) {
+  if (type === 'shield') {
+    return (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
+      </svg>
+    );
+  }
+  if (type === 'cloud') {
+    return (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z" />
+      </svg>
+    );
+  }
+  if (type === 'phone') {
+    return (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+    </svg>
+  );
+}
 
 function consumeInitialSessionNotice() {
   try {
@@ -37,6 +105,7 @@ export default function LoginPage() {
   const [form, setForm] = useState({ email: '', password: '' });
   const [showPassword, setShowPassword] = useState(false);
   const [showMoreAccounts, setShowMoreAccounts] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [sessionNotice] = useState(consumeInitialSessionNotice);
@@ -69,165 +138,355 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-center py-10 px-4 sm:px-6 lg:px-8 relative overflow-hidden transition-colors">
-      {/* Subtle Ambient Background Glow */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[720px] h-[360px] rounded-full bg-gradient-to-r from-indigo-500/10 via-blue-500/10 to-sky-400/10 blur-3xl dark:from-indigo-500/15 dark:via-blue-500/10 dark:to-sky-400/10" />
-      </div>
+    <div className="min-h-screen relative overflow-x-hidden bg-gradient-to-br from-[#071D5C] via-[#0B3595] to-[#0077C8] dark:from-[#040D24] dark:via-[#071B4A] dark:to-[#09326E] text-white flex flex-col">
+      {/* Subtle Living Campus Backdrop + Circuit Glow (inspired by iu.cmcu.edu.vn) */}
+      <img
+        src="/brand/cmc-teacher-hero.jpg"
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none select-none fixed inset-0 w-full h-full object-cover opacity-[0.18] mix-blend-luminosity animate-cmc-kenburns"
+      />
+      <CmcAmbientEffects showShimmer showScan dense />
 
-      {/* Top right theme toggle */}
-      <div className="absolute top-4 right-4 z-10">
-        <ThemeToggle />
-      </div>
-
-      <div className="relative z-10 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="flex justify-center mb-4">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-600 to-blue-600 flex items-center justify-center text-white font-extrabold text-base tracking-wider shadow-lg shadow-indigo-600/25">
-            EX
+      {/* Top cmcu.edu.vn Utility Strip */}
+      <div className="relative z-20 bg-[#051642]/75 backdrop-blur-md border-b border-white/10">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-9 flex items-center justify-between text-[11px] text-sky-100/90">
+          <div className="flex items-center gap-3 sm:gap-4 overflow-x-auto no-scrollbar">
+            <a href="https://cmcu.edu.vn/" target="_blank" rel="noreferrer" className="hover:text-[#FFE84D] transition-colors whitespace-nowrap font-medium">
+              Trang chủ CMCU
+            </a>
+            <span className="text-white/25">|</span>
+            <a href="https://iu.cmcu.edu.vn/sinhvien/login/sinhvien" target="_blank" rel="noreferrer" className="hover:text-[#FFE84D] transition-colors whitespace-nowrap font-medium">
+              Student Intranet (IU)
+            </a>
+            <span className="text-white/25 hidden sm:inline">|</span>
+            <a href="https://ilib.cmcu.edu.vn/" target="_blank" rel="noreferrer" className="hover:text-[#FFE84D] transition-colors whitespace-nowrap hidden sm:inline font-medium">
+              I-Library
+            </a>
           </div>
-        </div>
-        <h1 className="text-center text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-50">
-          Cổng Khảo Thí Trực Tuyến
-        </h1>
-        <p className="mt-1.5 text-center text-xs text-slate-500 dark:text-slate-400">
-          Tổ chức thi trắc nghiệm, quản lý lớp học và chấm điểm tự động
-        </p>
-      </div>
-
-      <div className="relative z-10 mt-6 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur py-7 px-6 sm:px-8 shadow-xl shadow-slate-900/[0.04] ring-1 ring-slate-900/[0.05] dark:ring-white/[0.06] border border-slate-200/80 dark:border-slate-800 rounded-2xl">
-          {sessionNotice && (
-            <div role="alert" className="mb-5 p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl text-amber-800 dark:text-amber-200 text-xs leading-relaxed">
-              {sessionNotice}
-            </div>
-          )}
-
-          {/* Demo quick fill */}
-          <div className="mb-6 p-3.5 bg-slate-50/90 dark:bg-slate-800/50 rounded-xl border border-slate-200/80 dark:border-slate-700/80">
-            <div className="flex items-center justify-between mb-2.5">
-              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                Tài khoản trải nghiệm nhanh
-              </span>
-              <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
-                Bấm để điền sẵn
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {(showMoreAccounts ? [...PRIMARY_DEMO_ACCOUNTS, ...EXTRA_DEMO_ACCOUNTS] : PRIMARY_DEMO_ACCOUNTS).map((acc) => {
-                const isSelected = form.email === acc.email;
-                return (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    onClick={() => fillDemo(acc)}
-                    className={`p-2.5 rounded-xl border text-left transition-all ${
-                      isSelected
-                        ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/50 ring-1 ring-indigo-500/30'
-                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-indigo-300 dark:hover:border-indigo-600'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-bold text-slate-800 dark:text-slate-100 leading-tight">
-                        {acc.label}
-                      </span>
-                      <span
-                        className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
-                          acc.isTeacher
-                            ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
-                            : 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
-                        }`}
-                      >
-                        {acc.badge}
-                      </span>
-                    </div>
-                    <div className="text-[10px] text-slate-400 dark:text-slate-500 font-mono mt-0.5 truncate">
-                      {acc.email}
-                    </div>
-                    {acc.hint && (
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                        {acc.hint}
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+          <div className="flex items-center gap-3 flex-shrink-0">
             <button
               type="button"
-              onClick={() => setShowMoreAccounts((prev) => !prev)}
-              className="w-full mt-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-700/70 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline text-center"
+              onClick={() => setMapOpen(true)}
+              className="inline-flex items-center gap-1 hover:text-[#FFE84D] transition-colors font-semibold whitespace-nowrap"
             >
-              {showMoreAccounts ? 'Thu gọn danh sách tài khoản ▲' : 'Xem thêm 4 tài khoản test (SV3 – SV6) ▾'}
+              <span>5 Cơ sở Campus</span>
             </button>
+            <span className="text-white/25 hidden sm:inline">|</span>
+            <a href="tel:02471019999" className="hidden sm:inline font-mono font-bold text-[#7CD4FF] hover:text-[#FFE84D]">
+              024 7101 9999
+            </a>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content Container */}
+      <div className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-6 pb-8 flex flex-col justify-between gap-6">
+        {/* iu.cmcu.edu.vn Header Row: White Logo Left, Bold Centered Heading, ThemeToggle Right */}
+        <header className="flex flex-col lg:grid lg:grid-cols-12 items-center gap-4">
+          <div className="lg:col-span-3 flex items-center justify-between w-full lg:w-auto">
+            <CmcFullLogo white className="h-12 sm:h-14" />
+            <div className="lg:hidden">
+              <ThemeToggle />
+            </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="label">Địa chỉ Email</label>
-              <input
-                name="email"
-                type="email"
-                value={form.email}
-                onChange={handleChange}
-                className="input"
-                placeholder="name@institution.edu.vn"
-                required
-                autoComplete="email"
-              />
+          <div className="lg:col-span-6 text-center space-y-1">
+            <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/15 border border-white/20 text-[10px] font-bold uppercase tracking-widest text-[#FFE84D]">
+              <span>MÃ TRƯỜNG: CMC</span>
+              <span>·</span>
+              <span>CUNI EXAM PORTAL</span>
             </div>
+            <h1 className="text-xl sm:text-2xl lg:text-[26px] font-extrabold uppercase tracking-tight text-white leading-tight drop-shadow-sm">
+              Cổng Khảo Thí Trực Tuyến &amp; Quản Lý Thi Số
+            </h1>
+            <p className="text-xs sm:text-sm text-sky-100/85">
+              Giảng viên và sinh viên Trường Đại học CMC tổ chức thi, làm bài và tra cứu điểm nhanh chóng
+            </p>
+          </div>
+
+          <div className="hidden lg:flex lg:col-span-3 justify-end items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMapOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white backdrop-blur-md transition-all"
+            >
+              <svg className="w-3.5 h-3.5 text-[#7CD4FF]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
+              </svg>
+              <span>Bản đồ CMCU</span>
+            </button>
+            <ThemeToggle />
+          </div>
+        </header>
+
+        {/* iu.cmcu.edu.vn Twin Floating Elevated Cards */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch my-auto pt-2 lg:pt-4">
+          {/* LEFT CARD (7 cols): Onboarding 3 Steps + Animated Banner + Signature Orange CTA */}
+          <section className="lg:col-span-7 bg-white dark:bg-[#0B1628] text-slate-900 dark:text-slate-100 rounded-3xl p-6 sm:p-7 shadow-2xl shadow-[#031033]/45 border border-white/60 dark:border-[#1E3A63] flex flex-col justify-between gap-5">
+            <div className="space-y-4">
+              {/* Card Title Row matching iu.cmcu.edu.vn */}
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#1442B0] to-[#009FE3] text-white flex items-center justify-center shadow-md shadow-[#0055B8]/30 flex-shrink-0">
+                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4.26 10.147a60.436 60.436 0 00-.491 6.347A48.627 48.627 0 0112 20.904a48.627 48.627 0 018.232-4.41 60.46 60.46 0 00-.491-6.347m-15.482 0a50.57 50.57 0 00-2.658-.813A59.905 59.905 0 0112 3.493a59.902 59.902 0 0110.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.697 50.697 0 0112 13.489a50.702 50.702 0 017.74-3.342" />
+                    </svg>
+                  </div>
+                  <div>
+                    <h2 className="text-base sm:text-lg font-extrabold uppercase tracking-tight text-[#123A97] dark:text-[#7CD4FF]">
+                      Dành cho Sinh viên &amp; Giảng viên CUni
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Thực hiện khảo thí trực tuyến theo 3 bước đơn giản, minh bạch &amp; chuẩn đại học số
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* 3-Step Illustrated Box (Signature iu.cmcu.edu.vn Pattern) */}
+              <div className="rounded-2xl bg-[#F4F8FF] dark:bg-[#0E1E38] border border-[#DCEBFF] dark:border-[#1B355B] p-4 sm:p-5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 relative">
+                  {IU_LOGIN_STEPS.map((step, idx) => (
+                    <div key={step.num} className="flex flex-col items-center text-center relative">
+                      <div className="flex items-center gap-2 mb-2.5">
+                        <span className="w-6 h-6 rounded-full bg-[#1542B2] dark:bg-[#009FE3] text-white font-extrabold text-xs flex items-center justify-center shadow-sm">
+                          {step.num}
+                        </span>
+                        <StepGraphic num={step.num} />
+                      </div>
+                      <div className="text-xs font-extrabold uppercase tracking-wide text-[#123A97] dark:text-[#7CD4FF]">
+                        {step.title}
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 leading-relaxed max-w-[180px]">
+                        {step.desc}
+                      </p>
+                      {idx < IU_LOGIN_STEPS.length - 1 && (
+                        <span
+                          aria-hidden="true"
+                          className="hidden sm:block absolute top-4 -right-3 text-slate-300 dark:text-slate-600 font-mono text-sm select-none"
+                        >
+                          &rarr;
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Signature iu.cmcu.edu.vn Vibrant Orange Action Button */}
+                <div className="mt-4 pt-4 border-t border-[#DCEBFF] dark:border-[#1B355B] flex flex-col sm:flex-row gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setMapOpen(true)}
+                    className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#F97316] to-[#FB923C] hover:from-[#EA580C] hover:to-[#F97316] text-white font-extrabold text-xs sm:text-sm uppercase tracking-wide shadow-md shadow-orange-500/25 transition-all hover:-translate-y-0.5 active:scale-[0.98]"
+                  >
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
+                    </svg>
+                    <span>Bản đồ 5 cơ sở &amp; Hỗ trợ CMCU &rarr;</span>
+                  </button>
+                  <Link
+                    to="/register"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white dark:bg-[#13284A] border border-[#CBE6FF] dark:border-[#244675] text-[#0055B8] dark:text-[#7CD4FF] hover:bg-[#EBF5FF] dark:hover:bg-[#1A3560] font-bold text-xs sm:text-sm transition-colors whitespace-nowrap"
+                  >
+                    Đăng ký SV mới
+                  </Link>
+                </div>
+              </div>
+            </div>
+
+            {/* Animated 3-Slide CMC University Showcase Carousel */}
+            <CmcBannerCarousel slides={CMC_SHOWCASE_SLIDES} heightClass="h-44 sm:h-48" />
+          </section>
+
+          {/* RIGHT CARD (5 cols): iu.cmcu.edu.vn Floating Lock Circle Login Box */}
+          <section className="lg:col-span-5 relative bg-white dark:bg-[#0B1628] text-slate-900 dark:text-slate-100 rounded-3xl px-6 sm:px-7 pt-10 pb-6 shadow-2xl shadow-[#031033]/45 border border-white/60 dark:border-[#1E3A63] flex flex-col justify-between mt-4 lg:mt-0">
+            {/* Floating Circular Lock Emblem straddling top edge (Signature iu.cmcu.edu.vn!) */}
+            <div className="absolute -top-7 left-1/2 -translate-x-1/2 w-14 h-14 rounded-full bg-white dark:bg-[#0F2342] border-4 border-[#0B3595] dark:border-[#1B3E78] shadow-xl flex items-center justify-center text-[#123A97] dark:text-[#56C8FF] animate-cmc-ring">
+              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+              </svg>
+            </div>
+
             <div>
-              <label className="label">Mật khẩu</label>
-              <div className="relative">
-                <input
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={form.password}
-                  onChange={handleChange}
-                  className="input pr-10"
-                  placeholder="••••••"
-                  required
-                  autoComplete="current-password"
-                />
+              <div className="text-center mb-5">
+                <h2 className="text-xl font-extrabold uppercase tracking-tight text-[#123A97] dark:text-slate-50">
+                  Đăng nhập
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Sử dụng tài khoản Giảng viên hoặc Sinh viên do nhà trường cấp
+                </p>
+              </div>
+
+              {sessionNotice && (
+                <div role="alert" className="mb-4 p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl text-amber-800 dark:text-amber-200 text-xs leading-relaxed">
+                  {sessionNotice}
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit} className="space-y-3.5">
+                <div>
+                  <label className="label">Tài khoản hoặc Email</label>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+                      </svg>
+                    </span>
+                    <input
+                      name="email"
+                      type="email"
+                      value={form.email}
+                      onChange={handleChange}
+                      className="input pl-10 py-2.5"
+                      placeholder="Nhập tài khoản hoặc email (VD: teacher@test.com)"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="label">Mật khẩu</label>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+                      </svg>
+                    </span>
+                    <input
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      value={form.password}
+                      onChange={handleChange}
+                      className="input pl-10 pr-10 py-2.5"
+                      placeholder="Nhập mật khẩu"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                    >
+                      {showPassword ? (
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
+                        </svg>
+                      ) : (
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {error && (
+                  <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl text-rose-700 dark:text-rose-300 text-xs">
+                    {error}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#123A97] via-[#0055B8] to-[#0077C8] hover:from-[#0D2E7A] hover:to-[#005FA3] text-white font-extrabold text-sm uppercase tracking-wider shadow-lg shadow-[#0055B8]/30 transition-all active:scale-[0.98] disabled:opacity-60 flex items-center justify-center gap-2"
+                >
+                  {loading ? <Spinner size="sm" /> : null}
+                  <span>{loading ? 'Đang xác thực...' : 'Đăng nhập'}</span>
+                </button>
+              </form>
+
+              {/* Divider */}
+              <div className="my-4 flex items-center gap-3">
+                <div className="h-px flex-1 bg-slate-200 dark:bg-[#1B3154]" />
+                <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                  tài khoản demo trải nghiệm nhanh
+                </span>
+                <div className="h-px flex-1 bg-slate-200 dark:bg-[#1B3154]" />
+              </div>
+
+              {/* Demo Quick Fill Grid */}
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  {(showMoreAccounts ? [...PRIMARY_DEMO_ACCOUNTS, ...EXTRA_DEMO_ACCOUNTS] : PRIMARY_DEMO_ACCOUNTS).map((acc) => {
+                    const isSelected = form.email === acc.email;
+                    return (
+                      <button
+                        key={acc.email}
+                        type="button"
+                        onClick={() => fillDemo(acc)}
+                        className={`text-left px-2.5 py-2 rounded-xl border transition-all ${
+                          isSelected
+                            ? 'bg-[#EBF5FF] dark:bg-[#102B54] border-[#009FE3] ring-1 ring-[#009FE3]/40'
+                            : 'bg-slate-50/90 dark:bg-[#0E1E38] border-slate-200/80 dark:border-[#1B3154] hover:border-[#7CC9FF] dark:hover:border-[#009FE3]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                            {acc.label}
+                          </span>
+                          <span
+                            className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap ${
+                              acc.isTeacher
+                                ? 'bg-[#0055B8]/12 text-[#0055B8] dark:bg-[#009FE3]/25 dark:text-[#7CD4FF]'
+                                : 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                            }`}
+                          >
+                            {acc.badge}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                          {acc.hint}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
                 <button
                   type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"
-                  aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  onClick={() => setShowMoreAccounts((v) => !v)}
+                  className="w-full py-1.5 text-[11px] font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline"
                 >
-                  {showPassword ? (
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
-                    </svg>
-                  ) : (
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                    </svg>
-                  )}
+                  {showMoreAccounts ? 'Thu gọn danh sách demo ▲' : 'Xem thêm 4 tài khoản SV test nâng cao ▼'}
                 </button>
               </div>
             </div>
 
-            {error && (
-              <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl text-rose-700 dark:text-rose-300 text-xs">
-                {error}
-              </div>
-            )}
-
-            <button type="submit" disabled={loading} className="btn-primary w-full py-2.5 mt-2">
-              {loading ? <Spinner size="sm" /> : null}
-              {loading ? 'Đang xác thực...' : 'Đăng nhập hệ thống'}
-            </button>
-          </form>
-
-          <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800 text-center">
-            <span className="text-xs text-slate-500 dark:text-slate-400">Chưa có tài khoản khảo thí? </span>
-            <Link to="/register" className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">
-              Đăng ký sinh viên mới
-            </Link>
-          </div>
+            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-[#182A46] text-center text-xs text-slate-500 dark:text-slate-400">
+              Chưa có tài khoản sinh viên?{' '}
+              <Link to="/register" className="font-bold text-[#0055B8] dark:text-[#56C8FF] hover:underline">
+                Đăng ký ngay
+              </Link>
+            </div>
+          </section>
         </div>
+
+        {/* iu.cmcu.edu.vn Bottom Glassmorphic 4-Column Trust Strip */}
+        <footer className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 p-3.5 sm:p-4">
+            {TRUST_DETAILS.map((item) => (
+              <div key={item.title} className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center text-[#7CD4FF] flex-shrink-0">
+                  <TrustIcon type={item.icon} />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white leading-tight">{item.title}</div>
+                  <p className="text-[11px] text-sky-100/75 leading-snug mt-0.5">{item.desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="text-center text-[11px] text-sky-100/70">
+            &copy; 2026 Trường Đại học CMC (CMC University) · Aspire to Inspire the Digital World
+          </div>
+        </footer>
       </div>
+
+      <CmcCampusMapModal open={mapOpen} onClose={() => setMapOpen(false)} />
     </div>
   );
 }

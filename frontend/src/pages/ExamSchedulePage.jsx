@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { scheduleAPI, teacherAPI } from '../api/endpoints';
 import { getServerNowMs } from '../api/axios';
 import { useAuth } from '../contexts/AuthContext';
+import { PageBannerHeader } from '../components/CmcBrand';
 
 function formatCountdown(totalSeconds) {
   if (totalSeconds <= 0) return '00:00:00';
@@ -124,7 +125,7 @@ export default function ExamSchedulePage() {
     if (item.time_status === 'upcoming') {
       const remainingSec = Math.max(0, Math.floor((new Date(item.start_time).getTime() - now) / 1000));
       return (
-        <span className="font-mono text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded font-semibold text-xs">
+        <span className="font-mono text-[#0055B8] bg-[#EBF5FF] border border-[#CBE6FF] dark:bg-[#0055B8]/30 dark:text-[#7CC9FF] dark:border-[#0072CE]/50 px-2.5 py-0.5 rounded-full font-semibold text-xs whitespace-nowrap">
           Mở sau: {formatCountdown(remainingSec)}
         </span>
       );
@@ -132,13 +133,13 @@ export default function ExamSchedulePage() {
     if (item.time_status === 'ongoing') {
       const remainingSec = Math.max(0, Math.floor((new Date(item.end_time).getTime() - now) / 1000));
       return (
-        <span className="font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-semibold text-xs">
+        <span className="font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-700/60 px-2.5 py-0.5 rounded-full font-semibold text-xs whitespace-nowrap">
           Còn lại: {formatCountdown(remainingSec)}
         </span>
       );
     }
     return (
-      <span className="text-slate-500 bg-slate-100 px-2 py-0.5 rounded text-xs">
+      <span className="text-slate-600 bg-slate-100 border border-slate-200 dark:bg-[#13223A] dark:text-slate-300 dark:border-[#243B5E] px-2.5 py-0.5 rounded-full text-xs font-medium whitespace-nowrap">
         Đã kết thúc
       </span>
     );
@@ -148,11 +149,11 @@ export default function ExamSchedulePage() {
     return (
       <div
         key={item.id}
-        className={`bg-white dark:bg-slate-900 rounded-xl border p-5 shadow-sm transition-shadow hover:shadow-md flex flex-col justify-between ${item.time_status === 'ongoing'
-          ? 'border-emerald-300 dark:border-emerald-700 ring-1 ring-emerald-100 dark:ring-emerald-950'
+        className={`bg-white dark:bg-[#0B1628] rounded-2xl border border-slate-200/90 dark:border-[#182A46] border-l-4 p-5 shadow-sm transition-all hover:shadow-md flex flex-col justify-between ${item.time_status === 'ongoing'
+          ? 'border-l-emerald-500 ring-1 ring-emerald-500/15'
           : item.time_status === 'upcoming'
-            ? 'border-indigo-200 dark:border-indigo-800'
-            : 'border-slate-200 dark:border-slate-800 opacity-90'
+            ? 'border-l-[#009FE3]'
+            : 'border-l-slate-400 opacity-90'
           }`}
       >
         <div>
@@ -173,81 +174,83 @@ export default function ExamSchedulePage() {
             </p>
           )}
 
-          <div className="space-y-1.5 text-xs text-slate-600 mt-3 border-t border-slate-100 pt-3">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500">Phạm vi:</span>
-              <span className="font-medium text-slate-800">
+          <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-400 mt-3 border-t border-slate-100 dark:border-[#182A46] pt-3">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">Phạm vi:</span>
+              <span className="font-medium text-slate-800 dark:text-slate-200 text-right truncate" title={`${item.classroom_name} ${item.classroom_code ? `(${item.classroom_code})` : ''}`}>
                 {item.classroom_name} {item.classroom_code && `(${item.classroom_code})`}
               </span>
             </div>
             {!isTeacher && (
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500">Giảng viên:</span>
-                <span className="font-medium text-slate-800">{item.teacher_name}</span>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">Giảng viên:</span>
+                <span className="font-medium text-slate-800 dark:text-slate-200 text-right truncate">{item.teacher_name}</span>
               </div>
             )}
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500">Thời lượng:</span>
-              <span className="font-medium text-slate-800">{item.duration} phút</span>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">Thời lượng:</span>
+              <span className="font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">{item.duration} phút</span>
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500">Quy mô:</span>
-              <span className="font-medium text-slate-800">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">Quy mô:</span>
+              <span className="font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
                 {item.question_count} câu ({item.total_points} điểm)
               </span>
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500">Thời gian mở:</span>
-              <span className="font-medium text-slate-800 text-[11px]">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">Thời gian mở:</span>
+              <span className="font-medium text-slate-800 dark:text-slate-200 text-[11px] whitespace-nowrap tabular-nums">
                 {formatDateTime(item.start_time)}
               </span>
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500">Thời gian đóng:</span>
-              <span className="font-medium text-slate-800 text-[11px]">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap flex-shrink-0">Thời gian đóng:</span>
+              <span className="font-medium text-slate-800 dark:text-slate-200 text-[11px] whitespace-nowrap tabular-nums">
                 {formatDateTime(item.end_time)}
               </span>
             </div>
           </div>
         </div>
 
-        <div className="mt-4 pt-3 border-t border-slate-100">
+        <div className="mt-4 pt-3 border-t border-slate-100 dark:border-[#182A46]">
           {isTeacher ? (
-            <div className="flex items-center gap-2 flex-wrap">
-              <Link
-                to={`/teacher/exams/${item.id}`}
-                className="flex-1 text-center text-xs font-semibold px-3 py-2 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 transition-colors"
-              >
-                Chi tiết đề
-              </Link>
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <Link
+                  to={`/teacher/exams/${item.id}`}
+                  className="btn-secondary btn-sm whitespace-nowrap text-center"
+                >
+                  Chi tiết đề
+                </Link>
+                <Link
+                  to={`/teacher/exams/${item.id}/results`}
+                  className="btn-primary btn-sm whitespace-nowrap text-center"
+                >
+                  Kết quả ({item.total_attempts})
+                </Link>
+              </div>
               <button
                 type="button"
                 onClick={() => handleQuickClone(item.id)}
                 disabled={cloningExamId === item.id}
-                className="text-center text-xs font-semibold px-3 py-2 rounded border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors disabled:opacity-50"
+                className="w-full text-center text-xs font-semibold px-3 py-1.5 rounded-xl border border-[#CBE6FF] dark:border-[#1E3F73] text-[#0055B8] dark:text-[#56C8FF] hover:bg-[#F0F8FF] dark:hover:bg-[#102038] transition-colors disabled:opacity-50 whitespace-nowrap"
               >
-                {cloningExamId === item.id ? 'Đang sao chép...' : 'Tạo bản sao'}
+                {cloningExamId === item.id ? 'Đang sao chép...' : 'Dùng lại đề cho ca thi mới'}
               </button>
-              <Link
-                to={`/teacher/exams/${item.id}/results`}
-                className="flex-1 text-center text-xs font-semibold px-3 py-2 rounded bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
-              >
-                Kết quả ({item.total_attempts})
-              </Link>
             </div>
           ) : (
             <div>
               {item.time_status === 'ongoing' && (
                 <>
                   {item.attempt_status === 'submitted' ? (
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-emerald-700 font-semibold">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
                         Đã nộp bài (Điểm: {item.score ?? 'N/A'})
                       </span>
                       {item.attempt_id && (
                         <Link
                           to={`/student/attempts/${item.attempt_id}/result`}
-                          className="text-xs font-medium text-indigo-600 hover:underline"
+                          className="text-xs font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline whitespace-nowrap"
                         >
                           Xem chi tiết
                         </Link>
@@ -256,19 +259,19 @@ export default function ExamSchedulePage() {
                   ) : item.attempt_status === 'in_progress' ? (
                     <Link
                       to={`/student/exam/${item.id}/take`}
-                      className="block text-center text-xs font-bold px-3 py-2 rounded bg-emerald-600 hover:bg-emerald-700 text-white transition-colors animate-pulse"
+                      className="btn-success btn-sm w-full font-bold animate-pulse"
                     >
                       Tiếp tục làm bài
                     </Link>
                   ) : item.attempt_status === 'time_up' ? (
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-rose-600 font-medium">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-rose-600 dark:text-rose-400 font-medium">
                         Hết thời gian làm bài
                       </span>
                       {item.attempt_id && (
                         <Link
                           to={`/student/attempts/${item.attempt_id}/result`}
-                          className="text-xs font-semibold text-indigo-600 hover:underline"
+                          className="text-xs font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline whitespace-nowrap"
                         >
                           Xem kết quả
                         </Link>
@@ -277,7 +280,7 @@ export default function ExamSchedulePage() {
                   ) : (
                     <Link
                       to={`/student/exam/${item.id}/take`}
-                      className="block text-center text-xs font-bold px-3 py-2 rounded bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
+                      className="btn-primary btn-sm w-full font-bold"
                     >
                       Vào phòng thi ngay
                     </Link>
@@ -286,7 +289,7 @@ export default function ExamSchedulePage() {
               )}
 
               {item.time_status === 'upcoming' && (
-                <div className="text-center text-xs text-slate-500 font-medium py-1.5 bg-slate-50 rounded border border-dashed border-slate-200">
+                <div className="text-center text-xs text-slate-500 dark:text-slate-400 font-medium py-1.5 bg-slate-50 dark:bg-[#0F1E36] rounded-xl border border-dashed border-slate-200 dark:border-[#243B5E]">
                   Chưa tới giờ thi
                 </div>
               )}
@@ -294,13 +297,13 @@ export default function ExamSchedulePage() {
               {item.time_status === 'past' && (
                 <>
                   {(item.attempt_status === 'submitted' || item.attempt_status === 'time_up' || item.attempt_status === 'in_progress') && item.attempt_id ? (
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-slate-700 font-semibold">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-slate-700 dark:text-slate-200 font-semibold">
                         Điểm: {item.score !== undefined && item.score !== null ? Number(item.score).toFixed(2) : 'Đã hết giờ'}
                       </span>
                       <Link
                         to={`/student/attempts/${item.attempt_id}/result`}
-                        className="text-xs font-medium text-indigo-600 hover:underline"
+                        className="text-xs font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline whitespace-nowrap"
                       >
                         Xem bài làm
                       </Link>
@@ -320,49 +323,50 @@ export default function ExamSchedulePage() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-slate-200">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">
-            Lịch thi & Thời khóa biểu
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Theo dõi danh sách ca thi sắp diễn ra, đang mở và lịch sử kỳ thi
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm theo tên, mã đề, lớp..."
-            className="text-xs border border-slate-300 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500 w-56"
-          />
-          <button
-            type="button"
-            onClick={fetchSchedule}
-            className="text-xs font-medium px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md transition-colors"
-          >
-            Làm mới
-          </button>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <PageBannerHeader
+        eyebrow="CMC UNIVERSITY · LỊCH KHẢO THÍ"
+        title="Lịch thi & Thời khóa biểu"
+        description="Theo dõi danh sách ca thi đang mở, sắp diễn ra và lịch sử các kỳ thi của lớp học phần."
+        icon={
+          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.85}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
+          </svg>
+        }
+        actions={
+          <div className="flex items-center gap-2 flex-wrap">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm theo tên, mã đề, lớp..."
+              className="input text-xs py-1.5 w-52"
+            />
+            <button
+              type="button"
+              onClick={fetchSchedule}
+              className="btn-secondary btn-sm"
+            >
+              Làm mới
+            </button>
+          </div>
+        }
+      />
 
       {error && (
-        <div className="mt-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-md">
+        <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl">
           {error}
         </div>
       )}
 
       {/* Tabs / Filter Badges */}
-      <div className="flex items-center gap-2 mt-4 border-b border-slate-200 pb-2">
+      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-[#182A46] pb-3 flex-wrap">
         <button
           type="button"
           onClick={() => setActiveTab('all')}
-          className={`text-xs font-semibold px-3 py-1.5 rounded-md transition-colors ${activeTab === 'all'
-            ? 'bg-slate-900 text-white'
-            : 'text-slate-600 hover:bg-slate-100'
+          className={`text-xs font-semibold px-3 py-1.5 rounded-xl transition-colors ${activeTab === 'all'
+            ? 'bg-[#0055B8] text-white shadow-sm'
+            : 'text-slate-600 dark:text-slate-400 hover:bg-[#F0F8FF] hover:text-[#0055B8] dark:hover:bg-[#102038]'
             }`}
         >
           Tất cả ({totalAll})

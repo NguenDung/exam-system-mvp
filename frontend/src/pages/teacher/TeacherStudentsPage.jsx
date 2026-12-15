@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { teacherAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 import PaginationBar from '../../components/PaginationBar';
+import { PageBannerHeader } from '../../components/CmcBrand';
 
 export default function TeacherStudentsPage() {
   const [students, setStudents] = useState([]);
@@ -124,47 +125,64 @@ export default function TeacherStudentsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Quản lý sinh viên</h1>
-        </div>
-        <button
-          onClick={openCreateModal}
-          className="inline-flex items-center justify-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 transition-colors"
-        >
-          Thêm sinh viên
-        </button>
-      </div>
+      {/* CMC Page Banner Header */}
+      <PageBannerHeader
+        eyebrow="CMC UNIVERSITY · HỌC VIÊN"
+        title="Quản lý sinh viên"
+        description="Tạo tài khoản sinh viên, cập nhật thông tin học viên và theo dõi số lượt tham gia thi trực tuyến."
+        icon={
+          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.85}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.999-3.199a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" />
+          </svg>
+        }
+        actions={
+          <button onClick={openCreateModal} className="btn-primary">
+            + Thêm sinh viên
+          </button>
+        }
+      />
 
       {/* Search Bar */}
-      <form onSubmit={handleSearch} className="flex gap-2 max-w-md">
-        <input
-          type="text"
-          placeholder="Tìm theo họ tên hoặc email..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
-        />
-        <button
-          type="submit"
-          className="px-4 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
-        >
-          Tìm kiếm
-        </button>
-        {searchQuery && (
-          <button
-            type="button"
-            onClick={() => {
-              setSearchQuery('');
-              setActiveQuery('');
-              setPage(1);
-            }}
-            className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+      <form
+        onSubmit={handleSearch}
+        className="bg-white dark:bg-[#0B1628] rounded-2xl border border-slate-200/90 dark:border-[#182A46] p-3.5 shadow-sm flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center"
+      >
+        <div className="relative flex-1">
+          <svg
+            className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={2}
           >
-            Đặt lại
+            <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+          </svg>
+          <input
+            type="text"
+            placeholder="Tìm nhanh theo họ tên, email hoặc mã sinh viên..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="input pl-9 text-sm"
+          />
+        </div>
+        <div className="flex gap-2">
+          <button type="submit" className="btn-primary btn-sm px-4">
+            Tìm kiếm
           </button>
-        )}
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setActiveQuery('');
+                setPage(1);
+              }}
+              className="btn-secondary btn-sm"
+            >
+              Đặt lại
+            </button>
+          )}
+        </div>
       </form>
 
       {/* Error alert */}
@@ -184,53 +202,68 @@ export default function TeacherStudentsPage() {
           Chưa có sinh viên nào hoặc không tìm thấy kết quả phù hợp.
         </div>
       ) : (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm overflow-hidden">
-          <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800 text-sm">
-            <thead className="bg-slate-50 dark:bg-slate-800/60">
-              <tr>
-                <th className="px-6 py-3 text-left font-semibold text-slate-700 dark:text-slate-300">Mã SV / ID</th>
-                <th className="px-6 py-3 text-left font-semibold text-slate-700 dark:text-slate-300">Họ và tên</th>
-                <th className="px-6 py-3 text-left font-semibold text-slate-700 dark:text-slate-300">Email</th>
-                <th className="px-6 py-3 text-center font-semibold text-slate-700 dark:text-slate-300">Lượt thi</th>
-                <th className="px-6 py-3 text-left font-semibold text-slate-700 dark:text-slate-300">Ngày tạo</th>
-                <th className="px-6 py-3 text-right font-semibold text-slate-700 dark:text-slate-300">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {students.map((student) => (
-                <tr key={student.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors">
-                  <td className="px-6 py-4 font-mono text-xs text-slate-500">{student.student_code || `#${student.id}`}</td>
-                  <td className="px-6 py-4 font-medium text-slate-900">{student.full_name}</td>
-                  <td className="px-6 py-4 text-slate-600">{student.email}</td>
-                  <td className="px-6 py-4 text-center">
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-800">
-                      {student.exams_taken ?? 0} bài thi
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 text-slate-500 text-xs">
-                    {student.created_at ? new Date(student.created_at).toLocaleDateString('vi-VN') : '-'}
-                  </td>
-                  <td className="px-6 py-4 text-right space-x-2">
-                    <button
-                      onClick={() => openEditModal(student)}
-                      className="px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded transition-colors"
-                    >
-                      Sửa
-                    </button>
-                    <button
-                      onClick={() => {
-                        setDeletingStudent(student);
-                        setModalError(null);
-                      }}
-                      className="px-2.5 py-1 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded transition-colors"
-                    >
-                      Xóa
-                    </button>
-                  </td>
+        <div className="bg-white dark:bg-[#0B1628] border border-slate-200/90 dark:border-[#182A46] rounded-2xl shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 dark:divide-[#182A46] text-sm">
+              <thead className="bg-[#F0F8FF] dark:bg-[#0E1D34]">
+                <tr>
+                  <th className="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">Mã SV / ID</th>
+                  <th className="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">Sinh viên</th>
+                  <th className="px-6 py-3.5 text-center text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">Lượt thi</th>
+                  <th className="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">Ngày tạo</th>
+                  <th className="px-6 py-3.5 text-right text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">Thao tác</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-[#182A46]">
+                {students.map((student) => {
+                  const initial = (student.full_name || 'S').charAt(0).toUpperCase();
+                  return (
+                    <tr key={student.id} className="hover:bg-[#F7FBFF] dark:hover:bg-[#102038]/60 transition-colors">
+                      <td className="px-6 py-4 font-mono text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        {student.student_code || `#${student.id}`}
+                      </td>
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#0055B8] to-[#009FE3] text-white flex items-center justify-center font-bold text-xs shadow-sm flex-shrink-0">
+                            {initial}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">{student.full_name}</div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{student.email}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 text-center">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#EBF5FF] text-[#0055B8] border border-[#CBE6FF] dark:bg-[#0055B8]/25 dark:text-[#7CC9FF] dark:border-[#0072CE]/40">
+                          {student.exams_taken ?? 0} bài thi
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 text-slate-500 dark:text-slate-400 text-xs">
+                        {student.created_at ? new Date(student.created_at).toLocaleDateString('vi-VN') : '—'}
+                      </td>
+                      <td className="px-6 py-4 text-right space-x-2 whitespace-nowrap">
+                        <button
+                          onClick={() => openEditModal(student)}
+                          className="btn-secondary btn-sm"
+                        >
+                          Sửa
+                        </button>
+                        <button
+                          onClick={() => {
+                            setDeletingStudent(student);
+                            setModalError(null);
+                          }}
+                          className="btn-secondary btn-sm text-rose-600 hover:bg-rose-50 hover:border-rose-200 dark:text-rose-400"
+                        >
+                          Xóa
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
           <PaginationBar pagination={pagination} onPageChange={setPage} itemLabel="sinh viên" loading={loading} />
         </div>
       )}

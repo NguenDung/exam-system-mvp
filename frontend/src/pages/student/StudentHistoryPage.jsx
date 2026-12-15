@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { studentAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
+import { PageBannerHeader } from '../../components/CmcBrand';
 
 const PAGE_SIZE = 10;
 
@@ -146,11 +147,18 @@ export default function StudentHistoryPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">Lịch sử bài làm</h1>
-      </div>
+      <PageBannerHeader
+        eyebrow="CMC UNIVERSITY · LỊCH SỬ KHẢO THÍ"
+        title="Lịch sử bài làm"
+        description="Tra cứu toàn bộ các bài thi đã nộp, xem lại đáp án chi tiết và gửi yêu cầu phúc khảo trực tuyến."
+        icon={
+          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.85}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        }
+      />
 
-      <form onSubmit={handleSearch} className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col gap-3 sm:flex-row shadow-sm">
+      <form onSubmit={handleSearch} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col gap-3 sm:flex-row sm:items-center shadow-sm">
         <input
           value={searchInput}
           onChange={(event) => setSearchInput(event.target.value)}
@@ -164,7 +172,7 @@ export default function StudentHistoryPage() {
             setStatus(event.target.value);
             setPage(1);
           }}
-          className="input sm:max-w-xs"
+          className="input sm:w-64"
           aria-label="Lọc theo trạng thái phúc khảo"
         >
           <option value="">Tất cả trạng thái phúc khảo</option>
@@ -172,7 +180,7 @@ export default function StudentHistoryPage() {
             <option key={value} value={value}>{label}</option>
           ))}
         </select>
-        <button type="submit" className="btn-primary">Tìm kiếm</button>
+        <button type="submit" className="btn-primary whitespace-nowrap">Tìm kiếm</button>
       </form>
 
       {notice && (
@@ -195,42 +203,43 @@ export default function StudentHistoryPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[950px] text-sm">
+            <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 text-left text-slate-600 dark:text-slate-400">
-                  <th className="px-4 py-3 font-semibold">STT</th>
-                  <th className="px-4 py-3 font-semibold">Tên bài thi</th>
-                  <th className="px-4 py-3 font-semibold">Bắt đầu làm</th>
-                  <th className="px-4 py-3 font-semibold">Nộp bài lúc</th>
-                  <th className="px-4 py-3 text-center font-semibold">Điểm số</th>
-                  <th className="px-4 py-3 font-semibold">Phúc khảo</th>
-                  <th className="px-4 py-3 font-semibold text-right">Thao tác</th>
+                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 text-left text-slate-600 dark:text-slate-400 text-xs uppercase tracking-wider">
+                  <th className="px-3 py-3 font-semibold whitespace-nowrap w-10 text-center">STT</th>
+                  <th className="px-3 py-3 font-semibold">Tên bài thi</th>
+                  <th className="px-3 py-3 font-semibold whitespace-nowrap">Thời gian làm bài</th>
+                  <th className="px-3 py-3 text-center font-semibold whitespace-nowrap">Điểm số</th>
+                  <th className="px-3 py-3 font-semibold whitespace-nowrap">Phúc khảo</th>
+                  <th className="px-3 py-3 font-semibold text-right whitespace-nowrap">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
                 {items.map((item, index) => (
                   <tr key={item.submission_id} className="border-b border-slate-100 dark:border-slate-800 last:border-0 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                    <td className="px-4 py-3.5 text-slate-400 font-mono">{(page - 1) * PAGE_SIZE + index + 1}</td>
-                    <td className="px-4 py-3.5 font-medium text-slate-900 dark:text-slate-100">{item.exam_title}</td>
-                    <td className="px-4 py-3.5 text-slate-500 dark:text-slate-400 text-xs">{formatDate(item.started_at)}</td>
-                    <td className="px-4 py-3.5 text-slate-500 dark:text-slate-400 text-xs">{formatDate(item.submitted_at)}</td>
-                    <td className="px-4 py-3.5 text-center font-bold text-slate-900 dark:text-slate-100">
+                    <td className="px-3 py-3.5 text-center text-slate-400 font-mono text-xs">{(page - 1) * PAGE_SIZE + index + 1}</td>
+                    <td className="px-3 py-3.5 font-semibold text-slate-900 dark:text-slate-100 min-w-[180px] leading-snug">{item.exam_title}</td>
+                    <td className="px-3 py-3.5 text-slate-500 dark:text-slate-400 text-xs whitespace-nowrap tabular-nums space-y-0.5">
+                      <div><span className="text-slate-400 dark:text-slate-500">Bắt đầu:</span> {formatDate(item.started_at)}</div>
+                      <div><span className="text-slate-400 dark:text-slate-500">Nộp bài:</span> {formatDate(item.submitted_at)}</div>
+                    </td>
+                    <td className="px-3 py-3.5 text-center font-extrabold text-slate-900 dark:text-slate-100 whitespace-nowrap tabular-nums">
                       {Number(item.score).toFixed(2)} / {Number(item.max_score).toFixed(2)}
                     </td>
-                    <td className="px-4 py-3.5">
+                    <td className="px-3 py-3.5 whitespace-nowrap">
                       {item.appeal_status && item.appeal_status !== 'NOT_SUBMITTED' ? (
-                        <span className="inline-block px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800">
+                        <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800 whitespace-nowrap">
                           {APPEAL_STATUS[item.appeal_status] || item.appeal_status}
                         </span>
                       ) : (
-                        <span className="text-slate-400 text-xs">Chưa gửi</span>
+                        <span className="text-slate-400 text-xs whitespace-nowrap">Chưa gửi</span>
                       )}
                     </td>
-                    <td className="px-4 py-3.5 text-right">
-                      <div className="flex justify-end gap-2">
+                    <td className="px-3 py-3.5 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-1.5">
                         <button
                           onClick={() => navigate(`/student/history/${item.submission_id}`)}
-                          className="btn-secondary btn-sm"
+                          className="btn-secondary btn-sm whitespace-nowrap px-2.5"
                         >
                           Chi tiết
                         </button>
@@ -245,7 +254,7 @@ export default function StudentHistoryPage() {
                             setNotice('');
                             setSelectedSubmission(item);
                           }}
-                          className="btn-secondary btn-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="btn-secondary btn-sm whitespace-nowrap px-2.5 disabled:opacity-55 disabled:cursor-not-allowed"
                         >
                           {item.appeal_status === 'PENDING'
                             ? 'Đang phúc khảo'
@@ -270,14 +279,14 @@ export default function StudentHistoryPage() {
             <button
               disabled={page <= 1}
               onClick={() => setPage((current) => current - 1)}
-              className="btn-secondary btn-sm"
+              className="btn-secondary btn-sm disabled:opacity-60"
             >
               Trước
             </button>
             <button
               disabled={page >= pageCount}
               onClick={() => setPage((current) => current + 1)}
-              className="btn-secondary btn-sm"
+              className="btn-secondary btn-sm disabled:opacity-60"
             >
               Sau
             </button>
