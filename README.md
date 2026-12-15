@@ -253,7 +253,7 @@ docker compose up --build -d
 ```
 
 Sau khi các container ở trạng thái sẵn sàng:
-- **Frontend**: `http://localhost:3000`
+- **Frontend**: `http://localhost:5173` *(mặc định ánh xạ `${FRONTEND_PORT:-5173}:80` để tránh đụng dải cổng Hyper-V/WinNAT thường chiếm cổng `3000` trên Windows; có thể đổi cổng qua biến môi trường, ví dụ PowerShell: `$env:FRONTEND_PORT=8080; docker compose up -d`)*
 - **Backend API**: `http://localhost:8081` (kiểm tra health check tại `http://localhost:8081/health`)
 - **PostgreSQL**: cổng `5432` (`User: postgres`, `Password: postgres`, `Database: exam_mvp`)
 
@@ -343,7 +343,7 @@ Tài liệu đặc tả API được đặt trong thư mục `docs/`:
    - Tài liệu OpenAPI tự động sinh trực tiếp từ DTO & Swagger annotations trong code tại `backend/docs/swagger.json` và `backend/docs/swagger.yaml` (bên cạnh bản đặc tả `docs/openapi.yaml`).
    - Truy cập giao diện **Swagger UI** trực tiếp khi hệ thống chạy:
      - Backend trực tiếp: **`http://localhost:8081/swagger/index.html`**
-     - Qua Nginx Docker: **`http://localhost:3000/swagger/index.html`**
+     - Qua Nginx Docker: **`http://localhost:5173/swagger/index.html`**
    - Sinh lại Swagger docs sau khi sửa API:
      ```bash
      cd backend

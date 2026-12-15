@@ -17,7 +17,7 @@ docker compose up --build
 Theo [`docker-compose.yml`](../docker-compose.yml) và [`frontend/nginx.conf`](../frontend/nginx.conf):
 - **PostgreSQL 15** (`exam_mvp_postgres`): cổng `5432`, DB `exam_mvp`, user/pass `postgres` / `postgres`, dữ liệu lưu trong volume `postgres_data`.
 - **Backend Go** (`exam_mvp_backend`): cổng `8081`, chạy ở `APP_ENV=production`, tự động migrate DB, seed dữ liệu mẫu và ghi log JSON ra `logs/app.log` (volume `backend_logs`).
-- **Frontend Nginx** (`exam_mvp_frontend`): cổng `3000` (ánh xạ `3000:80`), phục vụ React SPA và reverse-proxy `/api/` cũng như `/swagger/` tới `http://backend:8081`.
+- **Frontend Nginx** (`exam_mvp_frontend`): cổng mặc định `5173` (ánh xạ `${FRONTEND_PORT:-5173}:80` — tránh xung đột dải cổng Hyper-V/WinNAT trên Windows, có thể đổi nhanh qua biến `FRONTEND_PORT`), phục vụ React SPA và reverse-proxy `/api/` cũng như `/swagger/` tới `http://backend:8081`.
 
 Kiểm tra trạng thái healthy của các container (chờ `postgres` và `backend` báo `healthy`):
 
@@ -50,7 +50,7 @@ Copy-Item backend\.env.example backend\.env
      DB_PASSWORD=postgres
      DB_NAME=exam_mvp
      ```
-   > **Lưu ý:** File `.env.example` đã cấu hình sẵn `CORS_ALLOW_ORIGINS=http://localhost:5173,http://localhost:3000`, tương thích với cả Vite dev (`5173`) lẫn Docker Nginx (`3000`).
+   > **Lưu ý:** File `.env.example` đã cấu hình sẵn `CORS_ALLOW_ORIGINS=http://localhost:5173,http://localhost:3000`, tương thích với cả Vite dev (`5173`) lẫn Docker Nginx (`5173` hoặc `3000` nếu override `FRONTEND_PORT=3000`).
 
 3. **Khởi chạy Backend (Terminal 1):**
 
@@ -75,11 +75,11 @@ npm run dev
 
 | Thành phần | URL (Docker Compose) | URL (Local Go + Vite) | Ghi chú |
 | :--- | :--- | :--- | :--- |
-| **Web UI (Frontend)** | `http://localhost:3000` | `http://localhost:5173` | Giao diện đăng nhập, thi & quản lý |
-| **Backend API Base** | `http://localhost:8081` (hoặc qua proxy `http://localhost:3000/api`) | `http://localhost:8081` | Prefix API là `/api/...` |
-| **Swagger UI** | `http://localhost:8081/swagger/index.html` (hoặc `http://localhost:3000/swagger/index.html`) | `http://localhost:8081/swagger/index.html` | Tài liệu OpenAPI tương tác |
+| **Web UI (Frontend)** | `http://localhost:5173` | `http://localhost:5173` | Giao diện đăng nhập, thi & quản lý *(đổi được bằng `FRONTEND_PORT`)* |
+| **Backend API Base** | `http://localhost:8081` (hoặc qua proxy `http://localhost:5173/api`) | `http://localhost:8081` | Prefix API là `/api/...` |
+| **Swagger UI** | `http://localhost:8081/swagger/index.html` (hoặc `http://localhost:5173/swagger/index.html`) | `http://localhost:8081/swagger/index.html` | Tài liệu OpenAPI tương tác |
 | **Health Check (Backend)** | `http://localhost:8081/health` | `http://localhost:8081/health` | Trả JSON `{"service":"exam-system-mvp","status":"ok"}` |
-| **Health Check (Nginx)** | `http://localhost:3000/health` | — | Trả text `healthy` |
+| **Health Check (Nginx)** | `http://localhost:5173/health` | — | Trả text `healthy` |
 
 ---
 
@@ -252,7 +252,7 @@ Bạn sẽ thấy bản ghi log JSON có cùng `"trace_id":"demo-trace-vi-001"`,
 ### B4. Swagger UI & Postman Collection
 
 1. **Swagger UI:**
-   - Mở trình duyệt tại `http://localhost:8081/swagger/index.html` (hoặc `http://localhost:3000/swagger/index.html` khi chạy Docker).
+   - Mở trình duyệt tại `http://localhost:8081/swagger/index.html` (hoặc `http://localhost:5173/swagger/index.html` khi chạy Docker).
    - Bấm nút **Authorize** ở góc trên bên phải → dán token theo đúng định dạng `Bearer <JWT_TOKEN>` (lấy từ `POST /api/auth/login`) → bấm **Authorize** → thử **Try it out** trên `GET /api/profile` hoặc `GET /api/classes`.
 2. **Postman Collection:**
    - Mở Postman → **Import** file [`docs/exam_system_postman_collection.json`](../docs/exam_system_postman_collection.json).
@@ -261,9 +261,9 @@ Bạn sẽ thấy bản ghi log JSON có cùng `"trace_id":"demo-trace-vi-001"`,
 
 ---
 
-## 4. Phần C — Demo trực tiếp trên Web UI (`http://localhost:3000`) (~8–10 phút)
+## 4. Phần C — Demo trực tiếp trên Web UI (`http://localhost:5173`) (~8–10 phút)
 
-*(Nếu chạy Local Vite thì thay URL thành `http://localhost:5173`. Dùng 2 cửa sổ trình duyệt — ví dụ Chrome thường cho **Giảng viên** và Chrome ẩn danh/Edge cho **Sinh viên** — để thao tác mượt mà.)*
+*(Cả Docker Compose lẫn Local Vite đều dùng mặc định `http://localhost:5173`. Dùng 2 cửa sổ trình duyệt — ví dụ Chrome thường cho **Giảng viên** và Chrome ẩn danh/Edge cho **Sinh viên** — để thao tác mượt mà.)*
 
 ### Luồng 1: Luồng chuẩn E2E (Tạo lớp → Tạo đề → Thi → Xuất CSV an toàn → Bảng điểm/CPA) (~3 phút)
 
@@ -380,7 +380,7 @@ Bạn sẽ thấy bản ghi log JSON có cùng `"trace_id":"demo-trace-vi-001"`,
 
 | Sự cố | Nguyên nhân | Cách khắc phục nhanh trên PowerShell |
 | :--- | :--- | :--- |
-| **Đụng cổng `3000`, `8081` hoặc `5432`** | Đã có tiến trình cũ (Vite, `go run`, Postgres Windows service) chiếm cổng | Kiểm tra PID: `Get-NetTCPConnection -LocalPort 3000,8081,5432 -State Listen \| Select-Object LocalPort,OwningProcess`<br>Dừng tiến trình: `Stop-Process -Id <PID> -Force` (hoặc tắt dịch vụ PostgreSQL local nếu dùng Docker Postgres `5432`). |
+| **Đụng cổng `5173`, `8081`, `5432` hoặc lỗi Windows `bind: access permissions`** | Đã có tiến trình cũ (Vite, `go run`, Postgres Windows service) chiếm cổng hoặc Windows Hyper-V/WinNAT đặt cổng vào `excludedportrange` | Kiểm tra PID: `Get-NetTCPConnection -LocalPort 5173,8081,5432 -State Listen \| Select-Object LocalPort,OwningProcess`<br>Kiểm tra dải cổng bị Windows chặn: `netsh interface ipv4 show excludedportrange protocol=tcp`<br>Đổi nhanh cổng frontend Docker: `$env:FRONTEND_PORT=8080; docker compose up -d` (hoặc dừng PID chiếm cổng bằng `Stop-Process -Id <PID> -Force`). |
 | **Muốn reset sạch DB để seed lại từ đầu** | Dữ liệu test từ lần demo trước còn lưu trong volume/file DB | **Docker:** `docker compose down -v` rồi `docker compose up --build`<br>**Local SQLite:** Dừng backend → xóa `backend\exam_mvp.db*` (`Remove-Item backend\exam_mvp.db*`) → chạy lại `go run .`. |
 | **Chạy local báo `Failed to connect database`** | Quên tạo `backend/.env` nên `DB_DRIVER` mặc định dùng `postgres` ở `localhost:5432` | `Copy-Item backend\.env.example backend\.env`, rồi đổi `DB_DRIVER=sqlite` trong `backend/.env` (hoặc bật Postgres local và tạo DB `exam_mvp`). |
 | **Sửa code nhưng Docker vẫn chạy bản cũ** | Docker layer cache giữ binary/dist cũ | Build lại không dùng cache: `docker compose build --no-cache` rồi `docker compose up -d`. |

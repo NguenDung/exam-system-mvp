@@ -37,7 +37,7 @@ Tài liệu này mô tả chi tiết kiến trúc, thiết kế cơ sở dữ li
 
 ```mermaid
 flowchart LR
-    Client["Client (Browser / API Consumer)"] --> Nginx["Nginx Reverse Proxy (Port 80 / 3000)"]
+    Client["Client (Browser / API Consumer)"] --> Nginx["Nginx Reverse Proxy (Port 80 / 5173)"]
     Nginx -->|"/api/* & /swagger/*"| TrustedProxy["Gin Engine & SetTrustedProxies"]
     TrustedProxy --> ReqID["RequestIDMiddleware (X-Trace-ID / X-Request-ID)"]
     ReqID --> I18n["i18n.Middleware (Accept-Language -> Content-Language)"]
@@ -496,10 +496,10 @@ sequenceDiagram
 Hệ thống triển khai gồm 3 service trên bridge network `exam_network`:
 1. **`postgres` (`exam_mvp_postgres`)**: Image `postgres:15-alpine`, port `5432:5432`, gắn named volume `postgres_data:/var/lib/postgresql/data`, healthcheck `pg_isready -U postgres -d exam_mvp`.
 2. **`backend` (`exam_mvp_backend`)**: Multi-stage build từ `golang:1.22-alpine` (`CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w"`) sang `alpine:3.19` chạy dưới user không đặc quyền `appuser` (`TZ=Asia/Ho_Chi_Minh`), port `8081:8081`, gắn volume `backend_logs:/app/logs`, chạy `APP_ENV=production`, `LOG_FORMAT=json`, `TRUSTED_PROXIES="172.16.0.0/12,10.0.0.0/8,127.0.0.1"`, healthcheck `/health`.
-3. **`frontend` (`exam_mvp_frontend`)**: Multi-stage build từ `node:22-alpine` (`npm ci && npm run build`) sang `nginx:alpine`, mở port `3000:80`:
+3. **`frontend` (`exam_mvp_frontend`)**: Multi-stage build từ `node:22-alpine` (`npm ci && npm run build`) sang `nginx:alpine`, mở port `${FRONTEND_PORT:-5173}:80` (tránh dải `excludedportrange` Hyper-V trên Windows, đồng bộ với cổng dev Vite `5173`, đổi được qua biến `FRONTEND_PORT`):
    - `client_max_body_size 3m;` (lớn hơn giới hạn 2MB của backend để tránh Nginx cắt sớm trước khi backend trả `413` JSON chuẩn).
    - Proxy `/api/` -> `http://backend:8081/api/` và `/swagger/` -> `http://backend:8081/swagger/` kèm các header `Host`, `X-Real-IP`, `X-Forwarded-For`, `X-Forwarded-Proto`.
-   - `/assets/` cache `1y` immutable; `/` fallback SPA `try_files $uri $uri/ /index.html;`; `/health` trả `200 'healthy\n'`.
+   - `/assets/` cache `1y` immutable; `/index.html` đặt `Cache-Control: no-cache, no-store, must-revalidate` để tương thích tuyệt đối với `React.lazy` chunks; `/` fallback SPA `try_files $uri $uri/ /index.html;`; `/health` trả `200 'healthy\n'`.
 
 ### 8.3. Chiến lược Kiểm thử & Hợp đồng API
 - **Bộ kiểm thử Go Backend (90 hàm `Test*` trên 14 file `*_test.go` thuộc 10 package)**:
