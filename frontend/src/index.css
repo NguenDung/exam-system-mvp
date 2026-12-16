@@ -434,6 +434,285 @@
   .card {
     @apply bg-white rounded-2xl shadow-sm ring-1 ring-[#0055B8]/[0.05] border border-slate-200/80 p-5 sm:p-6 dark:bg-[#0B1628] dark:border-[#182A46] dark:ring-white/[0.04] dark:shadow-none;
   }
+  @keyframes festiveTwinkle {
+    0%, 100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.45;
+      transform: scale(0.88);
+    }
+  }
+
+  @keyframes festiveSway {
+    0%, 100% {
+      transform: rotate(-3.5deg);
+    }
+    50% {
+      transform: rotate(3.5deg);
+    }
+  }
+
+  @keyframes festiveSheen {
+    0% {
+      transform: translateX(-120%) skewX(-24deg);
+    }
+    45%, 100% {
+      transform: translateX(260%) skewX(-24deg);
+    }
+  }
+
+  .animate-festive-twinkle {
+    animation: festiveTwinkle 2.2s ease-in-out infinite;
+  }
+
+  .animate-festive-sway {
+    transform-origin: top center;
+    animation: festiveSway 4.2s ease-in-out infinite;
+  }
+
+  .animate-festive-sheen {
+    animation: festiveSheen 5.5s ease-in-out infinite;
+  }
+}
+
+/* =========================================================================
+   MILLION-DOLLAR SEASONAL CAMPAIGN SKINNING ENGINE (<html data-season="...">)
+   Purely additive CSS variable overrides. Auto-removed inside exam rooms &
+   when theme is set to "Off (Clean)" to preserve 100% original CMC Blue UI.
+   ========================================================================= */
+:root[data-season="christmas"] {
+  --season-accent: #e11d48;
+  --season-accent-2: #fbbf24;
+  --season-topbar: linear-gradient(90deg, #064e3b 0%, #991b1b 50%, #065f46 100%);
+  --season-topbar-dark: linear-gradient(90deg, #042f2e 0%, #6b1224 52%, #05382b 100%);
+  --season-btn: linear-gradient(100deg, #be123c 0%, #e11d48 55%, #d97706 100%);
+  --season-btn-hover: linear-gradient(100deg, #9f1239 0%, #be123c 55%, #b45309 100%);
+  --season-btn-shadow: rgba(225, 29, 72, 0.35);
+  --season-hero-border: rgba(251, 191, 36, 0.45);
+  --season-hero-shadow: 0 22px 46px -14px rgba(190, 18, 60, 0.38), 0 0 0 1px rgba(251, 191, 36, 0.25);
+  --season-nav-bg: rgba(225, 29, 72, 0.1);
+  --season-nav-bg-dark: rgba(225, 29, 72, 0.22);
+  --season-nav-text: #be123c;
+  --season-nav-text-dark: #fda4af;
+  --season-nav-pill: linear-gradient(180deg, #fb7185, #fbbf24);
+  --season-page-bg-light:
+    radial-gradient(620px circle at 92% 6%, rgba(16, 185, 129, 0.11), transparent 62%),
+    radial-gradient(560px circle at 14% 92%, rgba(225, 29, 72, 0.08), transparent 62%),
+    #f5f7fa;
+  --season-page-bg-dark:
+    radial-gradient(720px circle at 88% 4%, rgba(16, 185, 129, 0.14), transparent 58%),
+    radial-gradient(640px circle at 16% 88%, rgba(225, 29, 72, 0.14), transparent 58%),
+    #06101b;
+  --season-header-border: rgba(251, 191, 36, 0.32);
+  --season-card-hover: rgba(225, 29, 72, 0.32);
+  --season-subhead-light: linear-gradient(95deg, #ecfdf5 0%, #fff1f2 52%, #ffffff 100%);
+  --season-subhead-dark: linear-gradient(95deg, #062524 0%, #1d0e1a 55%, #0b1628 100%);
+}
+
+:root[data-season="tet"] {
+  --season-accent: #dc2626;
+  --season-accent-2: #f59e0b;
+  --season-topbar: linear-gradient(90deg, #7f1d1d 0%, #dc2626 50%, #b45309 100%);
+  --season-topbar-dark: linear-gradient(90deg, #450a0a 0%, #991b1b 52%, #78350f 100%);
+  --season-btn: linear-gradient(100deg, #b91c1c 0%, #dc2626 58%, #d97706 100%);
+  --season-btn-hover: linear-gradient(100deg, #991b1b 0%, #b91c1c 58%, #b45309 100%);
+  --season-btn-shadow: rgba(220, 38, 38, 0.38);
+  --season-hero-border: rgba(251, 191, 36, 0.62);
+  --season-hero-shadow: 0 22px 48px -14px rgba(185, 28, 28, 0.45), 0 0 0 1px rgba(251, 191, 36, 0.35);
+  --season-nav-bg: rgba(220, 38, 38, 0.1);
+  --season-nav-bg-dark: rgba(220, 38, 38, 0.24);
+  --season-nav-text: #b91c1c;
+  --season-nav-text-dark: #fcd34d;
+  --season-nav-pill: linear-gradient(180deg, #ef4444, #fbbf24);
+  --season-page-bg-light:
+    radial-gradient(640px circle at 92% 6%, rgba(245, 158, 11, 0.13), transparent 60%),
+    radial-gradient(560px circle at 12% 90%, rgba(220, 38, 38, 0.09), transparent 62%),
+    #faf6f2;
+  --season-page-bg-dark:
+    radial-gradient(760px circle at 90% 4%, rgba(220, 38, 38, 0.17), transparent 56%),
+    radial-gradient(620px circle at 16% 88%, rgba(245, 158, 11, 0.13), transparent 58%),
+    #11080c;
+  --season-header-border: rgba(245, 158, 11, 0.42);
+  --season-card-hover: rgba(245, 158, 11, 0.42);
+  --season-subhead-light: linear-gradient(95deg, #fef2f2 0%, #fffbeb 52%, #ffffff 100%);
+  --season-subhead-dark: linear-gradient(95deg, #2d0a0f 0%, #1f110a 55%, #120b10 100%);
+}
+
+:root[data-season="valentine"] {
+  --season-accent: #ec4899;
+  --season-accent-2: #f43f5e;
+  --season-topbar: linear-gradient(90deg, #831843 0%, #db2777 52%, #e11d48 100%);
+  --season-topbar-dark: linear-gradient(90deg, #500724 0%, #9d174d 52%, #881337 100%);
+  --season-btn: linear-gradient(100deg, #be185d 0%, #ec4899 60%, #f43f5e 100%);
+  --season-btn-hover: linear-gradient(100deg, #9d174d 0%, #db2777 60%, #e11d48 100%);
+  --season-btn-shadow: rgba(236, 72, 153, 0.36);
+  --season-hero-border: rgba(249, 168, 212, 0.5);
+  --season-hero-shadow: 0 22px 46px -14px rgba(190, 24, 93, 0.4), 0 0 0 1px rgba(249, 168, 212, 0.28);
+  --season-nav-bg: rgba(236, 72, 153, 0.1);
+  --season-nav-bg-dark: rgba(236, 72, 153, 0.22);
+  --season-nav-text: #be185d;
+  --season-nav-text-dark: #f9a8d4;
+  --season-nav-pill: linear-gradient(180deg, #f472b6, #fb7185);
+  --season-page-bg-light:
+    radial-gradient(640px circle at 92% 6%, rgba(244, 114, 182, 0.13), transparent 60%),
+    radial-gradient(560px circle at 14% 92%, rgba(244, 63, 94, 0.08), transparent 62%),
+    #faf6f8;
+  --season-page-bg-dark:
+    radial-gradient(760px circle at 88% 4%, rgba(236, 72, 153, 0.16), transparent 56%),
+    radial-gradient(620px circle at 14% 88%, rgba(244, 63, 94, 0.13), transparent 58%),
+    #110811;
+  --season-header-border: rgba(244, 114, 182, 0.35);
+  --season-card-hover: rgba(236, 72, 153, 0.36);
+  --season-subhead-light: linear-gradient(95deg, #fdf2f8 0%, #fff1f2 52%, #ffffff 100%);
+  --season-subhead-dark: linear-gradient(95deg, #2b0b1d 0%, #1d0b1a 55%, #110b16 100%);
+}
+
+:root[data-season="midautumn"] {
+  --season-accent: #d97706;
+  --season-accent-2: #facc15;
+  --season-topbar: linear-gradient(90deg, #1e1b4b 0%, #3730a3 48%, #b45309 100%);
+  --season-topbar-dark: linear-gradient(90deg, #0f1035 0%, #1e2a6e 52%, #78350f 100%);
+  --season-btn: linear-gradient(100deg, #b45309 0%, #d97706 58%, #f59e0b 100%);
+  --season-btn-hover: linear-gradient(100deg, #92400e 0%, #b45309 58%, #d97706 100%);
+  --season-btn-shadow: rgba(217, 119, 6, 0.36);
+  --season-hero-border: rgba(253, 224, 71, 0.5);
+  --season-hero-shadow: 0 22px 46px -14px rgba(180, 83, 9, 0.38), 0 0 0 1px rgba(253, 224, 71, 0.28);
+  --season-nav-bg: rgba(217, 119, 6, 0.11);
+  --season-nav-bg-dark: rgba(245, 158, 11, 0.2);
+  --season-nav-text: #b45309;
+  --season-nav-text-dark: #fde047;
+  --season-nav-pill: linear-gradient(180deg, #fbbf24, #f97316);
+  --season-page-bg-light:
+    radial-gradient(640px circle at 92% 6%, rgba(251, 191, 36, 0.14), transparent 60%),
+    radial-gradient(560px circle at 14% 90%, rgba(99, 102, 241, 0.08), transparent 62%),
+    #f8f7f3;
+  --season-page-bg-dark:
+    radial-gradient(760px circle at 88% 4%, rgba(245, 158, 11, 0.15), transparent 56%),
+    radial-gradient(620px circle at 16% 88%, rgba(79, 70, 229, 0.17), transparent 58%),
+    #080c1c;
+  --season-header-border: rgba(251, 191, 36, 0.36);
+  --season-card-hover: rgba(245, 158, 11, 0.38);
+  --season-subhead-light: linear-gradient(95deg, #eef2ff 0%, #fffbeb 52%, #ffffff 100%);
+  --season-subhead-dark: linear-gradient(95deg, #101638 0%, #1c1710 55%, #0b1124 100%);
+}
+
+:root[data-season="halloween"] {
+  --season-accent: #9333ea;
+  --season-accent-2: #f97316;
+  --season-topbar: linear-gradient(90deg, #2e1065 0%, #6b21a8 52%, #c2410c 100%);
+  --season-topbar-dark: linear-gradient(90deg, #1b093b 0%, #4c1d95 52%, #7c2d12 100%);
+  --season-btn: linear-gradient(100deg, #6d28d9 0%, #9333ea 55%, #ea580c 100%);
+  --season-btn-hover: linear-gradient(100deg, #5b21b6 0%, #7e22ce 55%, #c2410c 100%);
+  --season-btn-shadow: rgba(147, 51, 234, 0.38);
+  --season-hero-border: rgba(251, 146, 60, 0.5);
+  --season-hero-shadow: 0 22px 46px -14px rgba(107, 33, 168, 0.44), 0 0 0 1px rgba(251, 146, 60, 0.28);
+  --season-nav-bg: rgba(147, 51, 234, 0.1);
+  --season-nav-bg-dark: rgba(168, 85, 247, 0.22);
+  --season-nav-text: #7e22ce;
+  --season-nav-text-dark: #fdba74;
+  --season-nav-pill: linear-gradient(180deg, #f97316, #a855f7);
+  --season-page-bg-light:
+    radial-gradient(640px circle at 92% 6%, rgba(168, 85, 247, 0.12), transparent 60%),
+    radial-gradient(560px circle at 14% 90%, rgba(249, 115, 22, 0.09), transparent 62%),
+    #f7f5fa;
+  --season-page-bg-dark:
+    radial-gradient(760px circle at 88% 4%, rgba(147, 51, 234, 0.18), transparent 56%),
+    radial-gradient(620px circle at 14% 88%, rgba(249, 115, 22, 0.14), transparent 58%),
+    #0b0714;
+  --season-header-border: rgba(249, 115, 22, 0.36);
+  --season-card-hover: rgba(168, 85, 247, 0.38);
+  --season-subhead-light: linear-gradient(95deg, #f5f3ff 0%, #fff7ed 52%, #ffffff 100%);
+  --season-subhead-dark: linear-gradient(95deg, #1e0d36 0%, #1d111a 55%, #0e0a1a 100%);
+}
+
+:root[data-season="graduation"] {
+  --season-accent: #1d4ed8;
+  --season-accent-2: #eab308;
+  --season-topbar: linear-gradient(90deg, #002b5c 0%, #1d4ed8 55%, #b45309 100%);
+  --season-topbar-dark: linear-gradient(90deg, #041533 0%, #172554 55%, #713f12 100%);
+  --season-btn: linear-gradient(100deg, #1e40af 0%, #2563eb 60%, #ca8a04 100%);
+  --season-btn-hover: linear-gradient(100deg, #1e3a8a 0%, #1d4ed8 60%, #a16207 100%);
+  --season-btn-shadow: rgba(37, 99, 235, 0.36);
+  --season-hero-border: rgba(250, 204, 21, 0.55);
+  --season-hero-shadow: 0 22px 46px -14px rgba(29, 78, 216, 0.42), 0 0 0 1px rgba(250, 204, 21, 0.32);
+  --season-nav-bg: rgba(37, 99, 235, 0.1);
+  --season-nav-bg-dark: rgba(234, 179, 8, 0.18);
+  --season-nav-text: #1d4ed8;
+  --season-nav-text-dark: #fde047;
+  --season-nav-pill: linear-gradient(180deg, #facc15, #38bdf8);
+  --season-page-bg-light:
+    radial-gradient(640px circle at 92% 6%, rgba(234, 179, 8, 0.12), transparent 60%),
+    radial-gradient(560px circle at 14% 90%, rgba(37, 99, 235, 0.09), transparent 62%),
+    #f5f7fb;
+  --season-page-bg-dark:
+    radial-gradient(760px circle at 88% 4%, rgba(234, 179, 8, 0.14), transparent 56%),
+    radial-gradient(620px circle at 14% 88%, rgba(37, 99, 235, 0.18), transparent 58%),
+    #060d1c;
+  --season-header-border: rgba(250, 204, 21, 0.36);
+  --season-card-hover: rgba(250, 204, 21, 0.38);
+  --season-subhead-light: linear-gradient(95deg, #eff6ff 0%, #fefce8 52%, #ffffff 100%);
+  --season-subhead-dark: linear-gradient(95deg, #091a3d 0%, #171710 55%, #0a1428 100%);
+}
+
+/* Applied seasonal surface rules (only active when data-season is set) */
+html[data-season] .season-portal-bg {
+  background: var(--season-page-bg-light) !important;
+}
+html.dark[data-season] .season-portal-bg {
+  background: var(--season-page-bg-dark) !important;
+}
+html[data-season] .season-topbar {
+  background-image: var(--season-topbar) !important;
+}
+html.dark[data-season] .season-topbar {
+  background-image: var(--season-topbar-dark) !important;
+}
+html[data-season] .season-header {
+  border-bottom-color: var(--season-header-border) !important;
+}
+html[data-season] .season-sidebar-line {
+  background-image: linear-gradient(90deg, var(--season-accent), var(--season-accent-2), transparent) !important;
+  opacity: 0.9 !important;
+}
+html[data-season] .season-nav-active {
+  background-color: var(--season-nav-bg) !important;
+  color: var(--season-nav-text) !important;
+}
+html.dark[data-season] .season-nav-active {
+  background-color: var(--season-nav-bg-dark) !important;
+  color: var(--season-nav-text-dark) !important;
+}
+html[data-season] .season-nav-pill {
+  background-image: var(--season-nav-pill) !important;
+}
+html[data-season] .season-hero {
+  border-color: var(--season-hero-border) !important;
+  box-shadow: var(--season-hero-shadow) !important;
+}
+html[data-season] .season-page-header {
+  border-color: var(--season-header-border) !important;
+  background-image: var(--season-subhead-light) !important;
+}
+html.dark[data-season] .season-page-header {
+  background-image: var(--season-subhead-dark) !important;
+}
+html[data-season] .cmc-btn-white {
+  color: var(--season-accent) !important;
+}
+html[data-season] .btn-primary {
+  background-image: var(--season-btn) !important;
+  box-shadow: 0 4px 14px -2px var(--season-btn-shadow) !important;
+}
+html[data-season] .btn-primary:hover {
+  background-image: var(--season-btn-hover) !important;
+}
+html[data-season] .card {
+  transition: border-color 220ms ease, box-shadow 220ms ease;
+}
+html[data-season] .card:hover {
+  border-color: var(--season-card-hover) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -445,7 +724,10 @@
   .animate-cmc-float,
   .animate-cmc-particle,
   .animate-cmc-scan,
-  .animate-cmc-gradient {
+  .animate-cmc-gradient,
+  .animate-festive-twinkle,
+  .animate-festive-sway,
+  .animate-festive-sheen {
     animation: none !important;
   }
 }

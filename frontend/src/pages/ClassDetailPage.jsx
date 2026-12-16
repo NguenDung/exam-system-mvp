@@ -1322,7 +1322,7 @@ export default function ClassDetailPage() {
                               className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-[#F0F8FF] hover:bg-[#E1F0FF] dark:bg-[#0F264A] dark:hover:bg-[#163464] text-[#0055B8] dark:text-[#7CC9FF] border border-[#CBE6FF] dark:border-[#1E3F73] transition-colors max-w-full"
                             >
                               <span className="truncate max-w-[280px] sm:max-w-md">{ann.attachment_url}</span>
-                              <span className="flex-shrink-0">&nearr;</span>
+                              <span className="flex-shrink-0">↗</span>
                             </a>
                           )}
                         </div>

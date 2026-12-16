@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { getServerNowMs } from '../../api/axios';
 import { teacherAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import { useLanguage } from '../../contexts/useLanguage';
 import { useToast } from '../../hooks/useToast';
@@ -665,7 +666,7 @@ export default function TeacherExamDetailPage() {
   const [togglingShare, setTogglingShare] = useState(false);
   const [showAuditModal, setShowAuditModal] = useState(false);
   const [exportingCSV, setExportingCSV] = useState(false);
-  const [nowMs] = useServerNow(5000);
+  const [nowMs, setNowMs] = useServerNow(5000);
 
   useEffect(() => {
     if (!showQuestionToolsMenu) return undefined;
@@ -690,7 +691,7 @@ export default function TeacherExamDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [id, tr]);
+  }, [id, setNowMs, tr]);
 
   useEffect(() => {
     let active = true;

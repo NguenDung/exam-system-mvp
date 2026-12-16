@@ -3,8 +3,10 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import { useAuth } from './contexts/useAuth';
 import { ThemeProvider } from './contexts/ThemeContext';
+import { FestiveProvider } from './contexts/FestiveContext';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { useLanguage } from './contexts/useLanguage';
+import { FestiveSnowCanvas } from './components/FestiveDecorations';
 import ProtectedRoute from './components/ProtectedRoute';
 import TeacherLayout from './components/TeacherLayout';
 import StudentLayout from './components/StudentLayout';
@@ -56,9 +58,11 @@ export default function App() {
   return (
     <LanguageProvider>
       <ThemeProvider>
-        <AuthProvider>
-          <BrowserRouter>
-            <Suspense fallback={<RouteLoadingFallback />}>
+        <FestiveProvider>
+          <AuthProvider>
+            <BrowserRouter>
+              <FestiveSnowCanvas />
+              <Suspense fallback={<RouteLoadingFallback />}>
               <Routes>
                 {/* Public */}
                 <Route path="/login" element={<LoginPage />} />
@@ -103,9 +107,10 @@ export default function App() {
                 <Route path="/" element={<HomeRedirect />} />
                 <Route path="*" element={<HomeRedirect />} />
               </Routes>
-            </Suspense>
-          </BrowserRouter>
-        </AuthProvider>
+              </Suspense>
+            </BrowserRouter>
+          </AuthProvider>
+        </FestiveProvider>
       </ThemeProvider>
     </LanguageProvider>
   );

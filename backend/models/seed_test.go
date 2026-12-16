@@ -52,7 +52,7 @@ func TestSeedDataAndDemoShowcaseIdempotent(t *testing.T) {
 	assertCount(&User{}, 31, "showcase users")
 	assertCount(&Classroom{}, 12, "showcase classrooms")
 	assertCount(&ClassroomMember{}, 130, "showcase classroom_members")
-	assertCount(&ClassAnnouncement{}, 24, "showcase class_announcements")
+	assertCount(&ClassAnnouncement{}, 27, "showcase class_announcements")
 	assertCount(&Exam{}, 24, "showcase exams")
 	assertCount(&Question{}, 140, "showcase exam_questions")
 	assertCount(&QuestionBankItem{}, 115, "showcase question_bank_items")
@@ -86,16 +86,39 @@ func TestSeedDataAndDemoShowcaseIdempotent(t *testing.T) {
 	if fixedOrderExams != 2 {
 		t.Fatalf("fixed-order exams (shuffle_questions=false) = %d, want 2", fixedOrderExams)
 	}
-	if fileAnns != 4 {
-		t.Fatalf("announcements with downloadable files = %d, want 4", fileAnns)
+	if fileAnns != 8 {
+		t.Fatalf("announcements with downloadable files = %d, want 8", fileAnns)
 	}
 
-	// Verify all 4 seeded downloadable files exist on disk under UPLOAD_DIR/class_files.
-	for _, fname := range []string{"demo-web-syllabus.pdf", "demo-sql-cheatsheet.txt", "demo-dsa-review.pdf", "demo-se-docker-guide.txt"} {
+	// Verify all 8 seeded downloadable/previewable files (PDF, TXT, PNG, MD, CSV, ZIP) exist on disk.
+	for _, fname := range []string{
+		"demo-web-syllabus.pdf",
+		"demo-sql-cheatsheet.txt",
+		"demo-dsa-review.pdf",
+		"demo-se-docker-guide.txt",
+		"demo-osi-architecture.png",
+		"demo-syllabus-notes.md",
+		"demo-kpi-sample.csv",
+		"demo-lab-starter-kit.zip",
+	} {
 		info, statErr := os.Stat(filepath.Join(uploadDir, "class_files", fname))
 		if statErr != nil || info.Size() == 0 {
 			t.Fatalf("expected seeded class attachment %s to exist and be non-empty: err=%v", fname, statErr)
 		}
+	}
+
+	// Verify GV008 (teacher8@test.com) remains a clean teacher (0 owned resources) for demotion QA tests.
+	var teacher8 User
+	if err := db.Where("email = ?", "teacher8@test.com").First(&teacher8).Error; err != nil {
+		t.Fatalf("expected teacher8@test.com to exist: %v", err)
+	}
+	var t8Classes, t8Exams, t8Bank int64
+	db.Model(&Classroom{}).Where("teacher_id = ?", teacher8.ID).Count(&t8Classes)
+	db.Model(&Exam{}).Where("teacher_id = ?", teacher8.ID).Count(&t8Exams)
+	db.Model(&QuestionBankItem{}).Where("teacher_id = ?", teacher8.ID).Count(&t8Bank)
+	if t8Classes != 0 || t8Exams != 0 || t8Bank != 0 {
+		t.Fatalf("expected clean teacher8@test.com to own 0 resources for demote QA, got classes=%d exams=%d bank=%d",
+			t8Classes, t8Exams, t8Bank)
 	}
 
 	// Verify v1.6.0 showcase variety in BOTH exam questions and question bank.
@@ -226,7 +249,7 @@ func TestResetAllData_RestoresPristineDemoSnapshot(t *testing.T) {
 	db.Model(&Notification{}).Count(&notifCount)
 	db.Model(&AuditLog{}).Count(&auditCount)
 
-	if userCount != 31 || classCount != 12 || memberCount != 130 || pendingCount != 9 || annCount != 24 || examCount != 24 || bankCount != 115 || notifCount != 16 || auditCount != 26 {
+	if userCount != 31 || classCount != 12 || memberCount != 130 || pendingCount != 9 || annCount != 27 || examCount != 24 || bankCount != 115 || notifCount != 16 || auditCount != 26 {
 		t.Fatalf("unexpected counts after reset: users=%d classes=%d members=%d pending=%d anns=%d exams=%d bank=%d notif=%d audit=%d",
 			userCount, classCount, memberCount, pendingCount, annCount, examCount, bankCount, notifCount, auditCount)
 	}

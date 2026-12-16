@@ -4,9 +4,11 @@ import { AUTH_NOTICE_KEY } from '../api/axios';
 import { authAPI } from '../api/endpoints';
 import { useAuth } from '../contexts/useAuth';
 import { useLanguage } from '../contexts/useLanguage';
+import { useFestive, getSeasonMeta } from '../contexts/useFestive';
 import Spinner from '../components/Spinner';
 import ThemeToggle from '../components/ThemeToggle';
 import LanguageToggle from '../components/LanguageToggle';
+import { FestiveLightGarland, FestiveSantaHat, FestiveToggle } from '../components/FestiveDecorations';
 import { CmcFullLogo, CmcBannerCarousel, CmcAmbientEffects } from '../components/CmcBrand';
 import { CmcCampusMapModal, CmcTestimonialSlider, CmcUniversityFooter } from '../components/CmcUniversityFooter';
 import { getCmcUniversityData, getCmcNewsSlides } from '../data/cmcUniversityInfo';
@@ -93,6 +95,8 @@ export default function LoginPage() {
   const [sessionNotice] = useState(consumeInitialSessionNotice);
   const { login } = useAuth();
   const { lang, tr } = useLanguage();
+  const { activeTheme } = useFestive();
+  const seasonMeta = getSeasonMeta(activeTheme);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -174,7 +178,7 @@ export default function LoginPage() {
     {
       label: 'Nguyễn Phương Linh',
       badge: 'GV008',
-      hint: tr('GV sạch · Test tạo lớp & soạn đề mới từ đầu', 'Clean lecturer · Test from scratch'),
+      hint: tr('GV sạch · Test hạ quyền GV→SV, Kho Khoa & tạo mới', 'Clean lecturer · Test demote & dept bank'),
       email: 'teacher8@test.com',
       password: '123456',
       avatar: '/brand/avatar-teacher-8.jpg',
@@ -496,18 +500,27 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen relative overflow-x-hidden bg-gradient-to-br from-[#071D5C] via-[#0B3595] to-[#0077C8] dark:from-[#040D24] dark:via-[#071B4A] dark:to-[#09326E] text-white flex flex-col">
-      {/* Subtle Living Campus Backdrop + Circuit Glow (inspired by iu.cmcu.edu.vn) */}
+    <div
+      className={`min-h-screen relative overflow-x-hidden bg-gradient-to-br ${
+        seasonMeta
+          ? seasonMeta.loginBg
+          : 'from-[#071D5C] via-[#0B3595] to-[#0077C8] dark:from-[#040D24] dark:via-[#071B4A] dark:to-[#09326E]'
+      } text-white flex flex-col transition-all duration-500`}
+    >
+      {/* Subtle Living Campus or Seasonal Studio 3D Backdrop */}
       <img
-        src="/brand/cmc-teacher-hero.jpg"
+        key={seasonMeta ? seasonMeta.banner : 'default-campus'}
+        src={seasonMeta ? seasonMeta.banner : '/brand/cmc-teacher-hero.jpg'}
         alt=""
         aria-hidden="true"
-        className="pointer-events-none select-none fixed inset-0 w-full h-full object-cover opacity-[0.18] mix-blend-luminosity animate-cmc-kenburns"
+        className={`pointer-events-none select-none fixed inset-0 w-full h-full object-cover object-right animate-cmc-kenburns transition-opacity duration-500 ${
+          seasonMeta ? 'opacity-[0.34]' : 'opacity-[0.18] mix-blend-luminosity'
+        }`}
       />
-      <CmcAmbientEffects showShimmer showScan dense />
+      <CmcAmbientEffects showShimmer showScan={!seasonMeta} dense={!seasonMeta} />
 
       {/* Top cmcu.edu.vn Utility Strip */}
-      <div className="relative z-20 bg-[#051642]/75 backdrop-blur-md border-b border-white/10">
+      <div className="season-topbar relative z-20 bg-[#051642]/75 backdrop-blur-md border-b border-white/10 transition-all duration-300">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-9 flex items-center justify-between text-[11px] text-sky-100/90">
           <div className="flex items-center gap-3 sm:gap-4 overflow-x-auto no-scrollbar">
             <a href="https://cmcu.edu.vn/" target="_blank" rel="noreferrer" className="hover:text-[#FFE84D] transition-colors whitespace-nowrap font-medium">
@@ -537,14 +550,16 @@ export default function LoginPage() {
           </div>
         </div>
       </div>
+      <FestiveLightGarland />
 
       {/* Main Content Container */}
       <div className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-6 pb-8 flex flex-col justify-between gap-6">
         {/* iu.cmcu.edu.vn Header Row: White Logo Left, Bold Centered Heading, LanguageToggle & ThemeToggle Right */}
-        <header className="flex flex-col lg:grid lg:grid-cols-12 items-center gap-4">
+        <header className="relative z-30 flex flex-col lg:grid lg:grid-cols-12 items-center gap-4">
           <div className="lg:col-span-3 flex items-center justify-between w-full lg:w-auto gap-2">
             <CmcFullLogo white className="h-12 sm:h-14" />
             <div className="lg:hidden flex items-center gap-2">
+              <FestiveToggle variant="surface" />
               <LanguageToggle variant="surface" />
               <ThemeToggle />
             </div>
@@ -568,6 +583,7 @@ export default function LoginPage() {
           </div>
 
           <div className="hidden lg:flex lg:col-span-3 justify-end items-center gap-2">
+            <FestiveToggle variant="surface" />
             <LanguageToggle variant="surface" />
             <ThemeToggle />
           </div>
@@ -675,6 +691,7 @@ export default function LoginPage() {
           <section className="lg:col-span-5 relative bg-white dark:bg-[#0B1628] text-slate-900 dark:text-slate-100 rounded-2xl px-6 sm:px-7 pt-10 pb-6 shadow-2xl shadow-[#031033]/45 border border-white/60 dark:border-[#1E3A63] flex flex-col justify-between mt-4 lg:mt-0">
             {/* Floating Circular Lock Emblem straddling top edge (Signature iu.cmcu.edu.vn!) */}
             <div className="absolute -top-7 left-1/2 -translate-x-1/2 w-14 h-14 rounded-full bg-white dark:bg-[#0F2342] border-4 border-[#0B3595] dark:border-[#1B3E78] shadow-xl flex items-center justify-center text-[#123A97] dark:text-[#56C8FF]">
+              <FestiveSantaHat className="-top-3.5 -left-2.5 w-7 h-7 -rotate-12" />
               <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
               </svg>

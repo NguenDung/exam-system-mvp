@@ -7,6 +7,7 @@ import ThemeToggle from './ThemeToggle';
 import { CmcLogoMark } from './CmcBrand';
 import { CmcTopUtilityBar, CmcUniversityFooter, CmcFloatingSupportWidget } from './CmcUniversityFooter';
 import DonateModal from './DonateModal';
+import { FestiveLightGarland, FestiveSantaHat, FestiveToggle } from './FestiveDecorations';
 
 export function IconExam({ className }) {
   return (
@@ -114,7 +115,7 @@ function SidebarLink({ to, end, title, children, icon: Icon, onClick }) {
       className={({ isActive }) =>
         `relative flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#009FE3]/50 ${
           isActive
-            ? 'bg-[#EBF5FF] text-[#0055B8] font-semibold shadow-sm dark:bg-[#0055B8]/25 dark:text-[#56C8FF]'
+            ? 'season-nav-active bg-[#EBF5FF] text-[#0055B8] font-semibold shadow-sm dark:bg-[#0055B8]/25 dark:text-[#56C8FF]'
             : 'text-slate-600 hover:text-[#0055B8] hover:bg-[#F0F8FF]/80 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-[#102038]'
         }`
       }
@@ -124,7 +125,7 @@ function SidebarLink({ to, end, title, children, icon: Icon, onClick }) {
           {isActive && (
             <span
               aria-hidden="true"
-              className="absolute left-1 top-2 bottom-2 w-1 rounded-full bg-[#009FE3] dark:bg-[#36B3FF]"
+              className="season-nav-pill absolute left-1 top-2 bottom-2 w-1 rounded-full bg-[#009FE3] dark:bg-[#36B3FF]"
             />
           )}
           {Icon && <Icon className="w-4 h-4 flex-shrink-0" />}
@@ -168,7 +169,10 @@ export default function PortalLayout({
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 transition-colors">
       <div className="relative h-16 flex items-center gap-3 px-4 border-b border-slate-100 dark:border-[#182A46] flex-shrink-0">
-        <CmcLogoMark size="md" />
+        <div className="relative flex-shrink-0">
+          <CmcLogoMark size="md" />
+          <FestiveSantaHat />
+        </div>
         <div className="flex flex-col min-w-0">
           <span className="font-extrabold text-sm text-[#002B5C] dark:text-slate-100 tracking-tight leading-none truncate">
             CMC UNIVERSITY
@@ -177,7 +181,7 @@ export default function PortalLayout({
             CUni Exam · {roleSubtitle}
           </span>
         </div>
-        <span className="pointer-events-none absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#0055B8] via-[#009FE3] to-transparent opacity-70" />
+        <span className="season-sidebar-line pointer-events-none absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#0055B8] via-[#009FE3] to-transparent opacity-70" />
       </div>
 
       <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
@@ -229,7 +233,7 @@ export default function PortalLayout({
   );
 
   return (
-    <div className="min-h-screen bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex transition-colors">
+    <div className="season-portal-bg min-h-screen bg-slate-50/70 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex transition-colors duration-300">
       <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 z-40 shadow-sm">
         {sidebarContent}
       </aside>
@@ -262,7 +266,7 @@ export default function PortalLayout({
       <div className="flex-1 md:pl-64 flex flex-col min-w-0">
         <CmcTopUtilityBar />
 
-        <header className="h-14 bg-white/95 dark:bg-[#0B1628]/95 backdrop-blur-md border-b border-slate-200/90 dark:border-[#182A46] sticky top-0 z-30 px-4 sm:px-6 flex items-center justify-between transition-colors shadow-[0_1px_0_rgba(0,85,184,0.04)]">
+        <header className="season-header h-14 bg-white/95 dark:bg-[#0B1628]/95 backdrop-blur-md border-b border-slate-200/90 dark:border-[#182A46] sticky top-0 z-30 px-4 sm:px-6 flex items-center justify-between transition-colors shadow-[0_1px_0_rgba(0,85,184,0.04)]">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -287,6 +291,7 @@ export default function PortalLayout({
               </span>
               <span className="font-mono tabular-nums">{clockText}</span>
             </div>
+            <FestiveToggle />
             <ThemeToggle />
             <NotificationDropdown />
             <Link
@@ -311,6 +316,7 @@ export default function PortalLayout({
             </Link>
           </div>
         </header>
+        <FestiveLightGarland />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           <div key={location.pathname} className="animate-page-enter">

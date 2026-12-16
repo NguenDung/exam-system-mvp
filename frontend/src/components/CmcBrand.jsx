@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useLanguage } from '../contexts/useLanguage';
+import { useFestive, getSeasonMeta } from '../contexts/useFestive';
+import { FestiveHeroDecor, FestivePageHeaderDecor } from './FestiveDecorations';
 
 /**
  * CMC Corporation / CMC University (CUni) Brand UI Primitives
@@ -161,14 +163,22 @@ export function CmcHeroBanner({
   stats = [],
 }) {
   const { tr } = useLanguage();
+  const { activeTheme } = useFestive();
+  const seasonMeta = getSeasonMeta(activeTheme);
   const resolvedEyebrow = eyebrow ?? tr('CMC UNIVERSITY · CỔNG KHẢO THÍ SỐ', 'CMC UNIVERSITY · DIGITAL EXAM PORTAL');
   const sectionRef = useRef(null);
+  const effectiveBackground = seasonMeta?.banner || backgroundImage;
   const bgClass = variant === 'student' ? 'cmc-student-hero-bg' : 'cmc-hero-bg';
-  const overlayClass =
-    variant === 'student'
+  const overlayClass = seasonMeta
+    ? seasonMeta.heroScrim
+    : variant === 'student'
       ? 'bg-gradient-to-r from-[#002259]/95 via-[#004CA6]/80 to-[#0072CE]/40 lg:from-[#002259]/94 lg:via-[#004CA6]/76 lg:via-55% lg:to-transparent'
       : 'bg-gradient-to-r from-[#00163A]/95 via-[#00357A]/82 to-[#0072CE]/40 lg:from-[#00163A]/94 lg:via-[#00357A]/78 lg:via-55% lg:to-transparent';
-  const imagePosClass = variant === 'student' ? 'object-right-top' : 'object-right';
+  const imagePosClass = seasonMeta
+    ? 'object-right'
+    : variant === 'student'
+      ? 'object-right-top'
+      : 'object-right';
 
   const handleMouseMove = (e) => {
     const el = sectionRef.current;
@@ -225,24 +235,27 @@ export function CmcHeroBanner({
     <section
       ref={sectionRef}
       onMouseMove={handleMouseMove}
-      className={`group relative overflow-hidden rounded-2xl ${bgClass} text-white shadow-xl shadow-[#0055B8]/20 border border-white/15 flex flex-col justify-between`}
+      className={`season-hero group relative overflow-hidden rounded-2xl ${bgClass} text-white shadow-xl shadow-[#0055B8]/20 border border-white/15 flex flex-col justify-between transition-all duration-500`}
     >
       <div
         className={`relative p-6 sm:p-7 lg:p-8 ${
-          backgroundImage ? 'min-h-[250px] lg:min-h-[275px]' : 'min-h-[210px]'
+          effectiveBackground ? 'min-h-[260px] lg:min-h-[290px]' : 'min-h-[210px]'
         } flex items-center`}
       >
-        {backgroundImage ? (
+        {effectiveBackground ? (
           <>
             <img
-              src={backgroundImage}
+              key={effectiveBackground}
+              src={effectiveBackground}
               alt=""
               aria-hidden="true"
               className={`pointer-events-none select-none absolute inset-0 w-full h-full object-cover ${imagePosClass} animate-cmc-kenburns`}
             />
             <div className={`pointer-events-none absolute inset-0 ${overlayClass}`} />
-            <div className="pointer-events-none absolute inset-0 cmc-circuit-grid opacity-55" aria-hidden="true" />
-            <CmcAmbientEffects showShimmer showScan={variant === 'teacher'} dense />
+            {!seasonMeta && (
+              <div className="pointer-events-none absolute inset-0 cmc-circuit-grid opacity-55" aria-hidden="true" />
+            )}
+            <CmcAmbientEffects showShimmer showScan={!seasonMeta && variant === 'teacher'} dense={!seasonMeta} />
           </>
         ) : (
           <CmcBannerPattern showWatermark animated />
@@ -253,6 +266,9 @@ export function CmcHeroBanner({
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 cmc-spotlight-layer opacity-0 group-hover:opacity-100 transition-opacity duration-500"
         />
+
+        {/* Optional Seasonal Campaign Overlay (toggles off cleanly in 1 click) */}
+        <FestiveHeroDecor />
 
         {/* Subtle floating animated CMC badge at bottom-right (stays clear of subjects/faces) */}
         {floatingBadge && (
@@ -265,7 +281,7 @@ export function CmcHeroBanner({
           </div>
         )}
 
-        {backgroundImage ? (
+        {effectiveBackground ? (
           <div className="relative z-10 w-full lg:max-w-[58%] space-y-2.5">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-[#E3F6FF]">
               <img
@@ -329,7 +345,13 @@ export function CmcHeroBanner({
 
       {/* Iconic cmcu.edu.vn Bottom Quick-Nav Ribbon Bar */}
       {quickLinks.length > 0 && (
-        <div className="relative z-10 bg-[#004E9A]/92 dark:bg-[#061C42]/92 backdrop-blur-md border-t border-white/20 px-4 sm:px-6 py-2.5">
+        <div
+          className={`relative z-10 backdrop-blur-md border-t px-4 sm:px-6 py-2.5 transition-colors duration-300 ${
+            seasonMeta
+              ? seasonMeta.ribbonClass
+              : 'bg-[#004E9A]/92 dark:bg-[#061C42]/92 border-white/20'
+          }`}
+        >
           <div className="flex items-center justify-between sm:justify-start gap-2 sm:gap-0 overflow-x-auto no-scrollbar divide-x divide-white/20">
             {quickLinks.map((item) =>
               item.href ? (
@@ -557,7 +579,7 @@ export function PageBannerHeader({
   actions = null,
 }) {
   return (
-    <div className="group relative z-20 rounded-xl bg-gradient-to-r from-[#EBF5FF] via-[#F7FBFF] to-white dark:from-[#0B1E3B] dark:via-[#0B1628] dark:to-[#0B1628] border border-[#CBE6FF] dark:border-[#1A355C] p-5 sm:p-6 shadow-sm animate-fade-in">
+    <div className="season-page-header group relative z-20 rounded-xl bg-gradient-to-r from-[#EBF5FF] via-[#F7FBFF] to-white dark:from-[#0B1E3B] dark:via-[#0B1628] dark:to-[#0B1628] border border-[#CBE6FF] dark:border-[#1A355C] p-5 sm:p-6 shadow-sm animate-fade-in transition-colors duration-300">
       {/* Clipped decorative backdrop so dropdown menus inside actions are never clipped */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl" aria-hidden="true">
         {/* Animated top CMC gradient accent strip */}
@@ -570,6 +592,7 @@ export function PageBannerHeader({
           className="select-none absolute -right-3 -bottom-5 w-28 h-28 object-contain opacity-[0.08] dark:opacity-[0.10] dark:brightness-0 dark:invert"
         />
         <div className="absolute -right-12 -top-12 w-48 h-48 rounded-full bg-[#009FE3]/15 blur-2xl dark:bg-[#009FE3]/20" />
+        <FestivePageHeaderDecor />
       </div>
 
       <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

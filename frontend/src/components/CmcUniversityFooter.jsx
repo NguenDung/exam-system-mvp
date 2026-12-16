@@ -264,7 +264,7 @@ export function CmcTopUtilityBar() {
 
   return (
     <>
-      <div className="bg-[#0082C8] dark:bg-[#071C42] text-white text-[11px] border-b border-white/15">
+      <div className="season-topbar relative overflow-hidden bg-[#0082C8] dark:bg-[#071C42] text-white text-[11px] border-b border-white/15 transition-all duration-300">
         <div className="px-3 sm:px-6 h-8 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2.5 sm:gap-3.5 overflow-x-auto no-scrollbar">
             <a

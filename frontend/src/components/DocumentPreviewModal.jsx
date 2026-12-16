@@ -55,7 +55,7 @@ export default function DocumentPreviewModal({ preview, onClose, onDownload, dow
                 className="btn-secondary btn-sm text-xs inline-flex items-center gap-1.5"
               >
                 <span>{tr('Mở tab mới', 'Open in Tab')}</span>
-                <span>&nearr;</span>
+                <span>↗</span>
               </a>
             )}
             {onDownload && (

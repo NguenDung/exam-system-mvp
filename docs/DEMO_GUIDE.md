@@ -115,8 +115,8 @@ Tất cả tài khoản seed đều dùng chung mật khẩu **`123456`**. Hệ 
 | **Sinh viên 16–22** | `student16@test.com` .. `student22@test.com` | `123456` | Trần Minh Quang, Nguyễn Hải Yến, Phạm Đức Thắng, Lê Thùy Dương, Đặng Tuấn Anh, Vũ Hoàng Long, Đỗ Minh Ngọc | `SV2026016`–`SV2026022` | Đủ 5 Khoa & 4 Khóa (`K67`–`K70`) | Mở rộng `LOAD2026` lên **21 SV**, bổ sung bài nộp `MATH-GK`/`ENG-DONE`, đơn phúc khảo `RESOLVED` (`8.0 → 8.5`), chờ duyệt `ENG2026`/`HONOR2026` |
 | **Sinh viên 23** | `student23@test.com` | `123456` | Ngô Gia Bảo | `SV2026023` | Khoa CNTT · CS · `K70` | **Tài khoản sạch #2** (chưa vào lớp nào, chưa thi) — test vào đề công khai `MIX-PUBLIC`, link mời `?join=...` |
 
-**12 Lớp học phần mẫu (phủ đủ 3 chế độ ghi danh + 24 Thông báo lớp gồm 4 tệp PDF/TXT tải về thật & 3 video YouTube nhúng sẵn):**
-- `WEB2026` — *Lập trình Web & Mạng máy tính (K68)* (`GV001`, mở tự do) — **13 SV** · 4 thông báo (**có PDF tải về + YouTube OSI**)
+**12 Lớp học phần mẫu (phủ đủ 3 chế độ ghi danh + 27 Thông báo lớp gồm 8 tệp mẫu đủ định dạng PDF/PNG/MD/TXT/CSV/ZIP & 3 video YouTube nhúng sẵn):**
+- `WEB2026` — *Lập trình Web & Mạng máy tính (K68)* (`GV001`, mở tự do) — **13 SV** · 7 thông báo (**trọn bộ Xem trước PDF + Ảnh PNG + Markdown `.md` + Tải về `.zip` + YouTube OSI**)
 - `DB2026` — *Cơ sở dữ liệu & SQL Nâng cao* (`GV001`, mở tự do) — **10 SV** · 2 thông báo (**có tệp `.txt` SQL/ACID tải về**)
 - `SEC2026` — *An toàn thông tin cơ bản* (`GV002`, mở tự do) — **8 SV** · 1 thông báo
 - `AI2026` — *Nhập môn Trí tuệ nhân tạo & Học máy* (`GV003`, mở tự do) — **8 SV** · 3 thông báo (**có YouTube Neural Network**)
@@ -126,7 +126,7 @@ Tất cả tài khoản seed đều dùng chung mật khẩu **`123456`**. Hệ 
 - `LOAD2026` — *Phòng thi Tổng hợp K67–K70 (Stress Test)* (`GV001`, mở tự do) — **21 SV** (tất cả trừ 2 tài khoản sạch `SV5`/`SV23`) · 2 thông báo *(test tải đồng thời & phân trang danh sách)*
 - `HONOR2026` — *Lớp Tài năng CNTT K68–K70 (Xét duyệt)* (`GV001`, **bật duyệt SV**) — **5 SV chính thức + 4 SV chờ duyệt** · 1 thông báo
 - `ENG2026` — *Tiếng Anh Chuyên ngành CNTT & Listening* (`GV007`, **bật duyệt SV**) — **10 SV chính thức + 2 SV chờ duyệt** · 2 thông báo (**có YouTube luyện nghe**)
-- `BIZ2026` — *Phân tích Dữ liệu & Thương mại điện tử* (`GV006`, mở tự do) — **7 SV** · 2 thông báo
+- `BIZ2026` — *Phân tích Dữ liệu & Thương mại điện tử* (`GV006`, mở tự do) — **7 SV** · 2 thông báo (**có tệp `.csv` KPI để test Xem trước CSV**)
 - `MATH2026` — *Toán rời rạc & Lý thuyết Đồ thị* (`GV001`, mở tự do) — **12 SV** · 1 thông báo
 
 **24 Đề thi mẫu phủ đủ mọi trạng thái & tình huống kiểm thử (140 câu hỏi đề · 47 bài nộp · 12 phúc khảo đủ 4 trạng thái · 16 thông báo chuông · 26 audit logs):**

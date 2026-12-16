@@ -1,7 +1,12 @@
 package models
 
 import (
+	"archive/zip"
+	"bytes"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -52,8 +57,83 @@ func buildMinimalDemoPDF(title, line1, line2, line3 string) []byte {
 	return []byte(b.String())
 }
 
-// ensureDemoClassAttachmentFiles materializes 4 real downloadable sample files in
-// UPLOAD_DIR/class_files so seeded announcements can be downloaded immediately via API.
+// buildMinimalDemoPNG generates a crisp CMC-branded 7-layer OSI color-band diagram PNG
+// using Go's standard image/png package so image preview works offline in any environment.
+func buildMinimalDemoPNG() []byte {
+	const w, h = 720, 420
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	bg := color.RGBA{R: 7, G: 22, B: 56, A: 255}
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.SetRGBA(x, y, bg)
+		}
+	}
+	fillRect := func(x0, y0, x1, y1 int, c color.RGBA) {
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				if x >= 0 && x < w && y >= 0 && y < h {
+					img.SetRGBA(x, y, c)
+				}
+			}
+		}
+	}
+	// Top CMC blue header bar
+	fillRect(0, 0, w, 52, color.RGBA{R: 0, G: 85, B: 184, A: 255})
+	fillRect(0, 52, w, 56, color.RGBA{R: 0, G: 159, B: 227, A: 255})
+
+	// 7 horizontal OSI layer color cards (L7 top -> L1 bottom)
+	layerColors := []color.RGBA{
+		{R: 0, G: 159, B: 227, A: 255},
+		{R: 14, G: 132, B: 212, A: 255},
+		{R: 0, G: 105, B: 194, A: 255},
+		{R: 16, G: 185, B: 129, A: 255},
+		{R: 245, G: 158, B: 11, A: 255},
+		{R: 99, G: 102, B: 241, A: 255},
+		{R: 236, G: 72, B: 153, A: 255},
+	}
+	for i, c := range layerColors {
+		y0 := 76 + i*46
+		fillRect(56, y0, w-56, y0+34, c)
+		// Subtle accent strip on left of each layer bar
+		fillRect(56, y0, 74, y0+34, color.RGBA{R: 255, G: 255, B: 255, A: 230})
+		// Progress indicator block on right proportional to layer number (7..1)
+		barWidth := 40 + (7-i)*28
+		fillRect(w-74-barWidth, y0+11, w-74, y0+23, color.RGBA{R: 255, G: 255, B: 255, A: 185})
+	}
+
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+	return buf.Bytes()
+}
+
+// buildMinimalDemoZIP creates a valid downloadable ZIP archive with sample lab files
+// to test download-only attachments (non-previewable archives).
+func buildMinimalDemoZIP() []byte {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	entries := map[string]string{
+		"README.txt": "CMC University - WEB2026 Lab Starter Kit (v1.6.1)\n" +
+			"1. Mo file starter-schema.sql trong PostgreSQL.\n" +
+			"2. Chay thu cac truy van HTTP/REST trong Postman collection.\n" +
+			"3. Tep .zip nay dung de kiem thu dinh kem chi tai ve (khong hien nut Xem truoc).\n",
+		"starter-schema.sql": "-- Sample lab schema for WEB2026\n" +
+			"CREATE TABLE IF NOT EXISTS lab_notes (\n" +
+			"  id SERIAL PRIMARY KEY,\n" +
+			"  topic VARCHAR(120) NOT NULL,\n" +
+			"  created_at TIMESTAMPTZ DEFAULT NOW()\n" +
+			");\n",
+	}
+	for name, body := range entries {
+		if fw, err := zw.Create(name); err == nil {
+			_, _ = fw.Write([]byte(body))
+		}
+	}
+	_ = zw.Close()
+	return buf.Bytes()
+}
+
+// ensureDemoClassAttachmentFiles materializes 8 real downloadable/previewable sample files
+// (PDF, TXT, PNG, MD, CSV, ZIP) in UPLOAD_DIR/class_files for immediate UI & API testing.
 func ensureDemoClassAttachmentFiles() map[string]int64 {
 	dir := strings.TrimSpace(os.Getenv("UPLOAD_DIR"))
 	if dir == "" {
@@ -97,6 +177,32 @@ func ensureDemoClassAttachmentFiles() map[string]int64 {
 			"- Luu y: Tep nay chi danh cho sinh vien da duoc DUYET vao lop SE2026.",
 			"",
 		}, "\n")),
+		"demo-osi-architecture.png": buildMinimalDemoPNG(),
+		"demo-syllabus-notes.md": []byte(strings.Join([]string{
+			"# WEB2026 — Checklist Ôn Thi & Lịch Trình Thực Hành",
+			"",
+			"## 1. Trọng tâm kiến thức",
+			"- [x] HTTP Methods: `GET`, `POST`, `PUT`, `PATCH`, `DELETE` & mã trạng thái `2xx/4xx/5xx`",
+			"- [x] Mô hình OSI 7 tầng & giao thức TCP/UDP/DNS/TLS",
+			"- [x] Bảo mật Web: JWT Single Active Session, CORS, CSRF, SQL Injection",
+			"",
+			"## 2. Quy chế phòng thi CUni Exam",
+			"1. Bật chế độ Toàn màn hình (Fullscreen) trước khi bắt đầu.",
+			"2. Không chuyển tab hoặc rời cửa sổ thi quá **3 lần** (hệ thống tự thu bài).",
+			"3. Kiểm tra nút **Xem trước** (PDF, ảnh, Markdown, CSV) và **Tải về** (ZIP) ngay trong lớp.",
+			"",
+		}, "\n")),
+		"demo-kpi-sample.csv": []byte(strings.Join([]string{
+			"Thang,Nguoi_dung_moi,Don_hang,Doanh_thu_trieu_VND,Ty_le_chuyen_doi_%,CAC_nghin_VND,LTV_nghin_VND",
+			"2026-01,1240,310,465.0,2.50,85,620",
+			"2026-02,1380,368,552.0,2.67,82,645",
+			"2026-03,1520,425,658.5,2.80,78,680",
+			"2026-04,1690,492,762.6,2.91,74,715",
+			"2026-05,1840,552,883.2,3.00,71,750",
+			"2026-06,2050,656,1049.6,3.20,68,795",
+			"",
+		}, "\n")),
+		"demo-lab-starter-kit.zip": buildMinimalDemoZIP(),
 	}
 
 	sizes := make(map[string]int64, len(files))
@@ -356,7 +462,8 @@ func seedExtendedShowcaseData(
 		}
 	}
 
-	// 3. Real downloadable sample attachments + 10 additional announcements -> 24 total.
+	// 3. Real downloadable/previewable sample attachments (PDF, TXT, PNG, MD, CSV, ZIP)
+	// + 13 additional announcements -> 27 total.
 	fileSizes := ensureDemoClassAttachmentFiles()
 	extraAnnouncements := []struct {
 		classCode string
@@ -373,11 +480,41 @@ func seedExtendedShowcaseData(
 			classCode: "WEB2026",
 			teacherID: primaryTeacher.ID,
 			title:     "Đề cương ôn tập & Tóm tắt 7 tầng OSI (Tệp PDF tải về)",
-			content:   "Thầy gửi bản PDF tóm tắt trọng tâm thi giữa kỳ WEB-GK và WEB-FIXED. Các em tải trực tiếp tệp đính kèm bên dưới về máy để ôn tập.",
+			content:   "Thầy gửi bản PDF tóm tắt trọng tâm thi giữa kỳ WEB-GK và WEB-FIXED. Các em bấm 'Xem trước' để đọc trực tiếp trên trình duyệt hoặc tải về máy.",
 			filePath:  "demo-web-syllabus.pdf",
 			fileName:  "De-cuong-on-tap-WEB2026-va-OSI.pdf",
 			isPinned:  false,
 			ago:       3 * time.Hour,
+		},
+		{
+			classCode: "WEB2026",
+			teacherID: primaryTeacher.ID,
+			title:     "Sơ đồ màu trực quan 7 tầng OSI (Ảnh PNG xem trước trực tiếp)",
+			content:   "Hình minh họa phân tầng màu OSI 7 lớp giúp ôn tập nhanh. Bấm 'Xem trước' để phóng to ảnh trực tiếp trong hộp thoại hoặc mở ở tab mới.",
+			filePath:  "demo-osi-architecture.png",
+			fileName:  "So-do-7-tang-OSI-WEB2026.png",
+			isPinned:  false,
+			ago:       3*time.Hour + 30*time.Minute,
+		},
+		{
+			classCode: "WEB2026",
+			teacherID: primaryTeacher.ID,
+			title:     "Checklist ôn thi & Quy chế phòng thi (Tệp Markdown .md)",
+			content:   "Danh sách kiểm tra các mục trọng tâm trước khi vào ca thi WEB-GK và WEB-PASS. Hỗ trợ xem trước nội dung văn bản trực tiếp trên web.",
+			filePath:  "demo-syllabus-notes.md",
+			fileName:  "Checklist-on-thi-WEB2026.md",
+			isPinned:  false,
+			ago:       4 * time.Hour,
+		},
+		{
+			classCode: "WEB2026",
+			teacherID: primaryTeacher.ID,
+			title:     "Bộ mã nguồn & SQL thực hành Lab tuần 6 (Tệp nén .ZIP chỉ tải về)",
+			content:   "Tệp nén .zip chứa README hướng dẫn và file starter-schema.sql để thực hành tại máy. Định dạng nén sẽ hiển thị duy nhất nút 'Tải về' (không có xem trước).",
+			filePath:  "demo-lab-starter-kit.zip",
+			fileName:  "Bo-tai-lieu-Thuc-hanh-WEB2026.zip",
+			isPinned:  false,
+			ago:       4*time.Hour + 30*time.Minute,
 		},
 		{
 			classCode: "DB2026",
@@ -446,8 +583,10 @@ func seedExtendedShowcaseData(
 		{
 			classCode: "BIZ2026",
 			teacherID: teacher6.ID,
-			title:     "Bộ chỉ số KPI thương mại điện tử cần nhớ",
-			content:   "Ôn kỹ công thức tính Conversion Rate, Customer Acquisition Cost (CAC), Lifetime Value (LTV) và tỷ lệ giữ chân khách hàng theo Cohort.",
+			title:     "Bộ chỉ số KPI thương mại điện tử cần nhớ (Kèm dữ liệu mẫu .CSV)",
+			content:   "Ôn kỹ công thức tính Conversion Rate, Customer Acquisition Cost (CAC), Lifetime Value (LTV) và xem trước bảng số liệu 6 tháng đầu năm trong tệp CSV đính kèm.",
+			filePath:  "demo-kpi-sample.csv",
+			fileName:  "Du-lieu-mau-KPI-TMDT-BIZ2026.csv",
 			isPinned:  false,
 			ago:       32 * time.Hour,
 		},
