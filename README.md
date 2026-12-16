@@ -53,7 +53,7 @@ Hệ thống thi trắc nghiệm trực tuyến cấp đại học theo kiến t
 
 ---
 
-## Sơ đồ Use-Case tổng quan
+## Sơ đồ Use-Case tổng quan (`v1.7.0`)
 
 ```mermaid
 flowchart LR
@@ -62,29 +62,30 @@ flowchart LR
     Student["Sinh viên (Student)"]
 
     subgraph SG_Auth["Xác thực, Hồ sơ & Danh bạ"]
-        UC1["Đăng ký / Đăng nhập (Single Active Session)"]
-        UC2["Hồ sơ (Khoa/Ngành/Khóa), Danh bạ & Phân quyền is_admin"]
+        UC1["Đăng ký / Đăng nhập phiên duy nhất"]
+        UC2["Hồ sơ học vụ, Danh bạ, Phân quyền & Đặt lại MK SV 1 chạm"]
     end
 
     subgraph SG_Class["Lớp học phần & Tài liệu"]
-        UC3["Tạo lớp (3 chế độ ghi danh), Xoay mã, Duyệt SV & Sổ điểm"]
-        UC4["Thông báo lớp kèm tệp PDF/tài liệu & Video YouTube"]
+        UC3["Tạo lớp 3 chế độ ghi danh, Xoay mã, Duyệt SV & Sổ điểm A4"]
+        UC4["Thông báo lớp kèm tệp PDF/Word/Excel xem trước & YouTube"]
         UC5["Sinh viên ghi danh lớp qua mã 6 ký tự / Link mời"]
     end
 
     subgraph SG_Exam["Đề thi & Kho câu hỏi"]
-        UC6["Soạn 5 kiểu câu + Media, Bulk Import, Rút ngẫu nhiên & Xuất bản"]
-        UC7["Tự động lưu Kho, Chia sẻ cùng Khoa & Clone đề mẫu"]
+        UC6["Soạn 3 dạng câu + Ảnh/Audio, Bulk Import, Rút ngẫu nhiên & Xuất bản"]
+        UC7["Tự động lưu Kho, Chia sẻ cùng Khoa & Nhân bản đề"]
     end
 
-    subgraph SG_Room["Phòng thi & Chống gian lận"]
+    subgraph SG_Room["Phòng thi & Giám sát trực tiếp"]
         UC8["Mật khẩu phòng, Fullscreen, Trộn câu & Đáp án theo seed"]
-        UC9["Auto-save UPSERT, Offline Queue & Chặn chuyển tab 3 lần"]
+        UC9["Tự lưu bài, Hàng đợi ngoại tuyến & Chặn vi phạm 3 lần"]
+        UC10["Giám sát trực tiếp: Gia hạn giờ, Buộc thu bài & Heartbeat 10s"]
     end
 
-    subgraph SG_Grade["Chấm điểm, Item Analysis & Phúc khảo"]
-        UC10["Chấm tự động, Item Analysis, CPA/GPA, Sửa điểm, Reset & CSV"]
-        UC11["Phúc khảo 4 trạng thái & Thông báo Deep-link"]
+    subgraph SG_Grade["Chấm điểm, Phân tích, Biên bản & Phúc khảo"]
+        UC11["Phổ điểm Histogram, Item Analysis, Biên bản A4 Word/PDF & CPA/GPA"]
+        UC12["Sửa điểm, Cho thi lại (Banner 1 chạm), Phúc khảo & Chia sẻ QR"]
     end
 
     Admin --> UC2
@@ -98,17 +99,19 @@ flowchart LR
     Teacher --> UC7
     Teacher --> UC10
     Teacher --> UC11
+    Teacher --> UC12
 
     Student --> UC1
     Student --> UC2
+    Student --> UC4
     Student --> UC5
     Student --> UC8
     Student --> UC9
-    Student --> UC10
     Student --> UC11
+    Student --> UC12
 ```
 
-> Xem đầy đủ sơ đồ **ERD 12 bảng**, **Flowchart** và **5 Sequence Diagrams** tại [`docs/ARCHITECTURE_AND_REPORT.md`](docs/ARCHITECTURE_AND_REPORT.md), cùng tài liệu kỹ thuật chi tiết tại [`docs/TECHNICAL_DOCUMENTATION.md`](docs/TECHNICAL_DOCUMENTATION.md).
+> Xem đầy đủ **Sơ đồ kiến trúc 4 tầng**, **ERD 12 bảng**, **13 đặc tả Use-Case**, **3 Flowcharts nghiệp vụ** và **6 Sequence Diagrams chuẩn UML** tại [`docs/ARCHITECTURE_AND_REPORT.md`](docs/ARCHITECTURE_AND_REPORT.md), cùng tài liệu kỹ thuật chuyên sâu tại [`docs/TECHNICAL_DOCUMENTATION.md`](docs/TECHNICAL_DOCUMENTATION.md).
 
 ---
 
@@ -177,7 +180,7 @@ exam-system-mvp/
 - **Backend**: Golang 1.22+ (`gin-gonic/gin`, `gorm.io/gorm`, `golang-jwt/jwt/v5`, `bcrypt`, `swaggo/swag`, `log/slog`).
 - **Cơ sở dữ liệu**: PostgreSQL 15 (Docker/Production) & SQLite WAL mode + `PRAGMA foreign_keys = ON` (Dev/Testing).
 - **Frontend**: React 19, Vite 8, TailwindCSS 3, React Router v7, Axios, Oxlint.
-- **Kiểm thử**: **112 hàm kiểm thử tự động Go** trên 16 tệp `*_test.go` (Unit, Integration, Concurrency/Race, Security Rules 1A–6A, v1.6 Features), `oxlint --deny-warnings`, `vite build` và `scripts/e2e-smoke.mjs`.
+- **Kiểm thử**: **114 hàm kiểm thử tự động Go** trên 17 tệp `*_test.go` (Unit, Integration, Concurrency/Race, Security Rules 1A–6A, v1.6 & v1.7 Features), `oxlint --deny-warnings`, `vite build` và `scripts/e2e-smoke.mjs`.
 
 ---
 
