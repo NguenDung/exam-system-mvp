@@ -1110,3 +1110,136 @@ func (h *ExamHandler) TeacherGetAuditLogs(c *gin.Context) {
 		Pagination: dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
 	})
 }
+
+// TeacherGetLiveMonitor godoc
+// @Summary Giám sát phòng thi trực tiếp (Live Proctoring)
+// @Tags Teacher Results & Audit
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID đề thi"
+// @Success 200 {object} dto.ExamLiveMonitorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/exams/{id}/live [get]
+func (h *ExamHandler) TeacherGetLiveMonitor(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	examID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	res, err := h.examService.GetLiveMonitor(c.Request.Context(), teacherID, examID)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.OK(c, res)
+}
+
+// TeacherExtendAttemptTime godoc
+// @Summary Gia hạn thêm thời gian làm bài cho một lượt thi đang diễn ra
+// @Tags Teacher Results & Audit
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID lượt thi"
+// @Param request body dto.ExtendAttemptTimeRequest true "Số phút gia hạn"
+// @Success 200 {object} dto.ExtendAttemptTimeResponse
+// @Failure 400 {object} dto.ErrorResponse
+// @Failure 403 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Failure 409 {object} dto.ErrorResponse
+// @Router /api/teacher/attempts/{id}/extend [post]
+func (h *ExamHandler) TeacherExtendAttemptTime(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	attemptID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	var req dto.ExtendAttemptTimeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+
+	res, err := h.examService.ExtendAttemptTime(c.Request.Context(), teacherID, attemptID, req)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+	res.Message = response.T(c, "msg.exam.attempt_extended")
+	response.OK(c, res)
+}
+
+// TeacherForceSubmitAttempt godoc
+// @Summary Giảng viên buộc thu bài và chấm điểm tức thì một lượt thi đang làm
+// @Tags Teacher Results & Audit
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID lượt thi"
+// @Param request body dto.ForceSubmitAttemptRequest false "Lý do thu bài (tùy chọn)"
+// @Success 200 {object} dto.AttemptEnvelope
+// @Failure 403 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Failure 409 {object} dto.ErrorResponse
+// @Router /api/teacher/attempts/{id}/force-submit [post]
+func (h *ExamHandler) TeacherForceSubmitAttempt(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	attemptID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	var req dto.ForceSubmitAttemptRequest
+	if !bindOptionalJSON(c, &req) {
+		return
+	}
+
+	attempt, err := h.examService.ForceSubmitAttempt(c.Request.Context(), teacherID, attemptID, req)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.OK(c, dto.AttemptEnvelope{
+		Message: response.T(c, "msg.exam.attempt_force_submitted"),
+		Attempt: attempt,
+	})
+}
+
+// TeacherResetStudentPassword godoc
+// @Summary Đặt lại mật khẩu tạm thời 1-click cho sinh viên và thu hồi phiên cũ
+// @Tags Teacher Users
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID sinh viên"
+// @Success 200 {object} dto.ResetStudentPasswordResponse
+// @Failure 403 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/students/{id}/reset-password [post]
+func (h *ExamHandler) TeacherResetStudentPassword(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+	isAdmin := c.GetBool("is_admin")
+
+	studentID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	res, err := h.examService.ResetStudentPassword(c.Request.Context(), teacherID, isAdmin, studentID)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+	res.Message = response.T(c, "msg.exam.student_password_reset")
+	response.OK(c, res)
+}

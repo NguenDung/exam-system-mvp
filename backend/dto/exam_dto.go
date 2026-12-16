@@ -273,12 +273,14 @@ type ExamResultItem struct {
 	StudentID      uint       `json:"student_id"`
 	FullName       string     `json:"full_name"`
 	StudentName    string     `json:"student_name"`
+	StudentCode    string     `json:"student_code,omitempty"`
 	Email          string     `json:"email"`
 	StudentEmail   string     `json:"student_email"`
 	Status         string     `json:"status"`
 	Score          float64    `json:"score"`
 	TeacherNote    string     `json:"teacher_note"`
 	ViolationCount int        `json:"violation_count"`
+	ExtraMinutes   int        `json:"extra_minutes"`
 	CorrectCount   int        `json:"correct_count"`
 	WrongCount     int        `json:"wrong_count"`
 	StartedAt      time.Time  `json:"started_at"`
@@ -449,6 +451,84 @@ type ExamScheduleSummary struct {
 	UpcomingCount int `json:"upcoming_count"`
 	PastCount     int `json:"past_count"`
 	Total         int `json:"total"`
+}
+
+type ExtendAttemptTimeRequest struct {
+	ExtraMinutes int    `json:"extra_minutes" binding:"required,min=1,max=120"`
+	Reason       string `json:"reason" binding:"omitempty,max=300"`
+}
+
+type ForceSubmitAttemptRequest struct {
+	Reason string `json:"reason" binding:"omitempty,max=300"`
+}
+
+type ExtendAttemptTimeResponse struct {
+	Message          string    `json:"message"`
+	AttemptID        uint      `json:"attempt_id"`
+	ExtraMinutes     int       `json:"extra_minutes"`
+	Deadline         time.Time `json:"deadline"`
+	RemainingSeconds int64     `json:"remaining_seconds"`
+}
+
+type LiveMonitorSummary struct {
+	TotalAttempts     int `json:"total_attempts"`
+	InProgress        int `json:"in_progress"`
+	Completed         int `json:"completed"`
+	FlaggedViolations int `json:"flagged_violations"`
+}
+
+type LiveMonitorAttemptItem struct {
+	AttemptID        uint       `json:"attempt_id"`
+	StudentID        uint       `json:"student_id"`
+	FullName         string     `json:"full_name"`
+	Email            string     `json:"email"`
+	StudentCode      string     `json:"student_code,omitempty"`
+	AvatarURL        string     `json:"avatar_url,omitempty"`
+	Status           string     `json:"status"`
+	AnsweredCount    int        `json:"answered_count"`
+	TotalQuestions   int        `json:"total_questions"`
+	ViolationCount   int        `json:"violation_count"`
+	ExtraMinutes     int        `json:"extra_minutes"`
+	RemainingSeconds int64      `json:"remaining_seconds"`
+	Deadline         time.Time  `json:"deadline"`
+	StartedAt        time.Time  `json:"started_at"`
+	LastSavedAt      *time.Time `json:"last_saved_at"`
+	SubmittedAt      *time.Time `json:"submitted_at"`
+	Score            float64    `json:"score"`
+	TeacherNote      string     `json:"teacher_note,omitempty"`
+}
+
+type ExamLiveMonitorResponse struct {
+	ServerTime     time.Time                `json:"server_time"`
+	ExamID         uint                     `json:"exam_id"`
+	ExamCode       string                   `json:"exam_code"`
+	ExamTitle      string                   `json:"exam_title"`
+	Duration       int                      `json:"duration"`
+	StartTime      time.Time                `json:"start_time"`
+	EndTime        time.Time                `json:"end_time"`
+	TotalQuestions int                      `json:"total_questions"`
+	Summary        LiveMonitorSummary       `json:"summary"`
+	Attempts       []LiveMonitorAttemptItem `json:"attempts"`
+}
+
+type StudentAttemptStatusResponse struct {
+	AttemptID        uint       `json:"attempt_id"`
+	Status           string     `json:"status"`
+	ExtraMinutes     int        `json:"extra_minutes"`
+	RemainingSeconds int64      `json:"remaining_seconds"`
+	Deadline         time.Time  `json:"deadline"`
+	ViolationCount   int        `json:"violation_count"`
+	Score            float64    `json:"score"`
+	SubmittedAt      *time.Time `json:"submitted_at"`
+	TeacherNote      string     `json:"teacher_note,omitempty"`
+}
+
+type ResetStudentPasswordResponse struct {
+	Message           string `json:"message"`
+	StudentID         uint   `json:"student_id"`
+	FullName          string `json:"full_name"`
+	Email             string `json:"email"`
+	TemporaryPassword string `json:"temporary_password"`
 }
 
 type ExamScheduleResponse struct {

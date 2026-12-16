@@ -330,6 +330,7 @@ export default function ExamTakingPage() {
   const [lastViolationReason, setLastViolationReason] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(() => Boolean(getFullscreenElement()));
   const [copyNotice, setCopyNotice] = useState('');
+  const [proctorNotice, setProctorNotice] = useState('');
   const [loadError, setLoadError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [examFontSize, setExamFontSize] = useState(() => readExamFontSize(user?.id));
@@ -353,6 +354,7 @@ export default function ExamTakingPage() {
   const lastViolationReportRef = useRef(0);
   const hasEnteredFullscreenRef = useRef(Boolean(getFullscreenElement()));
   const saveSeqRef = useRef(0);
+  const extraMinutesRef = useRef(0);
 
   useEffect(() => {
     attemptRef.current = attempt;
@@ -436,11 +438,14 @@ export default function ExamTakingPage() {
       setQuestions(data.questions || []);
       const safeRemaining = Math.max(0, data.remaining_seconds || 0);
       setRemainingSeconds(safeRemaining);
+      const initialExtra = Number(data.attempt?.extra_minutes || 0);
+      extraMinutesRef.current = initialExtra;
       const startedMs = Date.parse(data.attempt?.started_at);
       const endMs = Date.parse(data.end_time);
       const durationMs = Number(data.duration || 0) * 60 * 1000;
+      const extraMs = initialExtra * 60 * 1000;
       if (!Number.isNaN(startedMs) && !Number.isNaN(endMs) && durationMs > 0) {
-        setServerDeadlineMs(Math.min(startedMs + durationMs, endMs));
+        setServerDeadlineMs(Math.min(startedMs + durationMs, endMs) + extraMs);
       } else {
         setServerDeadlineMs(getServerNowMs() + safeRemaining * 1000);
       }
@@ -1059,6 +1064,66 @@ export default function ExamTakingPage() {
     doSubmit(answersRef.current);
   }, [doSubmit]);
 
+  // Live proctoring heartbeat: polls every 10s so teacher time extensions (+5/+10m)
+  // and force-submit commands take effect immediately on the student's exam screen.
+  useEffect(() => {
+    const attemptId = attempt?.id;
+    if (!attemptId || attempt?.status === 'completed') return undefined;
+
+    let cancelled = false;
+    const pollStatus = async () => {
+      if (cancelled || submittingRef.current || autoSubmittedRef.current) return;
+      try {
+        const { data } = await studentAPI.getAttemptStatus(attemptId);
+        if (cancelled || !mountedRef.current) return;
+
+        if (data.status === 'completed') {
+          autoSubmittedRef.current = true;
+          clearAttemptCache(attemptId);
+          exitBrowserFullscreen();
+          navigate(`/student/attempts/${attemptId}/result`, {
+            replace: true,
+            state: {
+              violationNotice: {
+                vi: 'Bài thi của bạn đã được giảng viên thu bài và chấm điểm tự động.',
+                en: 'Your exam has been collected and automatically graded by the instructor.',
+              },
+            },
+          });
+          return;
+        }
+
+        const nextExtra = Number(data.extra_minutes || 0);
+        if (nextExtra > extraMinutesRef.current) {
+          const delta = nextExtra - extraMinutesRef.current;
+          extraMinutesRef.current = nextExtra;
+          const nextDeadlineMs = Date.parse(data.deadline);
+          if (!Number.isNaN(nextDeadlineMs)) {
+            setServerDeadlineMs(nextDeadlineMs);
+          }
+          if (typeof data.remaining_seconds === 'number') {
+            setRemainingSeconds(Math.max(0, data.remaining_seconds));
+          }
+          setProctorNotice({
+            vi: `Giảng viên vừa gia hạn thêm +${delta} phút (tổng +${nextExtra} phút) cho bài làm của bạn.`,
+            en: `Your instructor just extended your exam time by +${delta} min (total +${nextExtra} min).`,
+          });
+          setTimeout(() => {
+            if (mountedRef.current) setProctorNotice('');
+          }, 8000);
+        }
+      } catch {
+        // Ignore transient network hiccups during heartbeat; offline banner handles connectivity.
+      }
+    };
+
+    const timer = setInterval(pollStatus, 10000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [attempt?.id, attempt?.status, navigate, clearAttemptCache]);
+
   const answeredCount = Object.values(answers).filter(Boolean).length;
   const totalCount = questions.length;
   const flaggedCount = Object.values(flagged).filter(Boolean).length;
@@ -1357,6 +1422,21 @@ export default function ExamTakingPage() {
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
           {/* Left Column: Current Question View (3 cols on lg) */}
           <section className="lg:col-span-3 space-y-4">
+            {proctorNotice && (
+              <div
+                role="status"
+                className="rounded-xl border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-xs sm:text-sm font-semibold text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-2 shadow-sm animate-fade-in"
+              >
+                <span>⏱️ {tr(proctorNotice.vi, proctorNotice.en)}</span>
+                <button
+                  type="button"
+                  onClick={() => setProctorNotice('')}
+                  className="text-emerald-700 dark:text-emerald-300 hover:underline text-xs"
+                >
+                  {tr('Đóng', 'Dismiss')}
+                </button>
+              </div>
+            )}
             {showSyncBanner && (
               <div
                 role="status"

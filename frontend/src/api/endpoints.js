@@ -73,8 +73,11 @@ export const teacherAPI = {
   publishExam: (id) => api.patch(`/teacher/exams/${id}/publish`),
   setExamShared: (id, isShared) => api.patch(`/teacher/exams/${id}/share`, { is_shared: isShared }),
   getResults: (id) => api.get(`/teacher/exams/${id}/results`),
+  getLiveMonitor: (id) => api.get(`/teacher/exams/${id}/live`),
   getAttemptDetail: (attemptId) => api.get(`/teacher/attempts/${attemptId}`),
   updateAttemptScore: (attemptId, data) => api.patch(`/teacher/attempts/${attemptId}/score`, data),
+  extendAttemptTime: (attemptId, data) => api.post(`/teacher/attempts/${attemptId}/extend`, data),
+  forceSubmitAttempt: (attemptId, data = {}) => api.post(`/teacher/attempts/${attemptId}/force-submit`, data),
   resetAttempt: (attemptId) => api.delete(`/teacher/attempts/${attemptId}`),
   listAppeals: (examId, params) => api.get(`/teacher/exams/${examId}/appeals`, { params }),
   getAppeal: (appealId) => api.get(`/teacher/appeals/${appealId}`),
@@ -84,6 +87,7 @@ export const teacherAPI = {
   listStudents: (params) => api.get('/teacher/students', { params }),
   createStudent: (data) => api.post('/teacher/students', data),
   updateStudent: (studentId, data) => api.put(`/teacher/students/${studentId}`, data),
+  resetStudentPassword: (studentId) => api.post(`/teacher/students/${studentId}/reset-password`),
   deleteStudent: (studentId) => api.delete(`/teacher/students/${studentId}`),
   updateUserRole: (id, role) => api.patch(`/teacher/users/${id}/role`, { role }),
   getAuditLogs: (params) => api.get('/teacher/audit-logs', { params }),
@@ -101,6 +105,7 @@ export const studentAPI = {
   saveAnswers: (attemptId, data) => api.post(`/student/attempts/${attemptId}/save`, data),
   recordViolation: (attemptId, data = {}) => api.post(`/student/attempts/${attemptId}/violation`, data),
   submitExam: (attemptId, data) => api.post(`/student/attempts/${attemptId}/submit`, data),
+  getAttemptStatus: (attemptId) => api.get(`/student/attempts/${attemptId}/status`),
   getResult: (attemptId) => api.get(`/student/attempts/${attemptId}/result`),
 };
 
@@ -138,3 +143,7 @@ export async function fetchAllPages(fetcher, listKey, baseParams = {}, pageSize 
   }
   return allItems;
 }
+
+export const systemAPI = {
+  getShareInfo: () => api.get('/system/share'),
+};

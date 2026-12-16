@@ -70,6 +70,7 @@ type InProgressAttemptDeadlineRow struct {
 	ID           uint
 	ExamID       uint
 	StartedAt    time.Time
+	ExtraMinutes int
 	ExamDuration int
 	ExamEndTime  time.Time
 }
@@ -134,7 +135,10 @@ type ExamRepository interface {
 	CountAttemptsByExamIDs(ctx context.Context, examIDs []uint) (map[uint]int64, error)
 	CountAttemptsByUserIDsForTeacher(ctx context.Context, userIDs []uint, teacherID uint) (map[uint]int, error)
 	UpdateAttemptScoreAtomic(ctx context.Context, teacherID, attemptID uint, score float64, teacherNote string) (*models.ExamAttempt, string, error)
-	ResetAttemptAtomic(ctx context.Context, teacherID, attemptID uint) (studentID uint, examTitle string, err error)
+	ResetAttemptAtomic(ctx context.Context, teacherID, attemptID uint) (studentID uint, examCode string, examTitle string, err error)
+	CountAnsweredByAttemptIDs(ctx context.Context, attemptIDs []uint) (map[uint]int, error)
+	ExtendAttemptTimeAtomic(ctx context.Context, teacherID, attemptID uint, extraMinutes int, reason string) (*models.ExamAttempt, *models.Exam, error)
+	ForceSubmitAttemptAtomic(ctx context.Context, teacherID, attemptID uint, reason string) (*models.ExamAttempt, *models.Exam, error)
 
 	SaveAnswersAtomic(ctx context.Context, attemptID, studentID uint, answers []models.AttemptAnswer, gracePeriod time.Duration) error
 	RecordViolationAtomic(ctx context.Context, attemptID, studentID uint, maxViolations int, reason string) (attempt *models.ExamAttempt, autoSubmitted bool, err error)
@@ -161,8 +165,8 @@ func lockForShare(tx *gorm.DB) *gorm.DB {
 	return tx.Clauses(clause.Locking{Strength: "SHARE"})
 }
 
-func computeAttemptDeadline(startedAt time.Time, exam models.Exam) time.Time {
-	return models.AttemptDeadline(startedAt, exam.Duration, exam.EndTime)
+func computeAttemptDeadline(attempt models.ExamAttempt, exam models.Exam) time.Time {
+	return models.AttemptDeadlineWithExtra(attempt.StartedAt, exam.Duration, attempt.ExtraMinutes, exam.EndTime)
 }
 
 func findSameDepartmentColleagueIDs(tx *gorm.DB, teacherID uint) ([]uint, string, error) {
@@ -1884,7 +1888,7 @@ func (r *gormExamRepository) FindInProgressAttemptDeadlines(ctx context.Context)
 	var rows []InProgressAttemptDeadlineRow
 	err := r.db.WithContext(ctx).
 		Table("exam_attempts").
-		Select("exam_attempts.id, exam_attempts.exam_id, exam_attempts.started_at, exams.duration AS exam_duration, exams.end_time AS exam_end_time").
+		Select("exam_attempts.id, exam_attempts.exam_id, exam_attempts.started_at, exam_attempts.extra_minutes, exams.duration AS exam_duration, exams.end_time AS exam_end_time").
 		Joins("JOIN exams ON exams.id = exam_attempts.exam_id").
 		Where("exam_attempts.status = ? AND exams.deleted_at IS NULL", "in_progress").
 		Order("exam_attempts.started_at ASC, exam_attempts.id ASC").
@@ -2061,9 +2065,10 @@ func (r *gormExamRepository) UpdateAttemptScoreAtomic(
 	return &updated, examTitle, nil
 }
 
-func (r *gormExamRepository) ResetAttemptAtomic(ctx context.Context, teacherID, attemptID uint) (uint, string, error) {
+func (r *gormExamRepository) ResetAttemptAtomic(ctx context.Context, teacherID, attemptID uint) (uint, string, string, error) {
 	var (
 		studentID uint
+		examCode  string
 		examTitle string
 	)
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -2091,7 +2096,7 @@ func (r *gormExamRepository) ResetAttemptAtomic(ctx context.Context, teacherID, 
 			return apperror.ErrExamEndedResetForbidden
 		}
 		if attempt.Status == "in_progress" {
-			deadline := computeAttemptDeadline(attempt.StartedAt, exam)
+			deadline := computeAttemptDeadline(attempt, exam)
 			if now.Before(deadline) {
 				return apperror.ErrAttemptInProgressResetForbidden
 			}
@@ -2122,13 +2127,14 @@ func (r *gormExamRepository) ResetAttemptAtomic(ctx context.Context, teacherID, 
 		}
 
 		studentID = attempt.UserID
+		examCode = exam.ExamCode
 		examTitle = exam.Title
 		return nil
 	})
 	if err != nil {
-		return 0, "", err
+		return 0, "", "", err
 	}
-	return studentID, examTitle, nil
+	return studentID, examCode, examTitle, nil
 }
 
 func (r *gormExamRepository) SaveAnswersAtomic(
@@ -2176,7 +2182,7 @@ func (r *gormExamRepository) SaveAnswersAtomic(
 			return err
 		}
 
-		deadline := computeAttemptDeadline(attempt.StartedAt, exam)
+		deadline := computeAttemptDeadline(attempt, exam)
 		if now.After(deadline.Add(gracePeriod)) {
 			// Roll back last_saved_at and signal caller to auto-submit.
 			return ErrSaveWindowClosed
@@ -2358,7 +2364,7 @@ func (r *gormExamRepository) SubmitAttemptAtomic(
 		}
 
 		now := time.Now()
-		deadline := computeAttemptDeadline(attempt.StartedAt, exam)
+		deadline := computeAttemptDeadline(attempt, exam)
 		isExpired := now.After(deadline.Add(gracePeriod))
 		submittedAfterGrace = isExpired
 
@@ -2593,6 +2599,164 @@ func gradeClaimedAttemptInTx(tx *gorm.DB, attempt *models.ExamAttempt, now time.
 	attempt.Status = "completed"
 	attempt.SubmittedAt = &now
 	return nil
+}
+
+func (r *gormExamRepository) CountAnsweredByAttemptIDs(ctx context.Context, attemptIDs []uint) (map[uint]int, error) {
+	uniqueIDs := dedupUintIDs(attemptIDs)
+	result := make(map[uint]int, len(uniqueIDs))
+	if len(uniqueIDs) == 0 {
+		return result, nil
+	}
+	var rows []struct {
+		AttemptID uint
+		Cnt       int
+	}
+	err := r.db.WithContext(ctx).
+		Table("attempt_answers").
+		Select("attempt_id, COUNT(*) AS cnt").
+		Where("attempt_id IN ? AND chosen_option IS NOT NULL AND TRIM(chosen_option) <> ''", uniqueIDs).
+		Group("attempt_id").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		result[row.AttemptID] = row.Cnt
+	}
+	return result, nil
+}
+
+func (r *gormExamRepository) ExtendAttemptTimeAtomic(ctx context.Context, teacherID, attemptID uint, extraMinutes int, reason string) (*models.ExamAttempt, *models.Exam, error) {
+	const maxTotalExtraMinutes = 180
+	var (
+		attempt models.ExamAttempt
+		exam    models.Exam
+	)
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockForUpdate(tx).First(&attempt, attemptID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrAttemptNotFound
+			}
+			return err
+		}
+		if err := tx.First(&exam, attempt.ExamID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrExamNotFound
+			}
+			return err
+		}
+		if exam.TeacherID != teacherID {
+			return apperror.ErrPermissionDenied
+		}
+		if attempt.Status != "in_progress" {
+			return apperror.ErrExamAlreadySubmitted
+		}
+		newTotal := attempt.ExtraMinutes + extraMinutes
+		if newTotal > maxTotalExtraMinutes {
+			return apperror.ErrExtraMinutesLimitExceeded
+		}
+		if err := tx.Model(&models.ExamAttempt{}).
+			Where("id = ? AND status = ?", attemptID, "in_progress").
+			Update("extra_minutes", newTotal).Error; err != nil {
+			return err
+		}
+		attempt.ExtraMinutes = newTotal
+
+		details := fmt.Sprintf("Gia hạn thêm +%d phút (tổng +%d phút) cho lượt thi #%d của đề %s", extraMinutes, newTotal, attempt.ID, exam.ExamCode)
+		if trimmed := strings.TrimSpace(reason); trimmed != "" {
+			details += " — Lý do: " + trimmed
+		}
+		if err := tx.Create(&models.AuditLog{
+			ActorID:   teacherID,
+			Action:    "EXTEND_ATTEMPT_TIME",
+			TargetID:  attempt.ID,
+			Details:   details,
+			CreatedAt: time.Now(),
+		}).Error; err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return &attempt, &exam, nil
+}
+
+func (r *gormExamRepository) ForceSubmitAttemptAtomic(ctx context.Context, teacherID, attemptID uint, reason string) (*models.ExamAttempt, *models.Exam, error) {
+	var (
+		attempt models.ExamAttempt
+		exam    models.Exam
+	)
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockForUpdate(tx).First(&attempt, attemptID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrAttemptNotFound
+			}
+			return err
+		}
+		if err := tx.First(&exam, attempt.ExamID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrExamNotFound
+			}
+			return err
+		}
+		if exam.TeacherID != teacherID {
+			return apperror.ErrPermissionDenied
+		}
+		if attempt.Status != "in_progress" {
+			return apperror.ErrExamAlreadySubmitted
+		}
+
+		res := tx.Model(&models.ExamAttempt{}).
+			Where("id = ? AND status = ?", attemptID, "in_progress").
+			Update("status", "completed")
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return apperror.ErrExamAlreadySubmitted
+		}
+
+		now := time.Now()
+		if err := gradeClaimedAttemptInTx(tx, &attempt, now); err != nil {
+			return err
+		}
+
+		noteTag := "[Giảng viên buộc thu bài]"
+		if trimmed := strings.TrimSpace(reason); trimmed != "" {
+			noteTag = fmt.Sprintf("[Giảng viên buộc thu bài: %s]", trimmed)
+		}
+		newNote := noteTag
+		if strings.TrimSpace(attempt.TeacherNote) != "" {
+			newNote = strings.TrimSpace(attempt.TeacherNote) + " | " + noteTag
+		}
+		if err := tx.Model(&models.ExamAttempt{}).
+			Where("id = ?", attempt.ID).
+			Update("teacher_note", newNote).Error; err != nil {
+			return err
+		}
+		attempt.TeacherNote = newNote
+
+		details := fmt.Sprintf("Giảng viên buộc thu bài lượt thi #%d của đề %s (Điểm: %.2f, Đúng: %d, Sai: %d)", attempt.ID, exam.ExamCode, attempt.Score, attempt.CorrectCount, attempt.WrongCount)
+		if trimmed := strings.TrimSpace(reason); trimmed != "" {
+			details += " — Lý do: " + trimmed
+		}
+		if err := tx.Create(&models.AuditLog{
+			ActorID:   teacherID,
+			Action:    "FORCE_SUBMIT_ATTEMPT",
+			TargetID:  attempt.ID,
+			Details:   details,
+			CreatedAt: now,
+		}).Error; err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return &attempt, &exam, nil
 }
 
 func (r *gormExamRepository) GetAttemptAnswers(ctx context.Context, attemptID uint) ([]models.AttemptAnswer, error) {

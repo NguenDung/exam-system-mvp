@@ -19,6 +19,9 @@ export default function TeacherStudentsPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingStudent, setEditingStudent] = useState(null);
   const [deletingStudent, setDeletingStudent] = useState(null);
+  const [resettingStudent, setResettingStudent] = useState(null);
+  const [resetResult, setResetResult] = useState(null);
+  const [copiedTempPass, setCopiedTempPass] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [modalError, setModalError] = useState(null);
 
@@ -150,6 +153,35 @@ export default function TeacherStudentsPage() {
       setModalError(err.response?.data?.error || tr('Lỗi khi xóa tài khoản sinh viên', 'Failed to delete student account'));
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const handleResetStudentPassword = async () => {
+    if (!resettingStudent) return;
+    setModalError(null);
+    setActionLoading(true);
+    try {
+      const { data } = await teacherAPI.resetStudentPassword(resettingStudent.id);
+      setResetResult(data);
+      setCopiedTempPass(false);
+    } catch (err) {
+      setModalError(
+        err.response?.data?.error ||
+          tr('Không thể đặt lại mật khẩu cho sinh viên này', 'Unable to reset password for this student')
+      );
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleCopyTempPassword = async () => {
+    if (!resetResult?.temporary_password) return;
+    try {
+      await navigator.clipboard.writeText(resetResult.temporary_password);
+      setCopiedTempPass(true);
+      setTimeout(() => setCopiedTempPass(false), 2500);
+    } catch {
+      // Clipboard access denied — teacher can still copy directly from the code box.
     }
   };
 
@@ -309,6 +341,18 @@ export default function TeacherStudentsPage() {
                         {student.created_at ? new Date(student.created_at).toLocaleDateString(locale) : '—'}
                       </td>
                       <td className="px-5 py-3.5 text-right space-x-2 whitespace-nowrap">
+                        <button
+                          onClick={() => {
+                            setResettingStudent(student);
+                            setResetResult(null);
+                            setCopiedTempPass(false);
+                            setModalError(null);
+                          }}
+                          title={tr('Cấp mật khẩu tạm 1-click & thu hồi phiên cũ', 'Generate one-time temp password & revoke active sessions')}
+                          className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 dark:border-amber-800/80 dark:bg-amber-950/40 dark:hover:bg-amber-950/70 dark:text-amber-300 transition-colors"
+                        >
+                          {tr('Đặt lại MK', 'Reset PW')}
+                        </button>
                         <button
                           onClick={() => openEditModal(student)}
                           className="btn-secondary btn-sm"
@@ -557,6 +601,94 @@ export default function TeacherStudentsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: 1-Click Reset Student Password */}
+      {resettingStudent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
+            {!resetResult ? (
+              <>
+                <h3 className="text-lg font-bold text-amber-700 dark:text-amber-400">
+                  {tr('Đặt lại mật khẩu sinh viên (1-Click)', '1-Click Student Password Reset')}
+                </h3>
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {tr(
+                    `Hệ thống sẽ sinh một mật khẩu tạm thời ngẫu nhiên cho ${resettingStudent.full_name} (${resettingStudent.email}) và tự động đăng xuất toàn bộ thiết bị sinh viên đang đăng nhập.`,
+                    `This generates a secure temporary password for ${resettingStudent.full_name} (${resettingStudent.email}) and immediately revokes all active login sessions.`
+                  )}
+                </p>
+                {modalError && (
+                  <div className="rounded-lg bg-red-50 dark:bg-rose-950/40 p-3 text-xs text-red-700 dark:text-rose-300 border border-red-200 dark:border-rose-800">
+                    {modalError}
+                  </div>
+                )}
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setResettingStudent(null)}
+                    disabled={actionLoading}
+                    className="btn-secondary btn-sm"
+                  >
+                    {tr('Hủy', 'Cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetStudentPassword}
+                    disabled={actionLoading}
+                    className="btn-primary btn-sm"
+                  >
+                    {actionLoading ? tr('Đang cấp mật khẩu...', 'Generating...') : tr('Xác nhận đặt lại mật khẩu', 'Generate Temp Password')}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+                  <span className="w-7 h-7 rounded-full bg-emerald-100 dark:bg-emerald-950 flex items-center justify-center font-black">✓</span>
+                  <h3 className="text-base font-extrabold">
+                    {tr('Đã cấp mật khẩu tạm thời mới', 'Temporary Password Generated')}
+                  </h3>
+                </div>
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 p-4 space-y-2.5">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    {resetResult.full_name} · <span className="font-mono">{resetResult.email}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 rounded-lg bg-white dark:bg-slate-950 border border-amber-300 dark:border-amber-700 px-3.5 py-2.5">
+                    <code className="font-mono text-lg font-extrabold tracking-widest text-slate-900 dark:text-amber-300 select-all">
+                      {resetResult.temporary_password}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={handleCopyTempPassword}
+                      className="px-3 py-1 rounded-lg text-xs font-bold bg-[#0055B8] hover:bg-[#004496] text-white transition-colors"
+                    >
+                      {copiedTempPass ? tr('Đã sao chép ✓', 'Copied ✓') : tr('Sao chép', 'Copy')}
+                    </button>
+                  </div>
+                </div>
+                <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg p-3 leading-relaxed">
+                  {tr(
+                    'Lưu ý bảo mật: Mật khẩu tạm thời này chỉ hiển thị duy nhất một lần và không được lưu dạng văn bản gốc. Mọi phiên đăng nhập trước đó của sinh viên đã bị đăng xuất tự động.',
+                    'Security note: This temporary password is shown only once. All previous active sessions for this student have been revoked immediately.'
+                  )}
+                </p>
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResettingStudent(null);
+                      setResetResult(null);
+                    }}
+                    className="btn-primary btn-sm"
+                  >
+                    {tr('Đã lưu mật khẩu & Đóng', 'Done')}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

@@ -260,6 +260,17 @@ func AttemptDeadline(startedAt time.Time, durationMinutes int, endTime time.Time
 	return endTime
 }
 
+// AttemptDeadlineWithExtra returns the effective attempt deadline including any teacher-granted
+// extra minutes. When extraMinutes <= 0 it behaves identically to AttemptDeadline; when positive,
+// extra minutes extend past the base deadline (even near exam.EndTime) to rescue affected students.
+func AttemptDeadlineWithExtra(startedAt time.Time, durationMinutes, extraMinutes int, endTime time.Time) time.Time {
+	base := AttemptDeadline(startedAt, durationMinutes, endTime)
+	if extraMinutes <= 0 {
+		return base
+	}
+	return base.Add(time.Duration(extraMinutes) * time.Minute)
+}
+
 type Question struct {
 	ID            uint      `gorm:"primaryKey;autoIncrement" json:"id"`
 	ExamID        uint      `gorm:"not null;index" json:"exam_id"`
@@ -348,6 +359,7 @@ type ExamAttempt struct {
 	Score          float64    `gorm:"not null;default:0;type:decimal(8,2)" json:"score"`
 	TeacherNote    string     `gorm:"type:text" json:"teacher_note"`
 	ViolationCount int        `gorm:"not null;default:0" json:"violation_count"`
+	ExtraMinutes   int        `gorm:"not null;default:0" json:"extra_minutes"`
 	CorrectCount   int        `gorm:"not null;default:0" json:"correct_count"`
 	WrongCount     int        `gorm:"not null;default:0" json:"wrong_count"`
 	StartedAt      time.Time  `gorm:"not null" json:"started_at"`

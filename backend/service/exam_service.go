@@ -3,10 +3,13 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
+	"math/big"
 	"strings"
 	"time"
 
@@ -168,15 +171,19 @@ type ExamService interface {
 	SaveExamQuestionsToBank(ctx context.Context, teacherID, examID uint, req dto.SaveExamQuestionsToBankRequest) ([]models.QuestionBankItem, error)
 
 	GetResults(ctx context.Context, teacherID, examID uint) (*dto.ExamResultsResponse, error)
+	GetLiveMonitor(ctx context.Context, teacherID, examID uint) (*dto.ExamLiveMonitorResponse, error)
 	GetAttemptDetail(ctx context.Context, teacherID, attemptID uint) (*dto.TeacherAttemptDetailResponse, error)
 	ExportResultsCSV(ctx context.Context, teacherID, examID uint) ([]byte, string, error)
 
 	UpdateAttemptScore(ctx context.Context, teacherID, attemptID uint, req dto.UpdateScoreRequest) (*models.ExamAttempt, error)
+	ExtendAttemptTime(ctx context.Context, teacherID, attemptID uint, req dto.ExtendAttemptTimeRequest) (*dto.ExtendAttemptTimeResponse, error)
+	ForceSubmitAttempt(ctx context.Context, teacherID, attemptID uint, req dto.ForceSubmitAttemptRequest) (*models.ExamAttempt, error)
 	ResetAttempt(ctx context.Context, teacherID, attemptID uint) error
 
 	ListStudents(ctx context.Context, teacherID uint, query dto.StudentListQuery) ([]dto.StudentListItem, int64, error)
 	CreateStudent(ctx context.Context, teacherID uint, req dto.CreateStudentRequest) (*models.User, error)
 	UpdateStudent(ctx context.Context, teacherID uint, isAdmin bool, studentID uint, req dto.UpdateStudentRequest) (*models.User, error)
+	ResetStudentPassword(ctx context.Context, teacherID uint, isAdmin bool, studentID uint) (*dto.ResetStudentPasswordResponse, error)
 	DeleteStudent(ctx context.Context, teacherID uint, isAdmin bool, studentID uint) error
 
 	GetAuditLogs(ctx context.Context, teacherID uint, query dto.PaginationQuery) ([]models.AuditLog, int64, error)
@@ -882,12 +889,14 @@ func (s *examService) GetResults(ctx context.Context, teacherID, examID uint) (*
 			StudentID:      a.UserID,
 			FullName:       a.User.FullName,
 			StudentName:    a.User.FullName,
+			StudentCode:    a.User.StudentCode,
 			Email:          a.User.Email,
 			StudentEmail:   a.User.Email,
 			Status:         a.Status,
 			Score:          a.Score,
 			TeacherNote:    a.TeacherNote,
 			ViolationCount: a.ViolationCount,
+			ExtraMinutes:   a.ExtraMinutes,
 			CorrectCount:   a.CorrectCount,
 			WrongCount:     a.WrongCount,
 			StartedAt:      a.StartedAt,
@@ -1183,18 +1192,163 @@ func (s *examService) UpdateAttemptScore(ctx context.Context, teacherID, attempt
 	return updated, nil
 }
 
+func (s *examService) GetLiveMonitor(ctx context.Context, teacherID, examID uint) (*dto.ExamLiveMonitorResponse, error) {
+	exam, err := s.examRepo.FindExamByID(ctx, examID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrExamNotFound
+		}
+		return nil, fmt.Errorf("failed to find exam: %w", err)
+	}
+	if exam.TeacherID != teacherID {
+		return nil, ErrExamNotFound
+	}
+
+	qCount, _, err := s.examRepo.GetQuestionStats(ctx, examID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to count exam questions: %w", err)
+	}
+
+	attempts, err := s.examRepo.ListAttemptsByExamID(ctx, examID)
+	if err != nil {
+		return nil, err
+	}
+
+	attemptIDs := make([]uint, 0, len(attempts))
+	for _, a := range attempts {
+		attemptIDs = append(attemptIDs, a.ID)
+	}
+	answeredMap, err := s.examRepo.CountAnsweredByAttemptIDs(ctx, attemptIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to count answered questions: %w", err)
+	}
+
+	now := time.Now()
+	summary := dto.LiveMonitorSummary{TotalAttempts: len(attempts)}
+	items := make([]dto.LiveMonitorAttemptItem, 0, len(attempts))
+	for _, a := range attempts {
+		deadline := models.AttemptDeadlineWithExtra(a.StartedAt, exam.Duration, a.ExtraMinutes, exam.EndTime)
+		remaining := int64(0)
+		if a.Status == "in_progress" {
+			summary.InProgress++
+			remaining = int64(deadline.Sub(now).Seconds())
+			if remaining < 0 {
+				remaining = 0
+			}
+		} else if a.Status == "completed" {
+			summary.Completed++
+		}
+		if a.ViolationCount > 0 {
+			summary.FlaggedViolations++
+		}
+
+		items = append(items, dto.LiveMonitorAttemptItem{
+			AttemptID:        a.ID,
+			StudentID:        a.UserID,
+			FullName:         a.User.FullName,
+			Email:            a.User.Email,
+			StudentCode:      a.User.StudentCode,
+			AvatarURL:        a.User.AvatarURL,
+			Status:           a.Status,
+			AnsweredCount:    answeredMap[a.ID],
+			TotalQuestions:   int(qCount),
+			ViolationCount:   a.ViolationCount,
+			ExtraMinutes:     a.ExtraMinutes,
+			RemainingSeconds: remaining,
+			Deadline:         deadline,
+			StartedAt:        a.StartedAt,
+			LastSavedAt:      a.LastSavedAt,
+			SubmittedAt:      a.SubmittedAt,
+			Score:            a.Score,
+			TeacherNote:      a.TeacherNote,
+		})
+	}
+
+	return &dto.ExamLiveMonitorResponse{
+		ServerTime:     now,
+		ExamID:         exam.ID,
+		ExamCode:       exam.ExamCode,
+		ExamTitle:      exam.Title,
+		Duration:       exam.Duration,
+		StartTime:      exam.StartTime,
+		EndTime:        exam.EndTime,
+		TotalQuestions: int(qCount),
+		Summary:        summary,
+		Attempts:       items,
+	}, nil
+}
+
+func (s *examService) ExtendAttemptTime(ctx context.Context, teacherID, attemptID uint, req dto.ExtendAttemptTimeRequest) (*dto.ExtendAttemptTimeResponse, error) {
+	if req.ExtraMinutes < 1 || req.ExtraMinutes > 120 {
+		return nil, apperror.ErrInvalidExtraMinutes
+	}
+	attempt, exam, err := s.examRepo.ExtendAttemptTimeAtomic(ctx, teacherID, attemptID, req.ExtraMinutes, req.Reason)
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now()
+	deadline := models.AttemptDeadlineWithExtra(attempt.StartedAt, exam.Duration, attempt.ExtraMinutes, exam.EndTime)
+	remaining := int64(deadline.Sub(now).Seconds())
+	if remaining < 0 {
+		remaining = 0
+	}
+
+	if s.notifSvc != nil {
+		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
+			UserID:    attempt.UserID,
+			Title:     "Được gia hạn thời gian làm bài",
+			Message:   fmt.Sprintf("Giảng viên đã gia hạn thêm +%d phút (tổng +%d phút) cho bài thi \"%s\".", req.ExtraMinutes, attempt.ExtraMinutes, exam.Title),
+			TargetURL: fmt.Sprintf("/student/exam/%d/take", exam.ID),
+		})
+	}
+
+	return &dto.ExtendAttemptTimeResponse{
+		AttemptID:        attempt.ID,
+		ExtraMinutes:     attempt.ExtraMinutes,
+		Deadline:         deadline,
+		RemainingSeconds: remaining,
+	}, nil
+}
+
+func (s *examService) ForceSubmitAttempt(ctx context.Context, teacherID, attemptID uint, req dto.ForceSubmitAttemptRequest) (*models.ExamAttempt, error) {
+	attempt, exam, err := s.examRepo.ForceSubmitAttemptAtomic(ctx, teacherID, attemptID, req.Reason)
+	if err != nil {
+		return nil, err
+	}
+
+	if s.notifSvc != nil {
+		msg := fmt.Sprintf("Giảng viên đã kết thúc và thu bài thi \"%s\" của bạn (Điểm: %.2f).", exam.Title, attempt.Score)
+		if reason := strings.TrimSpace(req.Reason); reason != "" {
+			msg += " Ghi chú: " + reason
+		}
+		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
+			UserID:    attempt.UserID,
+			Title:     "Bài thi đã được giảng viên thu bài",
+			Message:   msg,
+			TargetURL: fmt.Sprintf("/student/attempts/%d/result", attempt.ID),
+		})
+	}
+
+	return attempt, nil
+}
+
 func (s *examService) ResetAttempt(ctx context.Context, teacherID, attemptID uint) error {
-	studentID, examTitle, err := s.examRepo.ResetAttemptAtomic(ctx, teacherID, attemptID)
+	studentID, examCode, examTitle, err := s.examRepo.ResetAttemptAtomic(ctx, teacherID, attemptID)
 	if err != nil {
 		return err
 	}
 
 	if s.notifSvc != nil {
+		targetURL := "/student"
+		if strings.TrimSpace(examCode) != "" {
+			targetURL = fmt.Sprintf("/student?retake=%s", strings.TrimSpace(examCode))
+		}
 		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
 			UserID:    studentID,
 			Title:     "Được phép thi lại",
-			Message:   fmt.Sprintf("Lượt thi của bạn trên đề thi \"%s\" đã được giảng viên thiết lập lại. Bạn có thể bắt đầu thi lại từ đầu.", examTitle),
-			TargetURL: "/student",
+			Message:   fmt.Sprintf("Lượt thi của bạn trên đề thi \"%s\" (Mã: %s) đã được giảng viên thiết lập lại. Bấm vào đây để bắt đầu thi lại ngay.", examTitle, examCode),
+			TargetURL: targetURL,
 		})
 	}
 
@@ -1361,6 +1515,83 @@ func (s *examService) UpdateStudent(ctx context.Context, teacherID uint, isAdmin
 	}
 
 	return s.userRepo.FindByID(ctx, studentID)
+}
+
+func generateTemporaryPassword() (string, error) {
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	const suffixLen = 6
+	var b strings.Builder
+	b.Grow(4 + suffixLen)
+	b.WriteString("CMC-")
+	max := big.NewInt(int64(len(alphabet)))
+	for i := 0; i < suffixLen; i++ {
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			return "", err
+		}
+		b.WriteByte(alphabet[n.Int64()])
+	}
+	return b.String(), nil
+}
+
+func (s *examService) ResetStudentPassword(ctx context.Context, teacherID uint, isAdmin bool, studentID uint) (*dto.ResetStudentPasswordResponse, error) {
+	student, err := s.userRepo.FindByID(ctx, studentID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrStudentNotFound
+		}
+		return nil, fmt.Errorf("failed to find student: %w", err)
+	}
+	if student.Role != models.RoleStudent {
+		return nil, ErrStudentNotFound
+	}
+	if !isAdmin && (student.CreatedByTeacherID == nil || *student.CreatedByTeacherID != teacherID) {
+		return nil, ErrPermissionDenied
+	}
+
+	tempPass, err := generateTemporaryPassword()
+	if err != nil {
+		return nil, apperror.ErrInternal.Wrap(err)
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(tempPass), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, fmt.Errorf("failed to hash temporary password: %w", err)
+	}
+
+	updates := map[string]interface{}{
+		"password_hash":     string(hash),
+		"token_version":     gorm.Expr("COALESCE(token_version, 1) + 1"),
+		"active_session_id": "",
+	}
+	if err := s.userRepo.UpdateFields(ctx, student, updates); err != nil {
+		return nil, err
+	}
+
+	if err := s.examRepo.CreateAuditLog(ctx, &models.AuditLog{
+		ActorID:   teacherID,
+		Action:    "RESET_STUDENT_PASSWORD",
+		TargetID:  student.ID,
+		Details:   fmt.Sprintf("Đặt lại mật khẩu tạm thời và thu hồi phiên đăng nhập cho sinh viên %s (%s)", student.FullName, student.Email),
+		CreatedAt: time.Now(),
+	}); err != nil {
+		slog.WarnContext(ctx, "Failed to write RESET_STUDENT_PASSWORD audit log", slog.Uint64("student_id", uint64(student.ID)), slog.Any("error", err))
+	}
+
+	if s.notifSvc != nil {
+		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
+			UserID:    student.ID,
+			Title:     "Mật khẩu tài khoản đã được đặt lại",
+			Message:   "Giảng viên đã cấp mật khẩu tạm thời mới cho tài khoản của bạn và đăng xuất các phiên trước đó. Vui lòng đổi lại mật khẩu cá nhân sau khi đăng nhập.",
+			TargetURL: "/profile",
+		})
+	}
+
+	return &dto.ResetStudentPasswordResponse{
+		StudentID:         student.ID,
+		FullName:          student.FullName,
+		Email:             student.Email,
+		TemporaryPassword: tempPass,
+	}, nil
 }
 
 func (s *examService) DeleteStudent(ctx context.Context, teacherID uint, isAdmin bool, studentID uint) error {

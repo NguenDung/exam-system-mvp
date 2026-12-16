@@ -105,6 +105,8 @@ var catalog = map[string]map[string]string{
 		"err.exam.attempt_not_complete":        "Không thể sửa điểm cho bài thi chưa nộp",
 		"err.exam.reset_in_progress_forbidden": "Không thể xóa lượt thi khi sinh viên đang trong quá trình làm bài",
 		"err.exam.reset_ended_forbidden":       "Không thể xóa lượt thi sau khi kỳ thi đã kết thúc vì sinh viên không thể thi lại",
+		"err.exam.invalid_extra_minutes":       "Số phút gia hạn phải từ 1 đến 120 phút",
+		"err.exam.extra_minutes_limit":         "Tổng thời gian gia hạn cho một lượt thi không được vượt quá 180 phút",
 		"err.exam.invalid_student_name": "Họ và tên sinh viên không được để trống",
 
 		// Exam Taking (Student) errors
@@ -180,9 +182,12 @@ var catalog = map[string]map[string]string{
 		"msg.exam.bank_item_deleted":       "Xóa câu hỏi khỏi ngân hàng thành công",
 		"msg.exam.score_updated":           "Cập nhật điểm bài thi thành công",
 		"msg.exam.attempt_reset":           "Đã đặt lại lượt thi thành công",
+		"msg.exam.attempt_extended":        "Đã gia hạn thêm thời gian làm bài cho sinh viên",
+		"msg.exam.attempt_force_submitted": "Đã thu bài và chấm điểm tự động thành công",
 		"msg.exam.student_created":         "Tạo tài khoản sinh viên thành công",
 		"msg.exam.student_updated":         "Cập nhật thông tin sinh viên thành công",
 		"msg.exam.student_deleted":         "Xóa tài khoản sinh viên thành công",
+		"msg.exam.student_password_reset":  "Đã đặt lại mật khẩu tạm thời và đăng xuất các phiên cũ của sinh viên",
 		"msg.taking.answers_saved":         "Đã lưu đáp án thành công",
 		"msg.taking.violation_recorded":    "Đã ghi nhận vi phạm quy chế",
 		"msg.taking.exam_submitted":        "Nộp bài thi thành công",
@@ -301,6 +306,8 @@ var catalog = map[string]map[string]string{
 		"err.exam.attempt_not_complete":        "Cannot update score for an attempt that has not been submitted",
 		"err.exam.reset_in_progress_forbidden": "Cannot reset an attempt while the student is actively taking the exam",
 		"err.exam.reset_ended_forbidden":       "Cannot reset an attempt after the exam has ended because the student can no longer retake it",
+		"err.exam.invalid_extra_minutes":       "Extra minutes must be between 1 and 120",
+		"err.exam.extra_minutes_limit":         "Total granted extra time for an attempt cannot exceed 180 minutes",
 		"err.exam.invalid_student_name": "full_name cannot be empty",
 
 		// Exam Taking (Student) errors
@@ -376,9 +383,12 @@ var catalog = map[string]map[string]string{
 		"msg.exam.bank_item_deleted":       "Question bank item deleted successfully",
 		"msg.exam.score_updated":           "Attempt score updated successfully",
 		"msg.exam.attempt_reset":           "Attempt reset successfully",
+		"msg.exam.attempt_extended":        "Extended exam time for student successfully",
+		"msg.exam.attempt_force_submitted": "Attempt force-submitted and graded successfully",
 		"msg.exam.student_created":         "Student created successfully",
 		"msg.exam.student_updated":         "Student updated successfully",
 		"msg.exam.student_deleted":         "Student deleted successfully",
+		"msg.exam.student_password_reset":  "Temporary password generated and active student sessions revoked",
 		"msg.taking.answers_saved":         "Answers saved successfully",
 		"msg.taking.violation_recorded":    "Violation recorded",
 		"msg.taking.exam_submitted":        "Exam submitted successfully",

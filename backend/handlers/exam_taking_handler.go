@@ -264,6 +264,33 @@ func (h *ExamTakingHandler) StudentSubmitExam(c *gin.Context) {
 	})
 }
 
+// StudentGetAttemptStatus godoc
+// @Summary Đồng bộ trạng thái lượt thi đang làm (gia hạn giờ / buộc thu bài từ giảng viên)
+// @Tags Student Exam
+// @Produce json
+// @Security BearerAuth
+// @Param attempt_id path int true "ID lượt thi"
+// @Success 200 {object} dto.StudentAttemptStatusResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/student/attempts/{attempt_id}/status [get]
+func (h *ExamTakingHandler) StudentGetAttemptStatus(c *gin.Context) {
+	userIDVal, _ := c.Get("user_id")
+	userID := userIDVal.(uint)
+
+	attemptID, ok := parseUintParam(c, "attempt_id")
+	if !ok {
+		return
+	}
+
+	res, err := h.takingService.GetAttemptStatus(c.Request.Context(), userID, attemptID)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.OK(c, res)
+}
+
 // StudentGetResult godoc
 // @Summary Xem kết quả bài thi sau khi nộp
 // @Tags Student Exam

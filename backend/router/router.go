@@ -2,6 +2,8 @@ package router
 
 import (
 	"log/slog"
+	"os"
+	"strings"
 
 	"exam-system-mvp/apperror"
 	"exam-system-mvp/config"
@@ -45,6 +47,23 @@ func healthCheck(c *gin.Context) {
 	})
 }
 
+func publicShareInfo(c *gin.Context) {
+	urlFile := strings.TrimSpace(os.Getenv("PUBLIC_SHARE_URL_FILE"))
+	publicURL := ""
+	if urlFile != "" {
+		if raw, err := os.ReadFile(urlFile); err == nil {
+			candidate := strings.TrimSpace(string(raw))
+			if strings.HasPrefix(candidate, "https://") && len(candidate) <= 256 {
+				publicURL = candidate
+			}
+		}
+	}
+	response.OK(c, gin.H{
+		"enabled":    publicURL != "",
+		"public_url": publicURL,
+	})
+}
+
 func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logger) *gin.Engine {
 	if cfg == nil {
 		cfg = config.LoadFromEnv()
@@ -84,6 +103,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	api := r.Group("/api")
+	api.GET("/system/share", publicShareInfo)
 	if h.Upload != nil {
 		api.GET("/media/:filename", h.Upload.ServeQuestionMedia)
 	}
@@ -113,6 +133,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		teacher.PATCH("/exams/:id/publish", h.Exam.TeacherPublishExam)
 		teacher.PATCH("/exams/:id/share", h.Exam.TeacherSetExamShared)
 		teacher.GET("/exams/:id/results", h.Exam.TeacherGetResults)
+		teacher.GET("/exams/:id/live", h.Exam.TeacherGetLiveMonitor)
 		teacher.GET("/exams/:id/results/export", h.Exam.TeacherExportResultsCSV)
 		teacher.GET("/exams/:id/appeals", h.Appeal.TeacherListExamAppeals)
 		teacher.GET("/appeals/:appealId", h.Appeal.TeacherGetAppeal)
@@ -130,11 +151,14 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		teacher.DELETE("/question-bank/:id", h.Exam.TeacherDeleteQuestionBankItem)
 		teacher.GET("/attempts/:id", h.Exam.TeacherGetAttemptDetail)
 		teacher.PATCH("/attempts/:id/score", h.Exam.TeacherUpdateAttemptScore)
+		teacher.POST("/attempts/:id/extend", h.Exam.TeacherExtendAttemptTime)
+		teacher.POST("/attempts/:id/force-submit", h.Exam.TeacherForceSubmitAttempt)
 		teacher.DELETE("/attempts/:id", h.Exam.TeacherResetAttempt)
 		teacher.GET("/audit-logs", h.Exam.TeacherGetAuditLogs)
 		teacher.GET("/students", h.Exam.TeacherListStudents)
 		teacher.POST("/students", h.Exam.TeacherCreateStudent)
 		teacher.PUT("/students/:id", h.Exam.TeacherUpdateStudent)
+		teacher.POST("/students/:id/reset-password", h.Exam.TeacherResetStudentPassword)
 		teacher.DELETE("/students/:id", h.Exam.TeacherDeleteStudent)
 		teacher.PATCH("/users/:id/role", h.User.TeacherUpdateUserRole)
 		teacher.POST("/classes", h.Classroom.TeacherCreateClass)
@@ -168,6 +192,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		student.POST("/attempts/:attempt_id/save", h.ExamTaking.StudentSaveAnswers)
 		student.POST("/attempts/:attempt_id/submit", h.ExamTaking.StudentSubmitExam)
 		student.POST("/attempts/:attempt_id/violation", h.ExamTaking.StudentRecordViolation)
+		student.GET("/attempts/:attempt_id/status", h.ExamTaking.StudentGetAttemptStatus)
 		student.GET("/attempts/:attempt_id/result", h.ExamTaking.StudentGetResult)
 		student.POST("/classes/join", h.Classroom.StudentJoinClass)
 	}

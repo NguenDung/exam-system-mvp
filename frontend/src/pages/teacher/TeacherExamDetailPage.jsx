@@ -3,9 +3,12 @@ import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { getServerNowMs } from '../../api/axios';
 import { teacherAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import { useLanguage } from '../../contexts/useLanguage';
+import { useAuth } from '../../contexts/useAuth';
 import { useToast } from '../../hooks/useToast';
 import { getExamLockState, useServerNow } from '../../utils/examTime';
 import { downloadBlob, extractBlobError } from '../../utils/download';
+import { buildExamScoreReportHtml } from '../../utils/printReport';
+import ReportPreviewModal from '../../components/ReportPreviewModal';
 import Spinner from '../../components/Spinner';
 import ToastBanner from '../../components/ToastBanner';
 import EditExamModal from '../../components/EditExamModal';
@@ -19,6 +22,7 @@ import QuestionMediaView from '../../components/QuestionMediaView';
 import QuestionMediaUploader from '../../components/QuestionMediaUploader';
 import QuestionAnalyticsPanel from '../../components/QuestionAnalyticsPanel';
 import RandomDrawModal from '../../components/RandomDrawModal';
+import LiveProctoringPanel from '../../components/LiveProctoringPanel';
 import ExamAppealsTab from './ExamAppealsTab';
 import {
   formatQuestionsAsJSON,
@@ -30,7 +34,7 @@ import {
   toggleChoiceValue,
 } from '../../utils/questionParser';
 
-const VALID_TABS = new Set(['info', 'questions', 'scores', 'appeals']);
+const VALID_TABS = new Set(['info', 'questions', 'live', 'scores', 'appeals']);
 
 const EMPTY_QUESTION = {
   question_type: 'single',
@@ -625,7 +629,8 @@ function AuditLogModal({ onClose }) {
 export default function TeacherExamDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { isEn, locale, tr } = useLanguage();
+  const { user } = useAuth();
+  const { lang, isEn, locale, tr } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
   const activeTab = tabParam && VALID_TABS.has(tabParam) ? tabParam : 'info';
@@ -665,6 +670,7 @@ export default function TeacherExamDetailPage() {
   const [showQuestionToolsMenu, setShowQuestionToolsMenu] = useState(false);
   const [togglingShare, setTogglingShare] = useState(false);
   const [showAuditModal, setShowAuditModal] = useState(false);
+  const [showReportPreview, setShowReportPreview] = useState(false);
   const [exportingCSV, setExportingCSV] = useState(false);
   const [nowMs, setNowMs] = useServerNow(5000);
 
@@ -952,6 +958,16 @@ export default function TeacherExamDetailPage() {
   const tabs = [
     { id: 'info', label: tr('Thông tin chung', 'Overview') },
     { id: 'questions', label: tr('Câu hỏi & Đáp án', 'Questions & Answers') },
+    ...(!isDraft
+      ? [
+          {
+            id: 'live',
+            label: isLiveNow
+              ? tr('● Giám sát trực tiếp', '● Live Proctoring')
+              : tr('Giám sát ca thi', 'Proctoring'),
+          },
+        ]
+      : []),
     { id: 'scores', label: tr('Bảng điểm', 'Scoreboard') },
     { id: 'appeals', label: tr('Phúc khảo', 'Appeals') },
   ];
@@ -1591,6 +1607,14 @@ export default function TeacherExamDetailPage() {
                 </div>
                 <div className="flex gap-2 flex-wrap">
                   <button
+                    type="button"
+                    onClick={() => setShowReportPreview(true)}
+                    disabled={allResults.length === 0}
+                    className="btn-primary btn-sm"
+                  >
+                    {tr('Xem & Xuất biên bản A4', 'Preview & Export A4 Report')}
+                  </button>
+                  <button
                     onClick={handleExportCSV}
                     disabled={exportingCSV || allResults.length === 0}
                     className="btn-secondary btn-sm"
@@ -1762,16 +1786,29 @@ export default function TeacherExamDetailPage() {
               )}
             </section>
 
-            {/* Item Analysis (Per-question accuracy & option distribution) */}
-            {!scoreLoading && !scoreError && scoreData?.question_analytics?.length > 0 && (
+            {/* Score Distribution Histogram & Item Analysis */}
+            {!scoreLoading && !scoreError && (scoreData?.question_analytics?.length > 0 || completedResults.length > 0) && (
               <QuestionAnalyticsPanel
-                analytics={scoreData.question_analytics}
+                analytics={scoreData?.question_analytics || []}
                 completedCount={completedResults.length}
+                completedResults={completedResults}
+                totalPoints={totalExamPoints}
               />
             )}
           </div>
         );
       })()}
+
+      {activeTab === 'live' && !isDraft && (
+        <LiveProctoringPanel
+          examId={id}
+          onInspectAttempt={(attemptId) => setViewingAttemptId(attemptId)}
+          showToast={showToast}
+          onMutated={() => {
+            fetchScores();
+          }}
+        />
+      )}
 
       {activeTab === 'appeals' && <ExamAppealsTab examId={id} />}
 
@@ -2060,6 +2097,37 @@ export default function TeacherExamDetailPage() {
       {showAuditModal && (
         <AuditLogModal onClose={() => setShowAuditModal(false)} />
       )}
+
+      {/* Modal: A4 Report Preview & Word/PDF Export */}
+      <ReportPreviewModal
+        isOpen={showReportPreview}
+        onClose={() => setShowReportPreview(false)}
+        title={tr(
+          `Biên bản tổng hợp kết quả thi · ${exam?.exam_code || ''}`,
+          `Exam Score Sheet · ${exam?.exam_code || ''}`
+        )}
+        filenameBase={`bien-ban-diem-${exam?.exam_code || exam?.id || 'exam'}`}
+        landscape={false}
+        initialDepartment={user?.department || ''}
+        buildHtml={({ department, proctorName, note }) =>
+          buildExamScoreReportHtml({
+            exam,
+            results: scoreData?.results || [],
+            totalPoints: totalExamPoints,
+            teacherName: user?.full_name || '',
+            department,
+            proctorName,
+            note,
+            lang,
+          })
+        }
+        onDownloadSuccess={(savedFile) =>
+          showToast(
+            tr(`Đã lưu biên bản về máy: ${savedFile}`, `Saved report to disk: ${savedFile}`),
+            'success'
+          )
+        }
+      />
     </div>
   );
 }

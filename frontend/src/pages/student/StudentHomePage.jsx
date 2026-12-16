@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { useLanguage } from '../../contexts/useLanguage';
 import { studentAPI, scheduleAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
@@ -41,7 +41,8 @@ function resolveEffectiveAttemptStatus(rawAttemptStatus, attemptObj, examObj, li
   if (rawAttemptStatus === 'in_progress') {
     if (liveExamStatus === 'expired') return 'time_up';
     if (attemptObj?.started_at && examObj?.duration) {
-      const deadlineMs = new Date(attemptObj.started_at).getTime() + Number(examObj.duration) * 60 * 1000;
+      const totalMinutes = Number(examObj.duration) + Math.max(0, Number(attemptObj?.extra_minutes || 0));
+      const deadlineMs = new Date(attemptObj.started_at).getTime() + totalMinutes * 60 * 1000;
       if (!Number.isNaN(deadlineMs) && nowMs >= deadlineMs) return 'time_up';
     }
     return 'in_progress';
@@ -53,6 +54,11 @@ export default function StudentHomePage() {
   const { user } = useAuth();
   const { lang, locale, tr, resolveMessage } = useLanguage();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const retakeCode = (searchParams.get('retake') || '').trim().toUpperCase();
+  const lastAutoRefreshRef = useRef(0);
+  const [retakeLookup, setRetakeLookup] = useState(null);
+  const [retakeLookupLoading, setRetakeLookupLoading] = useState(false);
 
   const newsSlides = useMemo(() => getCmcNewsSlides(lang), [lang]);
 
@@ -175,6 +181,74 @@ export default function StudentHomePage() {
       active = false;
     };
   }, [fetchSidebarWidgets]);
+
+  // Auto-refresh when clicking a notification targeting /student or returning to this tab
+  useEffect(() => {
+    const handleRefreshEvent = () => {
+      lastAutoRefreshRef.current = Date.now();
+      fetchDashboardData();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastAutoRefreshRef.current < 5000) return;
+      lastAutoRefreshRef.current = Date.now();
+      fetchDashboardData();
+    };
+    window.addEventListener('app:refresh-route', handleRefreshEvent);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('app:refresh-route', handleRefreshEvent);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [fetchDashboardData]);
+
+  // When arriving from a "Được phép thi lại" notification (/student?retake=EXAM_CODE),
+  // fetch fresh dashboard state + directly look up the target exam so it is immediately launchable in 1 click.
+  useEffect(() => {
+    let active = true;
+    if (!retakeCode) {
+      Promise.resolve().then(() => {
+        if (active) {
+          setRetakeLookup(null);
+          setRetakeLookupLoading(false);
+        }
+      });
+      return () => {
+        active = false;
+      };
+    }
+
+    (async () => {
+      setRetakeLookupLoading(true);
+      fetchDashboardData();
+      try {
+        const { data } = await studentAPI.lookupExam(retakeCode);
+        if (active) {
+          setNowMs(getServerNowMs());
+          setRetakeLookup(data);
+        }
+      } catch {
+        if (active) {
+          setRetakeLookup(null);
+        }
+      } finally {
+        if (active) {
+          setRetakeLookupLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [retakeCode, fetchDashboardData]);
+
+  const dismissRetakeBanner = () => {
+    setRetakeLookup(null);
+    const next = new URLSearchParams(searchParams);
+    next.delete('retake');
+    setSearchParams(next, { replace: true });
+  };
 
   const handleLookup = async (e) => {
     e.preventDefault();
@@ -319,16 +393,18 @@ export default function StudentHomePage() {
           liveExamStatus,
           nowMs
         );
+        const isRetakeTarget = Boolean(retakeCode && ex.exam_code?.toUpperCase() === retakeCode);
         return {
           ex,
           liveExamStatus,
           matchedAttempt,
           effectiveAttemptStatus,
-          priority: priorityOrder(liveExamStatus, effectiveAttemptStatus),
+          isRetakeTarget,
+          priority: isRetakeTarget ? -1 : priorityOrder(liveExamStatus, effectiveAttemptStatus),
         };
       })
       .sort((a, b) => a.priority - b.priority);
-  }, [availableExams, nowMs, attemptsByExamId]);
+  }, [availableExams, nowMs, attemptsByExamId, retakeCode]);
 
   const tabCounts = useMemo(() => {
     const counts = { all: enrichedExams.length, actionable: 0, upcoming: 0, submitted: 0, expired: 0 };
@@ -462,6 +538,125 @@ export default function StudentHomePage() {
           },
         ]}
       />
+
+      {/* Retake Granted Highlight Banner (/student?retake=CODE) */}
+      {retakeCode && (() => {
+        const matchedInList = enrichedExams.find((item) => item.ex.exam_code?.toUpperCase() === retakeCode);
+        const retakeExamObj = retakeLookup?.exam || matchedInList?.ex || null;
+        const retakeLiveStatus = retakeExamObj
+          ? resolveLiveExamStatus(retakeExamObj, retakeLookup?.exam_status || matchedInList?.ex?.exam_status, nowMs)
+          : null;
+        const retakeMatchedAttempt = retakeExamObj ? attemptsByExamId.get(retakeExamObj.id) : null;
+        const retakeAttemptStatus = retakeExamObj
+          ? resolveEffectiveAttemptStatus(
+              retakeLookup?.attempt_status || matchedInList?.ex?.attempt_status,
+              retakeLookup?.attempt || matchedInList?.ex?.attempt || retakeMatchedAttempt,
+              retakeExamObj,
+              retakeLiveStatus,
+              nowMs
+            )
+          : 'not_attempted';
+        const retakeAttemptId = retakeLookup?.attempt?.id ?? retakeLookup?.attempt_id ?? matchedInList?.ex?.attempt_id ?? retakeMatchedAttempt?.id;
+
+        return (
+          <div className="rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50 to-cyan-50 dark:from-emerald-950/50 dark:via-teal-950/40 dark:to-cyan-950/40 border-2 border-emerald-400/70 dark:border-emerald-600/70 p-4 sm:p-5 shadow-md">
+            <div className="flex items-start justify-between gap-4 flex-wrap">
+              <div className="space-y-1.5 min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-600 text-white">
+                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                    {tr('Được phép thi lại', 'Retake Granted')}
+                  </span>
+                  <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-white/90 dark:bg-slate-900/80 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    {retakeCode}
+                  </span>
+                  {retakeExamObj?.requires_password && (
+                    <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                      {tr('Có mật khẩu phòng thi', 'Password required')}
+                    </span>
+                  )}
+                </div>
+                {retakeLookupLoading && !retakeExamObj ? (
+                  <p className="text-sm text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
+                    <Spinner size="sm" />
+                    {tr(`Đang tải lại đề thi ${retakeCode}...`, `Loading exam ${retakeCode}...`)}
+                  </p>
+                ) : retakeExamObj ? (
+                  <>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                      {retakeExamObj.title}
+                    </h3>
+                    <p className="text-xs text-slate-700 dark:text-slate-300">
+                      {tr(
+                        `Giảng viên đã thiết lập lại lượt thi của bạn. Thời lượng ${retakeExamObj.duration} phút · Đóng đề lúc ${new Date(retakeExamObj.end_time).toLocaleString(locale)}.`,
+                        `Your instructor reset your previous attempt. Duration: ${retakeExamObj.duration} min · Closes ${new Date(retakeExamObj.end_time).toLocaleString(locale)}.`
+                      )}
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-xs text-slate-700 dark:text-slate-300">
+                    {tr(
+                      `Đề thi mã ${retakeCode} đã được cấp quyền thi lại. Hãy tìm mã đề bên dưới hoặc nhập trực tiếp vào ô Vào thi bằng Mã đề.`,
+                      `Exam ${retakeCode} has been reset for retake. Find it below or enter the code in the Join Exam box.`
+                    )}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {retakeExamObj && retakeAttemptStatus === 'not_attempted' && retakeLiveStatus === 'open' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openStartModal({
+                        ...retakeExamObj,
+                        question_count: retakeLookup?.question_count ?? retakeExamObj.question_count,
+                        total_points: retakeLookup?.total_points ?? retakeExamObj.total_points,
+                      })
+                    }
+                    className="btn-primary bg-emerald-600 hover:bg-emerald-700 text-xs sm:text-sm px-4 py-2.5 font-bold shadow-sm"
+                  >
+                    {tr('Bắt đầu thi lại ngay', 'Start Retake Now')} &rarr;
+                  </button>
+                )}
+                {retakeExamObj && retakeAttemptStatus === 'in_progress' && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/student/exam/${retakeExamObj.id}/take`)}
+                    className="btn-primary bg-amber-600 hover:bg-amber-700 text-xs sm:text-sm px-4 py-2.5 font-bold"
+                  >
+                    {tr('Tiếp tục làm bài', 'Resume Exam')} &rarr;
+                  </button>
+                )}
+                {retakeExamObj && (retakeAttemptStatus === 'submitted' || retakeAttemptStatus === 'time_up') && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(retakeAttemptId ? `/student/attempts/${retakeAttemptId}/result` : '/student/history')}
+                    className="btn-secondary text-xs sm:text-sm px-3.5 py-2"
+                  >
+                    {tr('Xem kết quả lượt mới', 'View New Result')}
+                  </button>
+                )}
+                {retakeExamObj && retakeAttemptStatus === 'not_attempted' && retakeLiveStatus !== 'open' && (
+                  <span className="text-xs font-semibold px-3 py-2 rounded-lg bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                    {retakeLiveStatus === 'not_started_yet'
+                      ? tr('Chưa đến giờ mở đề', 'Not open yet')
+                      : tr('Ca thi đã đóng', 'Exam closed')}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={dismissRetakeBanner}
+                  aria-label={tr('Đóng thông báo', 'Dismiss')}
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-800/60"
+                >
+                  &times;
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Top Banner / Alert */}
       {actionError && (
@@ -817,14 +1012,24 @@ export default function StudentHomePage() {
                           ? 'border-l-[#0055B8]'
                           : 'border-l-rose-400';
 
+                  const isRetakeCard = Boolean(retakeCode && ex.exam_code?.toUpperCase() === retakeCode);
                   return (
                     <div
                       key={ex.id}
-                      className={`bg-white dark:bg-[#0B1628] rounded-2xl border border-slate-200 dark:border-[#182A46] border-l-4 ${cardStripe} p-4 shadow-sm flex flex-col justify-between hover:border-[#7CC9FF] dark:hover:border-[#009FE3]/60 hover:shadow-md transition-all`}
+                      className={`bg-white dark:bg-[#0B1628] rounded-2xl border ${
+                        isRetakeCard
+                          ? 'border-emerald-400 ring-2 ring-emerald-400/40 dark:border-emerald-500'
+                          : 'border-slate-200 dark:border-[#182A46]'
+                      } border-l-4 ${cardStripe} p-4 shadow-sm flex flex-col justify-between hover:border-[#7CC9FF] dark:hover:border-[#009FE3]/60 hover:shadow-md transition-all`}
                     >
                       <div className="space-y-3">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap">
+                            {isRetakeCard && (
+                              <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-600 text-white">
+                                {tr('Thi lại', 'Retake')}
+                              </span>
+                            )}
                             <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${statusCfg.badgeClass}`}>
                               {tr(statusCfg.labelVi, statusCfg.labelEn)}
                             </span>

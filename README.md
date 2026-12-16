@@ -4,12 +4,12 @@ Hệ thống thi trắc nghiệm trực tuyến cấp đại học theo kiến t
 
 ---
 
-## Tính năng chính (`v1.6.0`)
+## Tính năng chính (`v1.7.0`)
 
 ### 1. Lớp học phần, Ghi danh & Bảng tin tài liệu (`Classrooms`)
 - **3 chế độ ghi danh linh hoạt**: Mở tự do bằng mã lớp 6 ký tự / Link mời (`?join=CODE`), Bật xét duyệt sinh viên (`require_approval` — duyệt từng người hoặc duyệt tất cả), hoặc Khóa ghi danh (`is_enrollment_locked`). Hỗ trợ xoay mã lớp tức thời (`POST /api/teacher/classes/:id/rotate-code`).
-- **Thông báo lớp & Tài liệu đính kèm**: Giảng viên đăng/ghim thông báo một chiều kèm **tệp tài liệu tải về thật** (`.pdf`, `.docx`, `.pptx`, `.xlsx`, `.txt`, `.zip`, ảnh ≤ 20 MB) được kiểm soát quyền tải theo tư cách thành viên chính thức (`approved`), đồng thời tự động nhận diện và nhúng trình phát **YouTube** (`youtube-nocookie.com`) ngay trong bài đăng.
-- **Sổ điểm tổng hợp lớp (Class Gradebook)**: Ma trận điểm toàn lớp theo từng đề thi, điểm trung bình, xếp loại học lực, cảnh báo sinh viên nguy cơ thi lại (`< 4.0`) và xuất `.csv` chuẩn UTF-8 BOM chống CSV Formula Injection.
+- **Thông báo lớp & Tài liệu đính kèm (Xem trước trực tuyến)**: Giảng viên đăng/ghim thông báo một chiều kèm **tệp tài liệu tải về thật** (`.pdf`, `.docx`, `.pptx`, `.xlsx`, `.txt`, `.zip`, ảnh ≤ 20 MB) được kiểm soát quyền tải theo tư cách thành viên chính thức (`approved`), hỗ trợ **Xem trước trực tiếp trên trình duyệt** (PDF/Ảnh/TXT/MD/CSV/Word/Excel, file `.zip` tải về) và tự động nhúng trình phát **YouTube** (`youtube-nocookie.com`).
+- **Sổ điểm tổng hợp lớp (Class Gradebook) & Biên bản A4**: Ma trận điểm toàn lớp theo từng đề thi, điểm trung bình, xếp loại học lực, cảnh báo sinh viên nguy cơ thi lại (`< 4.0`), xuất `.csv` chuẩn UTF-8 BOM và **Modal Xem trước Sổ điểm A4** (tự xoay khổ ngang khi ≥ 4 đề, cho phép sửa tiêu đề/ghi chú trực tiếp, tải **Word `.doc`** hoặc **In / Lưu PDF**).
 - **Bảo vệ toàn vẹn lớp học (Quy tắc 6A)**: Chặn xóa lớp (`409 CLASSROOM_HAS_ACTIVE_EXAMS`) khi vẫn còn đề thi đã xuất bản hoặc đã có sinh viên làm bài.
 
 ### 2. Soạn đề thi, Ngân hàng câu hỏi & Chia sẻ cùng Khoa
@@ -29,18 +29,23 @@ Hệ thống thi trắc nghiệm trực tuyến cấp đại học theo kiến t
 - **Giao diện phòng thi 2 cột**: Danh sách câu hỏi trực quan (đã làm / đặt cờ / chưa làm / đang xem), đồng hồ đếm ngược đồng bộ server (`X-Server-Time`) chống chỉnh giờ máy trạm, hỗ trợ đặt cờ xem lại câu hỏi và hộp thoại xác nhận nộp bài.
 - **Trộn câu hỏi & phương án A/B/C/D theo seed**: Backend trộn câu hỏi theo `attempt.ID` (khi `shuffle_questions = true`); Frontend (`examShuffle.js`) tiếp tục trộn thứ tự phương án A/B/C/D cho câu `single`/`multiple` (giữ cố định cho `true_false`) và ánh xạ ngược trước khi gửi API.
 - **Chống mất bài ngoại tuyến (Offline Queue)**: Auto-save UPSERT (`ON CONFLICT DO UPDATE`) kết hợp bộ đệm `localStorage` và banner báo mất mạng / tự động đồng bộ lại khi kết nối phục hồi trong thời gian ân hạn (`EXAM_SAVE_GRACE_PERIOD_SECONDS`).
-- **Giám sát phòng thi nghiêm ngặt**: Bắt buộc toàn màn hình (Fullscreen), khóa copy/chuột phải, phát hiện chuyển tab / thoát toàn màn hình (`POST /api/student/attempts/:id/violation`). Vi phạm đủ `EXAM_MAX_VIOLATIONS` (mặc định 3 lần) sẽ tự động khóa, thu bài, chấm điểm và ghi `CHEATING_VIOLATION_AUTO_SUBMIT`.
+- **Giám sát phòng thi trực tiếp (Live Proctoring Console)**:
+  - Tab **`● Giám sát trực tiếp`** (`GET /api/teacher/exams/:id/live`, tự cập nhật mỗi 5s) hiển thị tiến độ câu đã chọn, đồng hồ đếm ngược trực tiếp và cảnh báo vi phạm của từng thí sinh đang thi.
+  - **Gia hạn giờ thi trực tiếp** (`POST /api/teacher/attempts/:id/extend`, `+5p` nhanh hoặc tùy chọn đến `+180p`) và **Buộc thu bài tức thời** (`POST /api/teacher/attempts/:id/force-submit`, tự chấm điểm & gửi thông báo) đồng bộ tức thì về phòng thi sinh viên qua heartbeat 10s (`GET /api/student/attempts/:attempt_id/status`).
+  - Bắt buộc toàn màn hình (Fullscreen), khóa copy/chuột phải, phát hiện chuyển tab / thoát toàn màn hình (`POST /api/student/attempts/:id/violation`). Vi phạm đủ `EXAM_MAX_VIOLATIONS` (mặc định 3 lần) tự động khóa, thu bài, chấm điểm và ghi `CHEATING_VIOLATION_AUTO_SUBMIT`.
 - **Zero-Leak đáp án (Quy tắc 3B)**: API phòng thi dùng `QuestionSafe` ẩn `correct_option` và `explanation`; cả trang kết quả tức thì và lịch sử chỉ mở đáp án đúng + giải thích sau `exam.end_time`.
 
-### 4. Chấm điểm, Item Analysis, Phúc khảo & Học bạ CPA/GPA
-- **Phân tích câu hỏi (Item Analysis)**: Bảng thống kê tỷ lệ trả lời đúng (`%`), phân bố chọn `A/B/C/D` theo từng câu và tự động gắn cờ cảnh báo đỏ **`Cần rà soát (< 30%)`** cho các câu quá khó hoặc nghi sai đáp án.
-- **Sửa điểm, Cho thi lại & Xuất CSV**: Điều chỉnh điểm kèm lý do (`UPDATE_SCORE`) hoặc xóa lượt thi cho thi lại (`RESET_ATTEMPT`) trong transaction `FOR UPDATE`, ghi nhật ký `audit_logs` nguyên tử, gửi thông báo cho sinh viên và xuất bảng điểm `.csv` UTF-8 BOM an toàn.
+### 4. Chấm điểm, Phổ điểm, Item Analysis, Biên bản A4, Phúc khảo & CPA/GPA
+- **Phổ điểm Histogram (0–10) & Phân tích câu hỏi (Item Analysis)**: Biểu đồ cột phân bố điểm 10 khoảng kèm Trung vị (Median), Độ lệch chuẩn (Std Dev), Tỷ lệ đạt & phân loại A–F; kết hợp thống kê tỷ lệ đúng theo từng câu và cảnh báo tự động **`Quá khó / Nghi sai đáp án (< 20%)`**, **`Cần rà soát (20–30%)`** và **`Quá dễ (> 95%)`**.
+- **Biên bản kết quả thi A4 (Xem trước, Word `.doc` & PDF)**: Modal xem trước chuẩn mẫu trường đại học cho phép chỉnh sửa trực tiếp *Khoa/Đơn vị*, *Cán bộ coi thi*, *Ghi chú chung* trước khi **Lưu file Word (`.doc`)** về máy hoặc **In / Lưu PDF**.
+- **Sửa điểm, Cho thi lại (1-click banner) & Xuất CSV**: Điều chỉnh điểm kèm lý do (`UPDATE_SCORE`) hoặc xóa lượt thi cho thi lại (`RESET_ATTEMPT` — gửi thông báo dẫn thẳng `/student?retake=<MÃ_ĐỀ>` mở banner xanh **Bắt đầu thi lại ngay**), ghi nhật ký `audit_logs` nguyên tử và xuất `.csv` UTF-8 BOM an toàn.
 - **Phúc khảo 4 trạng thái (Quy tắc 5A)**: Sinh viên gửi tối đa 1 đơn / bài thi (`UNIQUE (submission_id)`) sau `exam.end_time` trong hạn `APPEAL_WINDOW_DAYS` (14 ngày); quy trình `PENDING` → `REPLIED` → `REJECTED` / `RESOLVED` lưu rõ `old_score` / `new_score`.
 - **Học bạ cá nhân (`/student/grades`) & Lịch thi (`/schedule`)**: Tự tính CPA/GPA thang 4.0 & 10.0, biểu đồ biến thiên điểm, cảnh báo học vụ 3 cấp độ, bộ dự báo mục tiêu GPA và thời khóa biểu ca thi đếm ngược thời gian thực.
 
 ### 5. Hồ sơ, Danh bạ, Trải nghiệm `CUni Exam` & Bảo mật Hệ thống
-- **Hồ sơ & Danh bạ trường**: Quản lý Khoa, Chuyên ngành (`major`), Khóa học (`cohort`), Mã số, ảnh đại diện / ảnh bìa, đổi mật khẩu và thu hồi toàn bộ phiên đăng nhập (`POST /api/profile/revoke-sessions`). Chỉ giảng viên quản trị (`is_admin = true`) mới có quyền đổi vai trò người dùng.
-- **Nhận diện `CUni Exam` (CMC University)**: Giao diện Sáng / Tối tức thời, song ngữ **Tiếng Việt / English** đồng bộ tới backend (`Accept-Language` ↔ `Content-Language`), font `Be Vietnam Pro` & `JetBrains Mono`, hiệu ứng nền chòm sao `CmcConstellationCanvas`, bản đồ 5 cơ sở, trợ lý hỏi đáp CMCU song ngữ và modal **Ủng hộ dự án (Donate VietQR)**.
+- **Hồ sơ, Đặt lại MK 1 chạm & Danh bạ trường**: Quản lý Khoa, Chuyên ngành (`major`), Khóa học (`cohort`), Mã số, ảnh đại diện / ảnh bìa, đổi mật khẩu, thu hồi toàn bộ phiên (`POST /api/profile/revoke-sessions`) và **Đặt lại mật khẩu sinh viên 1 chạm** (`POST /api/teacher/students/:id/reset-password`, sinh mật khẩu tạm `CMC-XXXXXX` + lập tức thu hồi phiên cũ). Chỉ giảng viên quản trị (`is_admin = true`) mới có quyền đổi vai trò người dùng (tự thu hồi token phiên cũ ngay khi nâng/hạ quyền).
+- **Nhận diện `CUni Exam`, 6 Giao diện Lễ hội & Trợ lý hỗ trợ v2**: Sáng/Tối tức thời, song ngữ **Tiếng Việt / English** đồng bộ backend, **6 Giao diện Lễ hội Full-Skin** (*Giáng sinh, Tết, Trung thu, Halloween, Valentine, Tốt nghiệp*, tự tắt hiệu ứng khi vào Phòng thi/In A4), nền chòm sao `CmcConstellationCanvas`, bản đồ 5 cơ sở, **Trợ lý hỗ trợ v2** (offline 32 chủ đề + chống gõ sai chính tả Damerau-Levenshtein + hiểu teencode), `ErrorBoundary` chống trắng trang và modal **Ủng hộ dự án (Donate VietQR)**.
+- **Chia sẻ nhanh qua điện thoại / máy khác (Auto Public HTTPS + QR Code)**: Khi chạy `docker compose up -d`, container `exam_mvp_tunnel` tự tạo link HTTPS công khai (`trycloudflare.com`), in sẵn **mã QR quét được ngay trên terminal** và cung cấp nút **`Chia sẻ QR`** ngay trên thanh xanh đầu trang web (`/api/system/share`). *(Tự động tắt trong `docker-compose.prod.yml`.)*
 - **Bảo mật & Observability chuẩn Production**:
   - **Single Active Session (Quy tắc 2A)**: Đăng nhập thiết bị mới hoặc đổi mật khẩu lập tức thu hồi JWT cũ (`401 AUTH_SESSION_REVOKED`).
   - **Rate Limiting & Security Headers**: Sliding window chống brute-force đăng nhập `(IP, email)` thân thiện NAT phòng thi, `SetTrustedProxies`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `MaxBytesReader` (2 MB, `413`), chặn `JWT_SECRET` yếu khi `APP_ENV=production`.
@@ -113,17 +118,19 @@ flowchart LR
 exam-system-mvp/
 ├── .github/workflows/ci.yml              # GitHub Actions CI (Backend go vet/test/race + Frontend lint/build)
 ├── .env.example                          # Mẫu biến môi trường cho Docker / Production
-├── docker-compose.yml                    # Stack 3 tầng cho Dev/Demo (tự nạp & reset dữ liệu mẫu QA)
-├── docker-compose.prod.yml               # Override chuẩn Production (tắt seed/reset, giới hạn tài nguyên)
+├── docker-compose.yml                    # Stack 4 dịch vụ Dev/Demo (Postgres + Backend + Frontend + Auto Public QR Tunnel)
+├── docker-compose.prod.yml               # Override chuẩn Production (tắt seed/reset/tunnel, giới hạn tài nguyên)
 ├── README.md                             # Tổng quan & hướng dẫn khởi chạy nhanh
 ├── docs/
 │   ├── ARCHITECTURE_AND_REPORT.md        # Báo cáo kiến trúc, ERD 12 bảng, Use-Case & Sequence Diagrams
 │   ├── TECHNICAL_DOCUMENTATION.md        # Tài liệu kỹ thuật (DB, API, Concurrency, Security, Clean Code)
 │   ├── DEMO_GUIDE.md                     # Kịch bản demo 10–15 phút & bảng 31 tài khoản / 24 đề thi QA
-│   ├── openapi.yaml                      # Đặc tả OpenAPI 3.0.3 (đồng bộ 82 routes v1.6.0)
+│   ├── openapi.yaml                      # Đặc tả OpenAPI 3.0.3 (đồng bộ 89 routes v1.7.0)
 │   ├── exam_system_postman_collection.json # Postman Collection sẵn biến môi trường & auto-token
 │   └── sample-questions-import.txt       # File .txt mẫu đủ 5 dạng câu hỏi để test Bulk Import
 ├── scripts/
+│   ├── tunnel/                           # Dockerfile & entrypoint tự động tạo Cloudflare HTTPS Tunnel + QR UTF-8
+│   ├── share-online.ps1 / .sh            # Hiện nhanh link HTTPS công khai + mã QR trên terminal & copy clipboard
 │   ├── backup-postgres.ps1               # Sao lưu PostgreSQL định kỳ (Windows PowerShell)
 │   ├── backup-postgres.sh                # Sao lưu PostgreSQL định kỳ (Linux/macOS)
 │   └── e2e-smoke.mjs                     # Kiểm thử E2E Smoke 11 bước
@@ -176,21 +183,20 @@ exam-system-mvp/
 
 ## Hướng dẫn khởi chạy
 
-### Cách 1: Docker Compose — Chạy ngay sau `git clone` (Không cần tạo `.env`)
+### Cách 1: Docker Compose — Chạy ngay sau `git clone` + Tự động phát link QR công khai
 
-Toàn bộ dịch vụ (**PostgreSQL 15**, **Golang Backend**, **Nginx + React Frontend**) đã cấu hình sẵn giá trị mặc định trong `docker-compose.yml` và tự cấp quyền thư mục log/upload trên mọi hệ điều hành (Windows / macOS / Linux / WSL2). Chỉ cần kéo code về và chạy duy nhất 1 lệnh tại thư mục gốc:
+Toàn bộ dịch vụ (**PostgreSQL 15**, **Golang Backend**, **Nginx + React Frontend**, **Cloudflare Public QR Tunnel**) đã cấu hình sẵn giá trị mặc định trong `docker-compose.yml` (không cần tạo `.env`) và tự cấp quyền thư mục log/upload trên mọi hệ điều hành (Windows / macOS / Linux / WSL2). Chỉ cần kéo code về và chạy duy nhất 1 lệnh tại thư mục gốc:
 
 ```bash
 docker compose up --build -d
 ```
 
-> **Nếu máy bạn bị trùng cổng** (VD máy đã cài sẵn Postgres ở `5432` hoặc chiếm cổng `5173`/`8081`), chỉ cần đổi cổng qua biến môi trường mà không cần sửa file:
-> - PowerShell: `$env:POSTGRES_PORT=5433; $env:FRONTEND_PORT=8080; docker compose up --build -d`
-> - Bash/macOS/Linux: `POSTGRES_PORT=5433 FRONTEND_PORT=8080 docker compose up --build -d`
-
 Sau khi các container ở trạng thái `healthy`:
 - **Frontend (Web UI)**: `http://localhost:5173` *(ánh xạ `${FRONTEND_PORT:-5173}:80` để tránh đụng cổng `3000` trên Windows Hyper-V/WinNAT; có thể đổi bằng `$env:FRONTEND_PORT=8080; docker compose up -d`)*
-- **Backend API**: `http://localhost:8081` (health check: `http://localhost:8081/health`)
+- **Mở trên điện thoại / máy khác (tự động kèm mã QR)**:
+  - Bấm ngay nút **`Chia sẻ QR`** trên thanh xanh đầu trang web để hiện mã QR quét bằng camera điện thoại (dùng được qua 4G/5G/WiFi mọi nơi).
+  - Hoặc chạy `.\scripts\share-online.ps1` (Windows) / `./scripts/share-online.sh` (macOS/Linux) để in thẳng mã QR ra terminal & tự copy link HTTPS vào clipboard *(tắt chia sẻ công khai: `.\scripts\share-online.ps1 -Stop`)*.
+- **Backend API**: `http://localhost:8081` (health check: `http://localhost:8081/health`, share info: `http://localhost:8081/api/system/share`)
 - **Swagger UI**: `http://localhost:8081/swagger/index.html` hoặc `http://localhost:5173/swagger/index.html`
 - **Log Backend (Silent JSON Rotating)**: `backend/logs/app.log` (CLI giữ im lặng do `LOG_TO_STDOUT=false`).
 

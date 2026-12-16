@@ -265,11 +265,12 @@ func (r *gormClassroomRepository) RemoveMemberAtomic(ctx context.Context, teache
 
 		var activeRows []struct {
 			StartedAt    time.Time
+			ExtraMinutes int
 			ExamDuration int
 			ExamEndTime  time.Time
 		}
 		if err := tx.Table("exam_attempts").
-			Select("exam_attempts.started_at, exams.duration AS exam_duration, exams.end_time AS exam_end_time").
+			Select("exam_attempts.started_at, exam_attempts.extra_minutes, exams.duration AS exam_duration, exams.end_time AS exam_end_time").
 			Joins("JOIN exams ON exams.id = exam_attempts.exam_id").
 			Where(
 				"exam_attempts.user_id = ? AND exam_attempts.status = ? AND exams.classroom_id = ? AND exams.deleted_at IS NULL",
@@ -280,7 +281,7 @@ func (r *gormClassroomRepository) RemoveMemberAtomic(ctx context.Context, teache
 		}
 		now := time.Now()
 		for _, row := range activeRows {
-			deadline := models.AttemptDeadline(row.StartedAt, row.ExamDuration, row.ExamEndTime)
+			deadline := models.AttemptDeadlineWithExtra(row.StartedAt, row.ExamDuration, row.ExtraMinutes, row.ExamEndTime)
 			if now.Before(deadline) {
 				return apperror.ErrMemberHasActiveExam
 			}

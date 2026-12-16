@@ -146,13 +146,20 @@ export default function NotificationDropdown() {
     setIsOpen(false);
     if (item.target_url) {
       let target = item.target_url;
+      // Defensive compatibility for legacy force-submit links (/student/result/:id -> /student/attempts/:id/result)
+      target = target.replace(/^\/student\/result\/(\d+)$/, '/student/attempts/$1/result');
       if (target.startsWith('/teacher/exams/') && !target.includes('?') && /phúc khảo|appeal/i.test(`${item.title} ${item.message}`)) {
         target = `${target}?tab=appeals`;
       }
-      if (`${location.pathname}${location.search}` === target) {
+      const currentFull = `${location.pathname}${location.search}`;
+      const targetPath = target.split('?')[0];
+      if (currentFull === target) {
         window.dispatchEvent(new CustomEvent('app:refresh-route', { detail: target }));
       } else {
         navigate(target);
+        if (targetPath === location.pathname) {
+          window.dispatchEvent(new CustomEvent('app:refresh-route', { detail: target }));
+        }
       }
     }
   };

@@ -56,7 +56,7 @@ func TestSeedDataAndDemoShowcaseIdempotent(t *testing.T) {
 	assertCount(&Exam{}, 24, "showcase exams")
 	assertCount(&Question{}, 140, "showcase exam_questions")
 	assertCount(&QuestionBankItem{}, 115, "showcase question_bank_items")
-	assertCount(&ExamAttempt{}, 47, "showcase exam_attempts")
+	assertCount(&ExamAttempt{}, 50, "showcase exam_attempts")
 	assertCount(&Appeal{}, 12, "showcase appeals")
 	assertCount(&Notification{}, 16, "showcase notifications")
 	assertCount(&AuditLog{}, 26, "showcase audit_logs")
@@ -71,6 +71,11 @@ func TestSeedDataAndDemoShowcaseIdempotent(t *testing.T) {
 	db.Model(&Exam{}).Where("shuffle_questions = ?", false).Count(&fixedOrderExams)
 	db.Model(&ClassAnnouncement{}).Where("attachment_file_path <> ''").Count(&fileAnns)
 
+	var liveAttempts int64
+	db.Model(&ExamAttempt{}).Where("status = ?", "in_progress").Count(&liveAttempts)
+	if liveAttempts != 3 {
+		t.Fatalf("live in_progress attempts = %d, want 3", liveAttempts)
+	}
 	if teacherCount != 8 || studentCount != 23 {
 		t.Fatalf("role split = %d teachers / %d students, want 8 / 23", teacherCount, studentCount)
 	}

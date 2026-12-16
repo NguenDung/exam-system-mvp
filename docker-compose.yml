@@ -56,10 +56,12 @@ services:
       LOG_MAX_BACKUPS: "5"
       LOG_TO_STDOUT: ${LOG_TO_STDOUT:-false}
       UPLOAD_DIR: uploads
+      PUBLIC_SHARE_URL_FILE: /app/share/public_url.txt
     volumes:
       # Mount local folders so rotating JSON logs and uploads are directly inspectable on host (ignored by Git)
       - ./backend/logs:/app/logs
       - ./backend/uploads:/app/uploads
+      - tunnel_share:/app/share:ro
     ports:
       - "${BACKEND_PORT:-8081}:8081"
     healthcheck:
@@ -91,10 +93,29 @@ services:
     networks:
       - exam_network
 
+  tunnel:
+    build:
+      context: ./scripts/tunnel
+      dockerfile: Dockerfile
+    container_name: exam_mvp_tunnel
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_healthy
+    environment:
+      TUNNEL_TARGET_URL: http://frontend:80
+      SHARE_DIR: /shared
+    volumes:
+      - tunnel_share:/shared
+    networks:
+      - exam_network
+
 networks:
   exam_network:
     driver: bridge
 
 volumes:
   postgres_data:
+    driver: local
+  tunnel_share:
     driver: local

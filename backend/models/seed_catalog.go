@@ -1360,6 +1360,64 @@ func seedExtendedShowcaseData(
 		seededExtAttempts[as.examCode+":"+as.studentEmail] = att
 	}
 
+	// 5b. Seed 3 live `in_progress` attempts on WEB-GK so Teacher Live Proctoring Dashboard
+	// has active students with live progress bars, countdowns & violation badges immediately!
+	// (Keeps student@test.com and student2@test.com untouched so QA can also take WEB-GK fresh.)
+	if webGK, ok := seededExams["WEB-GK"]; ok {
+		var webGKQuestions []Question
+		_ = db.Where("exam_id = ?", webGK.ID).Order("sort_order ASC, id ASC").Find(&webGKQuestions).Error
+		liveSpecs := []struct {
+			email          string
+			startedAgo     time.Duration
+			violationCount int
+			answeredCount  int
+		}{
+			{"student3@test.com", 4 * time.Minute, 0, 5},
+			{"student4@test.com", 8 * time.Minute, 1, 3},
+			{"student5@test.com", 11 * time.Minute, 2, 6},
+		}
+		for _, ls := range liveSpecs {
+			st, okSt := users[ls.email]
+			if !okSt {
+				continue
+			}
+			var existingCount int64
+			_ = db.Model(&ExamAttempt{}).Where("exam_id = ? AND user_id = ?", webGK.ID, st.ID).Count(&existingCount).Error
+			if existingCount > 0 {
+				continue
+			}
+			lastSaved := now.Add(-35 * time.Second)
+			liveAtt := ExamAttempt{
+				ExamID:         webGK.ID,
+				UserID:         st.ID,
+				Status:         "in_progress",
+				ViolationCount: ls.violationCount,
+				StartedAt:      now.Add(-ls.startedAgo),
+				LastSavedAt:    &lastSaved,
+			}
+			if err := db.Create(&liveAtt).Error; err != nil {
+				continue
+			}
+			limit := ls.answeredCount
+			if limit > len(webGKQuestions) {
+				limit = len(webGKQuestions)
+			}
+			for i := 0; i < limit; i++ {
+				q := webGKQuestions[i]
+				choice := q.CorrectOption
+				if i%3 == 2 {
+					choice = "B"
+				}
+				_ = db.Create(&AttemptAnswer{
+					AttemptID:    liveAtt.ID,
+					QuestionID:   q.ID,
+					ChosenOption: &choice,
+					UpdatedAt:    lastSaved,
+				}).Error
+			}
+		}
+	}
+
 	// 6. Add 6 more appeals -> 12 total covering ALL 4 statuses (PENDING, REPLIED, RESOLVED w/ OldScore->NewScore, REJECTED).
 	if mathExam, ok := seededExams["MATH-GK"]; ok {
 		if att, okA := seededExtAttempts["MATH-GK:student11@test.com"]; okA {

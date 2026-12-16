@@ -41,6 +41,7 @@ type ExamTakingService interface {
 	SaveAnswers(ctx context.Context, studentID, attemptID uint, req dto.SaveAnswersRequest) error
 	RecordViolation(ctx context.Context, studentID, attemptID uint, req dto.ViolationRequest) (*dto.ViolationResponse, error)
 	SubmitExam(ctx context.Context, studentID, attemptID uint, req dto.SubmitExamRequest) (*SubmitExamResult, error)
+	GetAttemptStatus(ctx context.Context, studentID, attemptID uint) (*dto.StudentAttemptStatusResponse, error)
 	GetResult(ctx context.Context, studentID, attemptID uint) (*dto.StudentExamResultResponse, error)
 	ListAttempts(ctx context.Context, studentID uint, query dto.PaginationQuery) ([]dto.StudentAttemptListItem, int64, error)
 	AutoSubmitExpiredAttempts(ctx context.Context) error
@@ -86,12 +87,12 @@ func NewExamTakingService(
 
 const autoSubmitBatchLimit = 100
 
-func attemptDeadline(startedAt time.Time, exam models.Exam) time.Time {
-	return models.AttemptDeadline(startedAt, exam.Duration, exam.EndTime)
+func attemptDeadline(attempt models.ExamAttempt, exam models.Exam) time.Time {
+	return models.AttemptDeadlineWithExtra(attempt.StartedAt, exam.Duration, attempt.ExtraMinutes, exam.EndTime)
 }
 
-func attemptDeadlineFromFields(startedAt time.Time, durationMinutes int, endTime time.Time) time.Time {
-	return models.AttemptDeadline(startedAt, durationMinutes, endTime)
+func attemptDeadlineFromFields(startedAt time.Time, durationMinutes, extraMinutes int, endTime time.Time) time.Time {
+	return models.AttemptDeadlineWithExtra(startedAt, durationMinutes, extraMinutes, endTime)
 }
 
 func (s *examTakingService) gradeAttemptInTransaction(ctx context.Context, attemptID uint) error {
@@ -109,7 +110,7 @@ func (s *examTakingService) GetAvailableExams(ctx context.Context, studentID uin
 			if a.Exam.ID == 0 {
 				continue
 			}
-			if nowCheck.After(attemptDeadline(a.StartedAt, a.Exam).Add(s.examCfg.SaveGracePeriod)) {
+			if nowCheck.After(attemptDeadline(a, a.Exam).Add(s.examCfg.SaveGracePeriod)) {
 				_ = s.gradeAttemptInTransaction(ctx, a.ID)
 			}
 		}
@@ -168,7 +169,7 @@ func (s *examTakingService) GetAvailableExams(ctx context.Context, studentID uin
 			if attempt.Status == "completed" {
 				attemptStatus = "submitted"
 			} else {
-				deadline := attemptDeadline(attempt.StartedAt, exam)
+				deadline := attemptDeadline(*attempt, exam)
 				if !now.Before(deadline) {
 					attemptStatus = "time_up"
 				} else {
@@ -253,7 +254,7 @@ func (s *examTakingService) LookupExam(ctx context.Context, studentID uint, quer
 
 	var attemptStatus string
 	if hasAttempt {
-		if attempt.Status != "completed" && now.After(attemptDeadline(attempt.StartedAt, *exam).Add(s.examCfg.SaveGracePeriod)) {
+		if attempt.Status != "completed" && now.After(attemptDeadline(*attempt, *exam).Add(s.examCfg.SaveGracePeriod)) {
 			if graded, _, err := s.examRepo.GradeAttemptAtomic(ctx, attempt.ID); err == nil && graded != nil {
 				attempt = graded
 			}
@@ -261,7 +262,7 @@ func (s *examTakingService) LookupExam(ctx context.Context, studentID uint, quer
 		if attempt.Status == "completed" {
 			attemptStatus = "submitted"
 		} else {
-			deadline := attemptDeadline(attempt.StartedAt, *exam)
+			deadline := attemptDeadline(*attempt, *exam)
 			if !now.Before(deadline) {
 				attemptStatus = "time_up"
 			} else {
@@ -298,7 +299,7 @@ func (s *examTakingService) StartExam(ctx context.Context, studentID, examID uin
 		return nil, err
 	}
 
-	deadline := attemptDeadline(attempt.StartedAt, *exam)
+	deadline := attemptDeadline(*attempt, *exam)
 	if now.After(deadline.Add(s.examCfg.SaveGracePeriod)) {
 		if attempt.Status != "completed" {
 			graded, _, err := s.examRepo.GradeAttemptAtomic(ctx, attempt.ID)
@@ -492,6 +493,55 @@ func (s *examTakingService) SubmitExam(ctx context.Context, studentID, attemptID
 	}, nil
 }
 
+func (s *examTakingService) GetAttemptStatus(ctx context.Context, studentID, attemptID uint) (*dto.StudentAttemptStatusResponse, error) {
+	attempt, err := s.examRepo.FindAttemptByID(ctx, attemptID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrAttemptNotFound
+		}
+		return nil, fmt.Errorf("failed to find attempt: %w", err)
+	}
+	if attempt.UserID != studentID {
+		return nil, ErrAttemptNotFound
+	}
+
+	exam, err := s.examRepo.FindExamByID(ctx, attempt.ExamID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrExamNotFound
+		}
+		return nil, fmt.Errorf("failed to find exam: %w", err)
+	}
+
+	now := time.Now()
+	deadline := attemptDeadline(*attempt, *exam)
+	if attempt.Status != "completed" && now.After(deadline.Add(s.examCfg.SaveGracePeriod)) {
+		if graded, _, gErr := s.examRepo.GradeAttemptAtomic(ctx, attemptID); gErr == nil && graded != nil {
+			attempt = graded
+		}
+	}
+
+	remaining := int64(0)
+	if attempt.Status == "in_progress" {
+		remaining = int64(deadline.Sub(now).Seconds())
+		if remaining < 0 {
+			remaining = 0
+		}
+	}
+
+	return &dto.StudentAttemptStatusResponse{
+		AttemptID:        attempt.ID,
+		Status:           attempt.Status,
+		ExtraMinutes:     attempt.ExtraMinutes,
+		RemainingSeconds: remaining,
+		Deadline:         deadline,
+		ViolationCount:   attempt.ViolationCount,
+		Score:            attempt.Score,
+		SubmittedAt:      attempt.SubmittedAt,
+		TeacherNote:      attempt.TeacherNote,
+	}, nil
+}
+
 func (s *examTakingService) GetResult(ctx context.Context, studentID, attemptID uint) (*dto.StudentExamResultResponse, error) {
 	attempt, err := s.examRepo.FindAttemptByID(ctx, attemptID)
 	if err != nil {
@@ -516,7 +566,7 @@ func (s *examTakingService) GetResult(ctx context.Context, studentID, attemptID 
 	if attempt.Status != "completed" {
 		// If the student's attempt deadline has elapsed (time_up), auto-grade on demand
 		// so clicking "Xem kết quả" immediately succeeds instead of returning 409.
-		if !now.Before(attemptDeadline(attempt.StartedAt, *exam)) {
+		if !now.Before(attemptDeadline(*attempt, *exam)) {
 			graded, _, gErr := s.examRepo.GradeAttemptAtomic(ctx, attemptID)
 			if gErr != nil {
 				return nil, fmt.Errorf("failed to auto-grade expired attempt: %w", gErr)
@@ -609,7 +659,7 @@ func (s *examTakingService) ListAttempts(ctx context.Context, studentID uint, qu
 
 	res := make([]dto.StudentAttemptListItem, 0, len(attempts))
 	for _, a := range attempts {
-		if a.Status != "completed" && a.Exam.ID > 0 && !now.Before(attemptDeadline(a.StartedAt, a.Exam)) {
+		if a.Status != "completed" && a.Exam.ID > 0 && !now.Before(attemptDeadline(a, a.Exam)) {
 			if graded, _, gErr := s.examRepo.GradeAttemptAtomic(ctx, a.ID); gErr == nil && graded != nil {
 				a.Status = graded.Status
 				a.Score = graded.Score
@@ -650,7 +700,7 @@ func (s *examTakingService) AutoSubmitExpiredAttempts(ctx context.Context) error
 	now := time.Now()
 	expiredIDs := make([]uint, 0)
 	for _, row := range rows {
-		deadline := attemptDeadlineFromFields(row.StartedAt, row.ExamDuration, row.ExamEndTime)
+		deadline := attemptDeadlineFromFields(row.StartedAt, row.ExamDuration, row.ExtraMinutes, row.ExamEndTime)
 		if now.After(deadline.Add(s.examCfg.SaveGracePeriod)) {
 			expiredIDs = append(expiredIDs, row.ID)
 			if len(expiredIDs) >= autoSubmitBatchLimit {
@@ -814,7 +864,7 @@ func (s *examTakingService) GetExamSchedule(ctx context.Context, userID uint, ro
 			attemptVal, hasAttempt := studentAttemptMap[exam.ID]
 			if hasAttempt {
 				attempt := &attemptVal
-				if attempt.Status != "completed" && now.After(attemptDeadline(attempt.StartedAt, exam).Add(s.examCfg.SaveGracePeriod)) {
+				if attempt.Status != "completed" && now.After(attemptDeadline(*attempt, exam).Add(s.examCfg.SaveGracePeriod)) {
 					if graded, _, gErr := s.examRepo.GradeAttemptAtomic(ctx, attempt.ID); gErr == nil && graded != nil {
 						attempt = graded
 					}
@@ -826,7 +876,7 @@ func (s *examTakingService) GetExamSchedule(ctx context.Context, userID uint, ro
 					score := attempt.Score
 					item.Score = &score
 				} else {
-					deadline := attemptDeadline(attempt.StartedAt, exam)
+					deadline := attemptDeadline(*attempt, exam)
 					if !now.Before(deadline) {
 						item.AttemptStatus = "time_up"
 					} else {

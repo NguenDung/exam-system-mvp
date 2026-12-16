@@ -11,6 +11,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 import TeacherLayout from './components/TeacherLayout';
 import StudentLayout from './components/StudentLayout';
 import Spinner from './components/Spinner';
+import ErrorBoundary from './components/ErrorBoundary';
 
 const LoginPage = lazy(() => import('./pages/LoginPage'));
 const RegisterPage = lazy(() => import('./pages/RegisterPage'));
@@ -56,7 +57,8 @@ function HomeRedirect() {
 
 export default function App() {
   return (
-    <LanguageProvider>
+    <ErrorBoundary>
+      <LanguageProvider>
       <ThemeProvider>
         <FestiveProvider>
           <AuthProvider>
@@ -113,5 +115,6 @@ export default function App() {
         </FestiveProvider>
       </ThemeProvider>
     </LanguageProvider>
+    </ErrorBoundary>
   );
 }

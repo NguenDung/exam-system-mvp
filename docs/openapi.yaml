@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Online Exam System API
   description: REST API cho he thong thi trac nghiem truc tuyen dai hoc (Golang Gin, GORM, PostgreSQL/SQLite).
-  version: 1.6.0
+  version: 1.7.0
 servers:
 - url: http://localhost:8081
   description: Local Backend Server
@@ -3237,6 +3237,123 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
+  /api/student/attempts/{attempt_id}/status:
+    get:
+      summary: Đồng bộ trạng thái lượt thi (Heartbeat 10s — kiểm tra gia hạn giờ & buộc thu bài)
+      tags:
+      - Student Exam Taking
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: attempt_id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+        '404':
+          description: Not Found
+  /api/system/share:
+    get:
+      summary: Lấy đường link HTTPS công khai từ Cloudflare Quick Tunnel (nếu đang bật) để hiển thị mã QR
+      tags:
+      - System
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      responses:
+        '200':
+          description: OK
+  /api/teacher/attempts/{attempt_id}/extend:
+    post:
+      summary: Gia hạn thêm thời gian làm bài cho thí sinh đang thi (tối đa +180 phút tích lũy)
+      tags:
+      - Teacher Live Proctoring
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: attempt_id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Bad Request
+        '409':
+          description: Conflict
+  /api/teacher/attempts/{attempt_id}/force-submit:
+    post:
+      summary: Giảng viên buộc thu bài và chấm điểm tự động ngay lập tức cho lượt thi đang diễn ra
+      tags:
+      - Teacher Live Proctoring
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: attempt_id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: Conflict
+  /api/teacher/exams/{id}/live:
+    get:
+      summary: Bảng Giám sát trực tiếp (Live Proctoring) các thí sinh đang thi & đã nộp trên một đề thi
+      tags:
+      - Teacher Live Proctoring
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+        '404':
+          description: Not Found
+  /api/teacher/students/{id}/reset-password:
+    post:
+      summary: Đặt lại mật khẩu sinh viên 1 chạm (sinh mật khẩu tạm CMC-XXXXXX và thu hồi toàn bộ phiên cũ)
+      tags:
+      - Teacher Students
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Forbidden
+        '404':
+          description: Not Found
   /health:
     get:
       summary: Kiểm tra trạng thái hoạt động của service

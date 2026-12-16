@@ -8,6 +8,7 @@ import { CmcLogoMark, CmcFullLogo } from './CmcBrand';
 import CmcConstellationCanvas from './CmcConstellationCanvas';
 import LanguageToggle from './LanguageToggle';
 import DonateModal from './DonateModal';
+import ShareQrModal from './ShareQrModal';
 
 function SocialBrandIcon({ id }) {
   if (id === 'facebook') {
@@ -261,6 +262,7 @@ export function CmcCampusMapModal({ open, onClose, initialCampusId = null }) {
 export function CmcTopUtilityBar() {
   const { tr } = useLanguage();
   const [mapOpen, setMapOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
 
   return (
     <>
@@ -298,6 +300,19 @@ export function CmcTopUtilityBar() {
           <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
             <button
               type="button"
+              onClick={() => setQrOpen(true)}
+              title={tr('Hiện mã QR & link chia sẻ cho điện thoại', 'Show QR code & public share link')}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/25 hover:text-[#FFE84D] transition-colors font-semibold whitespace-nowrap"
+            >
+              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 14.25h.008v.008H13.5v-.008zm0 3h.008v.008H13.5v-.008zm3-3h.008v.008H16.5v-.008zm0 3h.008v.008H16.5v-.008zm3-3h.008v.008H19.5v-.008zm0 3h.008v.008H19.5v-.008z" />
+              </svg>
+              <span>{tr('Chia sẻ QR', 'Share QR')}</span>
+            </button>
+            <span className="text-white/30">|</span>
+            <button
+              type="button"
               onClick={() => setMapOpen(true)}
               title={tr('Xem bản đồ 5 cơ sở CMC', 'View 5 CMC campuses map')}
               className="inline-flex items-center gap-1 hover:text-[#FFE84D] transition-colors font-semibold whitespace-nowrap"
@@ -322,6 +337,7 @@ export function CmcTopUtilityBar() {
       </div>
 
       <CmcCampusMapModal open={mapOpen} onClose={() => setMapOpen(false)} />
+      <ShareQrModal open={qrOpen} onClose={() => setQrOpen(false)} />
     </>
   );
 }
@@ -1056,6 +1072,11 @@ export function CmcFloatingSupportWidget() {
                       <div key={msg.id} className="flex justify-start">
                         <div className="max-w-[92%] px-3 py-2.5 rounded-2xl rounded-bl-sm bg-[#F0F8FF] dark:bg-[#0F2342] border border-[#CBE6FF] dark:border-[#1E3F73] text-slate-800 dark:text-slate-100 space-y-2 leading-relaxed">
                           <p className="font-semibold text-[#002B5C] dark:text-sky-100">{msg.text}</p>
+                          {msg.note && (
+                            <p className="text-[11px] italic text-[#0066B3] dark:text-sky-300/90">
+                              {msg.note}
+                            </p>
+                          )}
                           {Array.isArray(msg.bullets) && msg.bullets.length > 0 && (
                             <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300 list-disc pl-4">
                               {msg.bullets.map((line, i) => (

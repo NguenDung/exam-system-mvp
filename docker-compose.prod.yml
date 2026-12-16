@@ -57,3 +57,8 @@ services:
     mem_limit: 256m
     cpus: 0.5
     logging: *default_logging
+
+  # Disable the demo Cloudflare Quick Tunnel automatically in production deployments
+  tunnel:
+    profiles:
+      - disabled-in-prod

@@ -227,6 +227,8 @@ var (
 	ErrAttemptNotCompleted             = clientErr("ATTEMPT_NOT_COMPLETED", http.StatusConflict, "err.exam.attempt_not_complete")
 	ErrAttemptInProgressResetForbidden = clientErr("ATTEMPT_IN_PROGRESS_RESET_FORBIDDEN", http.StatusConflict, "err.exam.reset_in_progress_forbidden")
 	ErrExamEndedResetForbidden         = clientErr("EXAM_ENDED_RESET_FORBIDDEN", http.StatusConflict, "err.exam.reset_ended_forbidden")
+	ErrInvalidExtraMinutes             = clientErr("ATTEMPT_INVALID_EXTRA_MINUTES", http.StatusBadRequest, "err.exam.invalid_extra_minutes")
+	ErrExtraMinutesLimitExceeded       = clientErr("ATTEMPT_EXTRA_MINUTES_LIMIT", http.StatusBadRequest, "err.exam.extra_minutes_limit")
 	ErrInvalidStudentName              = clientErr("STUDENT_INVALID_NAME", http.StatusBadRequest, "err.exam.invalid_student_name")
 )
 

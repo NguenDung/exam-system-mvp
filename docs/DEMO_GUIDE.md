@@ -8,16 +8,17 @@ Tài liệu cầm tay chỉ việc dành cho buổi demo **10–15 phút**, đ�
 
 ### Cách 1: Docker Compose (Khuyên dùng khi demo)
 
-Chạy toàn bộ 3 dịch vụ (`postgres`, `backend`, `frontend`) chỉ với một lệnh tại thư mục gốc dự án:
+Chạy toàn bộ 4 dịch vụ (`postgres`, `backend`, `frontend`, `tunnel`) chỉ với một lệnh tại thư mục gốc dự án:
 
 ```powershell
-docker compose up --build
+docker compose up --build -d
 ```
 
 Theo [`docker-compose.yml`](../docker-compose.yml) và [`frontend/nginx.conf`](../frontend/nginx.conf):
 - **PostgreSQL 15** (`exam_mvp_postgres`): cổng `5432`, DB `exam_mvp`, user/pass `postgres` / `postgres`, dữ liệu lưu trong volume `postgres_data`.
-- **Backend Go** (`exam_mvp_backend`): cổng `8081`, chạy ở `APP_ENV=production` + `GIN_MODE=release` + `LOG_TO_STDOUT=false`. **Không in log ra CLI/stdout**; toàn bộ log HTTP, truy vấn chậm GORM và hệ thống được lưu trữ dạng JSON kèm `trace_id` ra tệp **`backend/logs/app.log`** (tự xoay vòng 10 MB × 5 bản sao lưu, bind-mount trực tiếp ra máy host để mở xem ngay, cộng thêm bảng `audit_logs` trong PostgreSQL). Mặc định trong `docker-compose.yml` cũng bật `RESET_DEMO_DATA_ON_START=true`: mỗi lần khởi động lại backend (`docker compose restart backend` hoặc bật lại stack Docker), hệ thống tự động khôi phục nguyên vẹn **31 tài khoản (8 GV · 23 SV)**, **12 lớp học phần**, **24 thông báo lớp (4 tệp tải về + 3 YouTube)**, **24 đề thi (140 câu)**, **115 câu Kho câu hỏi**, **47 bài nộp**, **12 đơn phúc khảo (đủ 4 trạng thái)**, **16 thông báo chuông** và **26 nhật ký can thiệp** bất kể bạn đã tạo/sửa/xóa gì khi test. *(Nếu muốn giữ lại dữ liệu test qua các lần restart, chạy `$env:RESET_DEMO_DATA_ON_START="false"; docker compose up -d`; nếu cần bật tạm log ra CLI khi debug, thêm `$env:LOG_TO_STDOUT="true"`.)*
+- **Backend Go** (`exam_mvp_backend`): cổng `8081`, chạy ở `APP_ENV=production` + `GIN_MODE=release` + `LOG_TO_STDOUT=false`. **Không in log ra CLI/stdout**; toàn bộ log HTTP, truy vấn chậm GORM và hệ thống được lưu trữ dạng JSON kèm `trace_id` ra tệp **`backend/logs/app.log`** (tự xoay vòng 10 MB × 5 bản sao lưu, bind-mount trực tiếp ra máy host để mở xem ngay, cộng thêm bảng `audit_logs` trong PostgreSQL). Mặc định trong `docker-compose.yml` cũng bật `RESET_DEMO_DATA_ON_START=true`: mỗi lần khởi động lại backend (`docker compose restart backend` hoặc bật lại stack Docker), hệ thống tự động khôi phục nguyên vẹn **31 tài khoản (8 GV · 23 SV)**, **12 lớp học phần**, **27 thông báo lớp (8 tệp tải về + 3 YouTube)**, **24 đề thi (140 câu)**, **115 câu Kho câu hỏi**, **50 lượt thi (47 bài nộp + 3 thí sinh đang làm dở live trên `WEB-GK`)**, **12 đơn phúc khảo (đủ 4 trạng thái)**, **16 thông báo chuông** và **26 nhật ký can thiệp** bất kể bạn đã tạo/sửa/xóa gì khi test. *(Nếu muốn giữ lại dữ liệu test qua các lần restart, chạy `$env:RESET_DEMO_DATA_ON_START="false"; docker compose up -d`; nếu cần bật tạm log ra CLI khi debug, thêm `$env:LOG_TO_STDOUT="true"`.)*
 - **Frontend Nginx** (`exam_mvp_frontend`): cổng mặc định `5173` (ánh xạ `${FRONTEND_PORT:-5173}:80` — tránh xung đột dải cổng Hyper-V/WinNAT trên Windows, có thể đổi nhanh qua biến `FRONTEND_PORT`), phục vụ React SPA và reverse-proxy `/api/` cũng như `/swagger/` tới `http://backend:8081`.
+- **Public HTTPS & QR Tunnel** (`exam_mvp_tunnel`): tự khởi chạy ngay sau khi `frontend` healthy, cấp miễn phí 1 đường link HTTPS công khai (`https://...trycloudflare.com`), in sẵn **mã QR UTF-8** vào `docker compose logs tunnel` và đồng bộ lên nút **`Chia sẻ QR`** ngay trên thanh xanh đầu trang web (chạy `.\scripts\share-online.ps1` để hiện lại QR trên PowerShell + copy link, hoặc `.\scripts\share-online.ps1 -Stop` để tắt chia sẻ công khai).
 
 Kiểm tra trạng thái healthy của các container (chờ `postgres` và `backend` báo `healthy`):
 
@@ -470,6 +471,26 @@ Bạn sẽ thấy bản ghi log JSON trong `backend/logs/app.log` có cùng `"tr
    - Mở bản nháp **`MULTI-DRAFT`** → bấm **Xuất bản đề** → hệ thống tự động nạp các câu mới vào Kho câu hỏi cá nhân của `GV1` và hiện thông báo số câu vừa lưu vào Kho.
    - Đăng nhập **`teacher8@test.com`** (`GV8`, tài khoản sạch cùng Khoa CNTT) → vào **Đề thi & Kết quả** → tab **Kho đề chung cùng Khoa** để nhân bản mẫu đề chia sẻ (`NET-DONE`, `DSA-CK`, `SEC-LIVE`, `SE-GK`) và vào **Kho câu hỏi** → tab **Kho chung cùng Khoa** để sử dụng 12 câu hỏi dùng chung (khi đăng nhập `teacher3@test.com` thuộc Khoa AI & KHDL thì tab này trống do cô lập theo Khoa).
    - Ở thanh sidebar / footer, thử mở nút **Ủng hộ dự án** để xem modal mã VietQR.
+
+---
+
+### Luồng 10: Tính năng mới `v1.7.0` — Giám sát trực tiếp, Biên bản A4 (Word/PDF), Phổ điểm, Đặt lại MK 1 chạm & Chia sẻ QR (~3 phút)
+
+1. **Giám sát phòng thi trực tiếp (Live Proctoring) trên đề `WEB-GK`:**
+   - Đăng nhập **Giảng viên 1** (`teacher@test.com`) → mở chi tiết đề **`WEB-GK`** → chuyển sang tab **`● Giám sát trực tiếp`** (dữ liệu mẫu nạp sẵn **3 thí sinh đang làm bài live**: `student3`, `student4`, `student5`).
+   - Mở thêm một cửa sổ ẩn danh đăng nhập `student3@test.com` vào tiếp tục làm bài `WEB-GK`:
+     - Bên GV bấm **`+5p`** (hoặc **Gia hạn giờ**) → trong vòng vài giây đồng hồ đếm ngược bên SV tự động cộng thêm giờ mà không cần F5!
+     - Bên GV bấm **`Buộc thu bài`** kèm lý do → bài của SV tự động chấm điểm và chuyển sang trang Kết quả kèm thông báo chuông trỏ đúng `/student/attempts/:id/result`.
+     - Bên GV sang tab **Bảng điểm** bấm **`Cho thi lại`** cho `student3@test.com` → bên SV bấm vào thông báo *"Được phép thi lại"* nhảy thẳng về `/student?retake=WEB-GK`, hiện banner xanh **Bắt đầu thi lại ngay →**!
+2. **Xem trước Biên bản A4 & Lưu file Word (`.doc`) + Phổ điểm Histogram:**
+   - Mở đề **`DSA-CK`** (hoặc **`MATH-GK`**) → tab **Bảng điểm**:
+     - Quan sát **Biểu đồ Phổ điểm Histogram (0–10)** kèm Trung vị, Độ lệch chuẩn, phân loại chữ A–F và cảnh báo câu **`Quá khó / Nghi sai đáp án (<20%)`** / **`Quá dễ (>95%)`**.
+     - Bấm **`Xem & Xuất biên bản A4`** → thử bấm **Chỉnh thông tin đơn** sửa Khoa / Cán bộ coi thi / Ghi chú xem trang A4 cập nhật trực tiếp → bấm **`Lưu về máy (.doc Word)`** hoặc **`In / Lưu PDF`**.
+   - Tương tự tại **Lớp học phần** (`WEB2026`) → tab **Sổ điểm lớp** → bấm **`Xem & Xuất sổ điểm A4`**.
+3. **Đặt lại mật khẩu SV 1 chạm, 6 Giao diện Lễ hội, Chatbot v2 & Quét mã QR trên điện thoại:**
+   - Vào **Tài khoản sinh viên** (`/teacher/students`) → bấm **`Đặt lại MK`** trên 1 sinh viên → nhận mật khẩu tạm `CMC-XXXXXX` và phiên đăng nhập cũ của SV đó lập tức bị thu hồi (`401 AUTH_SESSION_REVOKED`).
+   - Thử đổi **6 Giao diện Lễ hội** (Noel, Tết, Trung thu, Halloween, Valentine, Tốt nghiệp) trên thanh tiêu đề và hỏi thử **Trợ lý CMCU** bằng teencode / lỗi chính tả (VD: `"phsuc khao"`, `"cho thii laij"`, `"luu bieen ban word"`).
+   - Bấm nút **`Chia sẻ QR`** ngay trên thanh xanh đầu trang web → dùng camera điện thoại quét trực tiếp mã QR để mở CUni Exam qua 4G/5G/WiFi!
 
 ---
 
