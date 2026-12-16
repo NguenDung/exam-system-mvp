@@ -1,3 +1,23 @@
+const PREVIEW_MIME_MAP = {
+  '.pdf': { kind: 'pdf', mime: 'application/pdf', label: 'PDF' },
+  '.png': { kind: 'image', mime: 'image/png', label: 'PNG' },
+  '.jpg': { kind: 'image', mime: 'image/jpeg', label: 'JPG' },
+  '.jpeg': { kind: 'image', mime: 'image/jpeg', label: 'JPEG' },
+  '.webp': { kind: 'image', mime: 'image/webp', label: 'WEBP' },
+  '.gif': { kind: 'image', mime: 'image/gif', label: 'GIF' },
+  '.txt': { kind: 'text', mime: 'text/plain;charset=utf-8', label: 'TXT' },
+  '.md': { kind: 'text', mime: 'text/markdown;charset=utf-8', label: 'MD' },
+  '.csv': { kind: 'text', mime: 'text/csv;charset=utf-8', label: 'CSV' },
+};
+
+export function getDocumentPreviewMeta(fileName) {
+  const clean = String(fileName || '').trim().toLowerCase();
+  const dotIdx = clean.lastIndexOf('.');
+  if (dotIdx < 0) return null;
+  const ext = clean.slice(dotIdx);
+  return PREVIEW_MIME_MAP[ext] || null;
+}
+
 export function downloadBlob(blobData, filename, mimeType) {
   const blob = blobData instanceof Blob ? blobData : new Blob([blobData], mimeType ? { type: mimeType } : undefined);
   const url = window.URL.createObjectURL(blob);

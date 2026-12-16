@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { profileAPI } from '../api/endpoints';
 import { AuthContext } from './useAuth';
 
@@ -16,10 +16,12 @@ export function AuthProvider({ children }) {
     }
   });
   const [hasToken, setHasToken] = useState(() => Boolean(localStorage.getItem('token')));
+  const lastSyncAtRef = useRef(0);
 
   const login = useCallback((token, userData) => {
     localStorage.setItem('token', token);
     localStorage.setItem('user', JSON.stringify(userData));
+    lastSyncAtRef.current = Date.now();
     setHasToken(true);
     setUser(userData);
   }, []);
@@ -36,19 +38,14 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
-  useEffect(() => {
-    const handleForcedLogout = () => {
-      setHasToken(false);
-      setUser(null);
-    };
-    window.addEventListener('app:auth-logout', handleForcedLogout);
-    return () => window.removeEventListener('app:auth-logout', handleForcedLogout);
-  }, []);
-
-  useEffect(() => {
+  const syncProfile = useCallback((force = false) => {
     const token = localStorage.getItem('token');
     if (!token) return;
-    profileAPI.getProfile()
+    const now = Date.now();
+    if (!force && now - lastSyncAtRef.current < 3000) return;
+    lastSyncAtRef.current = now;
+    profileAPI
+      .getProfile()
       .then(({ data }) => {
         if (data?.user) {
           localStorage.setItem('user', JSON.stringify(data.user));
@@ -56,8 +53,39 @@ export function AuthProvider({ children }) {
           setUser(data.user);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        // 401/AUTH_SESSION_REVOKED is handled globally by the axios interceptor.
+      });
   }, []);
+
+  useEffect(() => {
+    const handleForcedLogout = () => {
+      setHasToken(false);
+      setUser(null);
+    };
+    const handleRefresh = () => syncProfile(true);
+    const handleFocus = () => syncProfile(false);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncProfile(false);
+      }
+    };
+
+    window.addEventListener('app:auth-logout', handleForcedLogout);
+    window.addEventListener('app:auth-refresh', handleRefresh);
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('app:auth-logout', handleForcedLogout);
+      window.removeEventListener('app:auth-refresh', handleRefresh);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [syncProfile]);
+
+  useEffect(() => {
+    syncProfile(true);
+  }, [syncProfile]);
 
   return (
     <AuthContext.Provider value={{ user, login, logout, updateUser, isAuthenticated: Boolean(user && hasToken) }}>

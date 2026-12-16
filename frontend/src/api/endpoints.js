@@ -31,8 +31,12 @@ export const classroomAPI = {
   createAnnouncement: (id, data) => api.post(`/teacher/classes/${id}/announcements`, data),
   updateAnnouncement: (id, announcementId, data) => api.put(`/teacher/classes/${id}/announcements/${announcementId}`, data),
   deleteAnnouncement: (id, announcementId) => api.delete(`/teacher/classes/${id}/announcements/${announcementId}`),
-  downloadAnnouncementAttachment: (id, announcementId) =>
-    api.get(`/classes/${id}/announcements/${announcementId}/download`, { responseType: 'blob', timeout: 60000 }),
+  downloadAnnouncementAttachment: (id, announcementId, { inline = false } = {}) =>
+    api.get(`/classes/${id}/announcements/${announcementId}/download`, {
+      params: inline ? { inline: 1 } : undefined,
+      responseType: 'blob',
+      timeout: 60000,
+    }),
   join: (code) => api.post('/student/classes/join', { code }),
 };
 

@@ -257,7 +257,7 @@ func (s *userService) UpdateUserRole(ctx context.Context, actorID uint, actorIsA
 		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
 			UserID:    targetID,
 			Title:     "Vai trò tài khoản đã được thay đổi",
-			Message:   fmt.Sprintf("Vai trò tài khoản của bạn đã được cập nhật thành %s.", roleLabel),
+			Message:   fmt.Sprintf("Vai trò tài khoản của bạn đã được cập nhật thành %s. Phiên đăng nhập trước đó đã được thu hồi để áp dụng quyền mới.", roleLabel),
 			TargetURL: targetURL,
 		})
 	}

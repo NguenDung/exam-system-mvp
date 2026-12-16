@@ -2203,7 +2203,7 @@ func TestTeacher_UserRoleManagement(t *testing.T) {
 	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
 	studentToken := loginUser(t, srv, "student@test.com", "123456")
 
-	// Student ID 2 (student@test.com) promoted to teacher
+	// Student ID 2 (student@test.com) promoted to teacher -> revokes old student session immediately
 	wPromote := do(t, srv, "PATCH", "/api/teacher/users/2/role", teacherToken, gin.H{
 		"role": "teacher",
 	})
@@ -2211,21 +2211,32 @@ func TestTeacher_UserRoleManagement(t *testing.T) {
 		t.Fatalf("promote user failed: %d %s", wPromote.Code, wPromote.Body.String())
 	}
 
-	// Existing token of promoted user immediately gains teacher access
-	wPromotedAccess := do(t, srv, "GET", "/api/teacher/exams", studentToken, nil)
+	// Old JWT issued before role change must be revoked (401 AUTH_SESSION_REVOKED)
+	wOldAfterPromote := do(t, srv, "GET", "/api/profile", studentToken, nil)
+	if wOldAfterPromote.Code != http.StatusUnauthorized || parseJSON(t, wOldAfterPromote)["code"] != "AUTH_SESSION_REVOKED" {
+		t.Fatalf("expected old token to be revoked (401 AUTH_SESSION_REVOKED) after promotion, got %d %s", wOldAfterPromote.Code, wOldAfterPromote.Body.String())
+	}
+	wOldTeacherRoute := do(t, srv, "GET", "/api/teacher/exams", studentToken, nil)
+	if wOldTeacherRoute.Code != http.StatusUnauthorized || parseJSON(t, wOldTeacherRoute)["code"] != "AUTH_SESSION_REVOKED" {
+		t.Fatalf("expected old token on teacher route to be revoked (401 AUTH_SESSION_REVOKED), got %d %s", wOldTeacherRoute.Code, wOldTeacherRoute.Body.String())
+	}
+
+	// Re-login returns fresh teacher role & grants teacher access
+	promotedToken := loginUser(t, srv, "student@test.com", "123456")
+	wPromotedAccess := do(t, srv, "GET", "/api/teacher/exams", promotedToken, nil)
 	if wPromotedAccess.Code != http.StatusOK {
-		t.Fatalf("expected promoted user's existing JWT to access teacher route (200), got %d", wPromotedAccess.Code)
+		t.Fatalf("expected re-logged promoted teacher JWT to access teacher route (200), got %d %s", wPromotedAccess.Code, wPromotedAccess.Body.String())
 	}
 
 	// Promoted teacher cannot demote the primary teacher (ID 1)
-	wDemotePrimary := do(t, srv, "PATCH", "/api/teacher/users/1/role", studentToken, gin.H{
+	wDemotePrimary := do(t, srv, "PATCH", "/api/teacher/users/1/role", promotedToken, gin.H{
 		"role": "student",
 	})
 	if wDemotePrimary.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 when demoting primary teacher, got %d %s", wDemotePrimary.Code, wDemotePrimary.Body.String())
 	}
 
-	// Revert ID 2 back to student
+	// Revert ID 2 back to student -> revokes teacher session immediately
 	wDemote := do(t, srv, "PATCH", "/api/teacher/users/2/role", teacherToken, gin.H{
 		"role": "student",
 	})
@@ -2233,10 +2244,21 @@ func TestTeacher_UserRoleManagement(t *testing.T) {
 		t.Fatalf("demote user failed: %d %s", wDemote.Code, wDemote.Body.String())
 	}
 
-	// Existing token of demoted user immediately loses teacher access
-	wDemotedAccess := do(t, srv, "GET", "/api/teacher/exams", studentToken, nil)
-	if wDemotedAccess.Code != http.StatusForbidden {
-		t.Fatalf("expected demoted user's existing JWT to be rejected (403), got %d", wDemotedAccess.Code)
+	// Old teacher JWT must be revoked (401 AUTH_SESSION_REVOKED)
+	wDemotedOld := do(t, srv, "GET", "/api/profile", promotedToken, nil)
+	if wDemotedOld.Code != http.StatusUnauthorized || parseJSON(t, wDemotedOld)["code"] != "AUTH_SESSION_REVOKED" {
+		t.Fatalf("expected demoted user's old JWT to be revoked (401 AUTH_SESSION_REVOKED), got %d %s", wDemotedOld.Code, wDemotedOld.Body.String())
+	}
+
+	// Re-login after demotion restores student session and rejects teacher routes with 403
+	demotedToken := loginUser(t, srv, "student@test.com", "123456")
+	wDemotedTeacherRoute := do(t, srv, "GET", "/api/teacher/exams", demotedToken, nil)
+	if wDemotedTeacherRoute.Code != http.StatusForbidden {
+		t.Fatalf("expected demoted user's new student JWT to be rejected on teacher route (403), got %d %s", wDemotedTeacherRoute.Code, wDemotedTeacherRoute.Body.String())
+	}
+	wDemotedStudentRoute := do(t, srv, "GET", "/api/student/exams/available", demotedToken, nil)
+	if wDemotedStudentRoute.Code != http.StatusOK {
+		t.Fatalf("expected demoted user's new student JWT to access student route (200), got %d %s", wDemotedStudentRoute.Code, wDemotedStudentRoute.Body.String())
 	}
 
 	// Cannot change own role

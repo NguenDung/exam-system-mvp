@@ -384,6 +384,12 @@ export default function DirectoryPage() {
               </span>
               ?
             </p>
+            <p className="text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-lg px-3 py-2">
+              {tr(
+                'Phiên đăng nhập hiện tại của người dùng này sẽ bị thu hồi ngay lập tức để áp dụng giao diện và quyền hạn mới khi đăng nhập lại.',
+                'This user’s active session will be revoked immediately so the new role and workspace apply on next sign-in.'
+              )}
+            </p>
             <div className="flex items-center justify-end gap-2.5 pt-2">
               <button
                 type="button"

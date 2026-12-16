@@ -144,7 +144,11 @@ func (r *gormUserRepository) SoftDeleteStudentAtomic(ctx context.Context, studen
 }
 
 func (r *gormUserRepository) UpdateRole(ctx context.Context, id uint, newRole string) error {
-	return r.db.WithContext(ctx).Model(&models.User{}).Where("id = ?", id).Update("role", newRole).Error
+	return r.db.WithContext(ctx).Model(&models.User{}).Where("id = ?", id).Updates(map[string]interface{}{
+		"role":              newRole,
+		"active_session_id": "",
+		"token_version":     gorm.Expr("COALESCE(token_version, 1) + 1"),
+	}).Error
 }
 
 func (r *gormUserRepository) HasOwnedResources(ctx context.Context, userID uint) (bool, error) {

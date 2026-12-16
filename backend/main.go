@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -63,16 +64,19 @@ func main() {
 
 	if err := cfg.Validate(); err != nil {
 		appLogger.Error("Invalid application configuration", slog.Any("error", err))
+		_, _ = fmt.Fprintf(os.Stderr, "startup error: invalid configuration: %v\n", err)
 		os.Exit(1)
 	}
 
 	db, err := config.ConnectDatabase(cfg.Database, appLogger, cfg.Log.Level)
 	if err != nil {
 		appLogger.Error("Failed to connect database", slog.Any("error", err))
+		_, _ = fmt.Fprintf(os.Stderr, "startup error: database connection failed: %v\n", err)
 		os.Exit(1)
 	}
 	if err := models.Migrate(db); err != nil {
 		appLogger.Error("Database migration failed", slog.Any("error", err))
+		_, _ = fmt.Fprintf(os.Stderr, "startup error: database migration failed: %v\n", err)
 		os.Exit(1)
 	}
 	seedDemoEnabled := !strings.EqualFold(strings.TrimSpace(os.Getenv("SEED_DEMO_DATASET")), "false")
@@ -82,6 +86,7 @@ func main() {
 		appLogger.Warn("RESET_DEMO_DATA_ON_START is enabled: wiping database and restoring pristine demo snapshot")
 		if err := models.ResetAllData(db); err != nil {
 			appLogger.Error("Failed to reset demo database on startup", slog.Any("error", err))
+			_, _ = fmt.Fprintf(os.Stderr, "startup error: demo database reset failed: %v\n", err)
 			os.Exit(1)
 		}
 	}

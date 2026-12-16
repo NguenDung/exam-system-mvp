@@ -1,18 +1,21 @@
+# Zero-config Docker Compose stack for Demo / Development / QA.
+# Fresh git clone -> run `docker compose up -d --build` directly (no .env file required!).
+# All ports and credentials have safe defaults and can be overridden via environment variables or .env.
 services:
   postgres:
     image: postgres:15-alpine
     container_name: exam_mvp_postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: exam_mvp
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-exam_mvp}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d exam_mvp"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-exam_mvp}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -29,41 +32,42 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      APP_ENV: production
-      GIN_MODE: release
+      APP_ENV: ${APP_ENV:-production}
+      GIN_MODE: ${GIN_MODE:-release}
       DB_DRIVER: postgres
       DB_HOST: postgres
       DB_PORT: "5432"
-      DB_USER: postgres
-      DB_PASSWORD: postgres
-      DB_NAME: exam_mvp
+      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      DB_NAME: ${POSTGRES_DB:-exam_mvp}
       DB_SSLMODE: disable
       SERVER_PORT: "8081"
       JWT_SECRET: ${JWT_SECRET:-exam_mvp_cmc_ccyber_super_secret_key_2026}
       PRIMARY_TEACHER_EMAIL: ${PRIMARY_TEACHER_EMAIL:-teacher@test.com}
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:5173,http://localhost:3000}
       SEED_DEMO_DATASET: ${SEED_DEMO_DATASET:-true}
       RESET_DEMO_DATA_ON_START: ${RESET_DEMO_DATA_ON_START:-true}
-      TRUSTED_PROXIES: "172.16.0.0/12,10.0.0.0/8,127.0.0.1"
-      RATE_LIMIT_DISABLED: "false"
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.16.0.0/12,10.0.0.0/8,127.0.0.1}
+      RATE_LIMIT_DISABLED: ${RATE_LIMIT_DISABLED:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
-      LOG_FORMAT: json
+      LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_FILE_PATH: logs/app.log
       LOG_MAX_SIZE_MB: "10"
       LOG_MAX_BACKUPS: "5"
       LOG_TO_STDOUT: ${LOG_TO_STDOUT:-false}
       UPLOAD_DIR: uploads
     volumes:
-      # Mount local folder so rotating JSON logs are directly inspectable at backend/logs/app.log (ignored by Git)
+      # Mount local folders so rotating JSON logs and uploads are directly inspectable on host (ignored by Git)
       - ./backend/logs:/app/logs
       - ./backend/uploads:/app/uploads
     ports:
-      - "8081:8081"
+      - "${BACKEND_PORT:-8081}:8081"
     healthcheck:
       test: ["CMD-SHELL", "wget --quiet --tries=1 -O - http://127.0.0.1:8081/health || exit 1"]
       interval: 10s
       timeout: 5s
-      start_period: 5s
-      retries: 3
+      start_period: 25s
+      retries: 6
     networks:
       - exam_network
 

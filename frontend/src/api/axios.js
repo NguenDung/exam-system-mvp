@@ -90,6 +90,10 @@ api.interceptors.response.use(
       }
     }
 
+    if (error.response?.status === 403 && payload?.code === 'AUTH_INSUFFICIENT_ROLE') {
+      window.dispatchEvent(new CustomEvent('app:auth-refresh'));
+    }
+
     if (error.response?.status === 401) {
       const reqUrl = error.config?.url || '';
       if (!reqUrl.includes('/auth/login')) {
@@ -97,8 +101,8 @@ api.interceptors.response.use(
           payload?.code === 'AUTH_SESSION_REVOKED'
             ? (payload?.error ||
                 (isEn
-                  ? 'Your session has been revoked because you signed in on another device or changed your password. Please sign in again.'
-                  : 'Phiên đăng nhập đã hết hiệu lực do đăng nhập trên thiết bị khác hoặc mật khẩu đã được thay đổi. Vui lòng đăng nhập lại.'))
+                  ? 'Your session has been revoked because you signed in on another device, changed your password, or your account role changed. Please sign in again.'
+                  : 'Phiên đăng nhập đã hết hiệu lực do đăng nhập trên thiết bị khác, đổi mật khẩu hoặc thay đổi vai trò tài khoản. Vui lòng đăng nhập lại.'))
             : (payload?.error ||
                 (isEn
                   ? 'Your session has expired. Please sign in again.'

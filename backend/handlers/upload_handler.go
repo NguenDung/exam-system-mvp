@@ -383,7 +383,8 @@ func (h *UploadHandler) ServeClassAttachmentFile(c *gin.Context, storedName, dis
 	disposition := "attachment"
 	if c.Query("inline") == "1" {
 		ext := strings.ToLower(filepath.Ext(cleanStored))
-		if ext == ".pdf" || ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" {
+		switch ext {
+		case ".pdf", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".txt", ".md", ".csv":
 			disposition = "inline"
 		}
 	}

@@ -5,10 +5,11 @@ import { useLanguage } from '../contexts/useLanguage';
 import { classroomAPI, directoryAPI, uploadAPI } from '../api/endpoints';
 import { getServerNowMs } from '../api/axios';
 import CreateExamModal from '../components/CreateExamModal';
+import DocumentPreviewModal from '../components/DocumentPreviewModal';
 import { CmcBannerPattern } from '../components/CmcBrand';
 import { getClassBannerGradient } from '../utils/classTheme';
 import { extractYouTubeId, formatFileSize } from '../utils/questionParser';
-import { downloadBlob, extractBlobError } from '../utils/download';
+import { downloadBlob, extractBlobError, getDocumentPreviewMeta } from '../utils/download';
 
 const MAX_CLASS_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 const CLASS_ATTACHMENT_ACCEPT = '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.zip,.jpg,.jpeg,.png,.webp,.gif';
@@ -89,8 +90,30 @@ export default function ClassDetailPage() {
   const [savingAnnouncement, setSavingAnnouncement] = useState(false);
   const [uploadingAnnFile, setUploadingAnnFile] = useState(false);
   const [downloadingAnnId, setDownloadingAnnId] = useState(null);
+  const [previewDoc, setPreviewDoc] = useState(null);
   const [annError, setAnnError] = useState('');
   const annFileInputRef = useRef(null);
+  const previewBlobUrlRef = useRef(null);
+  const previewSeqRef = useRef(0);
+
+  const closePreviewDoc = useCallback(() => {
+    previewSeqRef.current += 1;
+    if (previewBlobUrlRef.current) {
+      URL.revokeObjectURL(previewBlobUrlRef.current);
+      previewBlobUrlRef.current = null;
+    }
+    setPreviewDoc(null);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (previewBlobUrlRef.current) {
+        URL.revokeObjectURL(previewBlobUrlRef.current);
+        previewBlobUrlRef.current = null;
+      }
+    },
+    []
+  );
 
   // Gradebook State
   const [gradebookState, setGradebookState] = useState({ classId: null, data: null, error: '' });
@@ -468,6 +491,59 @@ export default function ClassDetailPage() {
       );
     } finally {
       setDownloadingAnnId(null);
+    }
+  };
+
+  const handlePreviewAnnouncementAttachment = async (ann) => {
+    const meta = getDocumentPreviewMeta(ann.attachment_file_name);
+    if (!meta) {
+      handleDownloadAnnouncementAttachment(ann);
+      return;
+    }
+    const seq = previewSeqRef.current + 1;
+    previewSeqRef.current = seq;
+    if (previewBlobUrlRef.current) {
+      URL.revokeObjectURL(previewBlobUrlRef.current);
+      previewBlobUrlRef.current = null;
+    }
+    setPreviewDoc({
+      announcement: ann,
+      fileName: ann.attachment_file_name || `tai-lieu-lop-${ann.id}`,
+      fileSize: ann.attachment_file_size || 0,
+      kind: meta.kind,
+      label: meta.label,
+      loading: true,
+      error: '',
+      blob: null,
+      blobUrl: '',
+      textContent: '',
+    });
+
+    try {
+      const res = await classroomAPI.downloadAnnouncementAttachment(id, ann.id, { inline: true });
+      if (previewSeqRef.current !== seq) return;
+      const mimeType = meta.mime || res.headers?.['content-type'] || 'application/octet-stream';
+      const blob = new Blob([res.data], { type: mimeType });
+      if (meta.kind === 'text') {
+        const textContent = await blob.text();
+        if (previewSeqRef.current !== seq) return;
+        setPreviewDoc((prev) =>
+          prev ? { ...prev, loading: false, blob, textContent } : null
+        );
+      } else {
+        const blobUrl = URL.createObjectURL(blob);
+        previewBlobUrlRef.current = blobUrl;
+        setPreviewDoc((prev) =>
+          prev ? { ...prev, loading: false, blob, blobUrl } : null
+        );
+      }
+    } catch (err) {
+      if (previewSeqRef.current !== seq) return;
+      const msg = await extractBlobError(
+        err,
+        tr('Không thể mở xem trước tài liệu này.', 'Unable to preview this document.')
+      );
+      setPreviewDoc((prev) => (prev ? { ...prev, loading: false, error: msg } : null));
     }
   };
 
@@ -1118,6 +1194,7 @@ export default function ClassDetailPage() {
                 const authorInit = (ann.teacher_name || teacher?.full_name || 'G').charAt(0).toUpperCase();
                 const youtubeId = extractYouTubeId(ann.attachment_url);
                 const isDownloadingThis = downloadingAnnId === ann.id;
+                const previewMeta = ann.has_attachment_file ? getDocumentPreviewMeta(ann.attachment_file_name) : null;
                 return (
                   <article
                     key={ann.id}
@@ -1199,16 +1276,11 @@ export default function ClassDetailPage() {
                       <div className="pt-1 space-y-3">
                         <div className="flex flex-wrap items-center gap-2.5">
                           {ann.has_attachment_file && (
-                            <button
-                              type="button"
-                              disabled={Boolean(downloadingAnnId)}
-                              onClick={() => handleDownloadAnnouncementAttachment(ann)}
-                              className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/70 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800/80 transition-colors max-w-full disabled:opacity-60"
-                            >
+                            <div className="inline-flex flex-wrap items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-50/90 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800/80 max-w-full">
                               <svg className="w-4 h-4 flex-shrink-0 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                                 <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m.75 12l3 3m0 0l3-3m-3 3v-6m-1.5-9H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
                               </svg>
-                              <span className="truncate max-w-[260px] sm:max-w-sm">
+                              <span className="truncate max-w-[220px] sm:max-w-xs">
                                 {ann.attachment_file_name || tr('Tài liệu đính kèm', 'Attached Document')}
                               </span>
                               {ann.attachment_file_size > 0 && (
@@ -1216,10 +1288,30 @@ export default function ClassDetailPage() {
                                   ({formatFileSize(ann.attachment_file_size)})
                                 </span>
                               )}
-                              <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold flex-shrink-0">
-                                {isDownloadingThis ? tr('Đang tải...', 'Downloading...') : tr('Tải về', 'Download')}
-                              </span>
-                            </button>
+                              <div className="inline-flex items-center gap-1.5 flex-shrink-0">
+                                {previewMeta && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePreviewAnnouncementAttachment(ann)}
+                                    className="px-2.5 py-1 rounded-lg bg-[#0055B8] hover:bg-[#004494] text-white text-[11px] font-bold transition-colors inline-flex items-center gap-1"
+                                  >
+                                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                      <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
+                                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                    </svg>
+                                    <span>{tr('Xem trước', 'Preview')}</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={Boolean(downloadingAnnId)}
+                                  onClick={() => handleDownloadAnnouncementAttachment(ann)}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors disabled:opacity-60"
+                                >
+                                  {isDownloadingThis ? tr('Đang tải...', 'Downloading...') : tr('Tải về', 'Download')}
+                                </button>
+                              </div>
+                            </div>
                           )}
 
                           {ann.attachment_url && (
@@ -2063,6 +2155,21 @@ export default function ClassDetailPage() {
           </div>
         </div>
       )}
+
+      {/* Inline Document Preview Modal (PDF, Image, Text/MD/CSV) */}
+      <DocumentPreviewModal
+        preview={previewDoc}
+        onClose={closePreviewDoc}
+        downloading={Boolean(previewDoc?.announcement && downloadingAnnId === previewDoc.announcement.id)}
+        onDownload={() => {
+          if (!previewDoc) return;
+          if (previewDoc.blob) {
+            downloadBlob(previewDoc.blob, previewDoc.fileName);
+          } else if (previewDoc.announcement) {
+            handleDownloadAnnouncementAttachment(previewDoc.announcement);
+          }
+        }}
+      />
 
       {/* Create / Reuse Exam directly for this class */}
       {(showCreateExamModal || cloningExam) && (

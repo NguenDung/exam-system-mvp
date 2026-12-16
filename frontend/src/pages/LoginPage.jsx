@@ -471,7 +471,15 @@ export default function LoginPage() {
       const { data } = await authAPI.login(form);
       login(data.token, data.user);
       const fromPath = typeof location.state?.from === 'string' ? location.state.from : '';
-      const isSafeRelative = fromPath.startsWith('/') && !fromPath.startsWith('//') && fromPath !== '/login' && fromPath !== '/register';
+      const roleMismatchPath =
+        (data.user.role === 'teacher' && fromPath.startsWith('/student')) ||
+        (data.user.role === 'student' && fromPath.startsWith('/teacher'));
+      const isSafeRelative =
+        fromPath.startsWith('/') &&
+        !fromPath.startsWith('//') &&
+        fromPath !== '/login' &&
+        fromPath !== '/register' &&
+        !roleMismatchPath;
       if (isSafeRelative) {
         navigate(fromPath, { replace: true });
       } else {

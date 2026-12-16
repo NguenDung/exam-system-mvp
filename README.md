@@ -176,13 +176,17 @@ exam-system-mvp/
 
 ## Hướng dẫn khởi chạy
 
-### Cách 1: Docker Compose (Khuyên dùng cho Demo / QA)
+### Cách 1: Docker Compose — Chạy ngay sau `git clone` (Không cần tạo `.env`)
 
-Tại thư mục gốc của dự án:
+Toàn bộ dịch vụ (**PostgreSQL 15**, **Golang Backend**, **Nginx + React Frontend**) đã cấu hình sẵn giá trị mặc định trong `docker-compose.yml` và tự cấp quyền thư mục log/upload trên mọi hệ điều hành (Windows / macOS / Linux / WSL2). Chỉ cần kéo code về và chạy duy nhất 1 lệnh tại thư mục gốc:
 
 ```bash
 docker compose up --build -d
 ```
+
+> **Nếu máy bạn bị trùng cổng** (VD máy đã cài sẵn Postgres ở `5432` hoặc chiếm cổng `5173`/`8081`), chỉ cần đổi cổng qua biến môi trường mà không cần sửa file:
+> - PowerShell: `$env:POSTGRES_PORT=5433; $env:FRONTEND_PORT=8080; docker compose up --build -d`
+> - Bash/macOS/Linux: `POSTGRES_PORT=5433 FRONTEND_PORT=8080 docker compose up --build -d`
 
 Sau khi các container ở trạng thái `healthy`:
 - **Frontend (Web UI)**: `http://localhost:5173` *(ánh xạ `${FRONTEND_PORT:-5173}:80` để tránh đụng cổng `3000` trên Windows Hyper-V/WinNAT; có thể đổi bằng `$env:FRONTEND_PORT=8080; docker compose up -d`)*
@@ -290,3 +294,4 @@ npm run build
 | **`v1.4.0`** | Đa ngôn ngữ **Tiếng Việt / English** toàn hệ thống (`LanguageContext` + đồng bộ `Accept-Language`) |
 | **`v1.5.0`** | Mở rộng hồ sơ (Khoa/Chuyên ngành/Khóa), 3 chế độ ghi danh lớp học, Thông báo lớp 1 chiều, phòng thi Fullscreen chống gian lận, Silent Rotating JSON Logging (`LOG_TO_STDOUT=false`) & tự reset dữ liệu demo |
 | **`v1.6.0`** | 5 dạng câu hỏi (nhiều đáp án, Đúng/Sai, ảnh Lightbox, âm thanh Listening), giải thích đáp án, rút câu hỏi ngẫu nhiên theo độ khó, Item Analysis, tệp đính kèm lớp học & nhúng YouTube, tự động lưu Kho khi xuất bản, chia sẻ Kho & mẫu đề cùng Khoa, modal Donate VietQR, bộ dữ liệu Mega QA 31 tài khoản, dọn sạch & chuẩn hóa Clean Code toàn dự án |
+| **`v1.6.1`** | Thu hồi phiên tức thời (`401 AUTH_SESSION_REVOKED`) & đồng bộ giao diện khi nâng/hạ vai trò GV ↔ SV, hộp thoại **Xem trước trực tiếp** (PDF, ảnh, TXT/MD/CSV) cho tài liệu lớp học qua JWT, và đóng gói Docker zero-config (tự phân quyền `appuser` qua `docker-entrypoint.sh`, `.gitattributes` LF, linh hoạt mọi cổng) để `git clone` về chạy ngay không cần `.env` |
