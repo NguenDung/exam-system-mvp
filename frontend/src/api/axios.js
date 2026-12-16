@@ -20,8 +20,25 @@ export function getServerNowMs() {
   return Date.now() + serverClockOffsetMs;
 }
 
+export const API_BASE_URL =
+  import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '/api' : 'http://localhost:8081/api');
+
+export function resolveMediaUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('/api/') && API_BASE_URL.startsWith('http')) {
+    try {
+      const origin = new URL(API_BASE_URL).origin;
+      return `${origin}${raw}`;
+    } catch {
+      return raw;
+    }
+  }
+  return raw;
+}
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '/api' : 'http://localhost:8081/api'),
+  baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -38,12 +55,15 @@ api.interceptors.request.use(
     if (!config.headers['Accept-Language']) {
       config.headers['Accept-Language'] = getStoredLanguage();
     }
+    if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+      delete config.headers['Content-Type'];
+    }
     return config;
   },
   (error) => Promise.reject(error)
 );
 
-// Handle 401 session expiration / single-session revocation (2A),
+// Handle 401 session expiration / single-session revocation,
 // and attach trace_id/request_id on 5xx responses to help users report server issues.
 api.interceptors.response.use(
   (response) => {

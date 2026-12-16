@@ -1,6 +1,8 @@
 package models
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"golang.org/x/crypto/bcrypt"
@@ -10,6 +12,9 @@ import (
 )
 
 func TestSeedDataAndDemoShowcaseIdempotent(t *testing.T) {
+	uploadDir := t.TempDir()
+	t.Setenv("UPLOAD_DIR", uploadDir)
+
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
@@ -44,38 +49,101 @@ func TestSeedDataAndDemoShowcaseIdempotent(t *testing.T) {
 	SeedDemoShowcaseData(db)
 	SeedDemoShowcaseData(db)
 
-	assertCount(&User{}, 20, "showcase users")
-	assertCount(&Classroom{}, 9, "showcase classrooms")
-	assertCount(&ClassroomMember{}, 76, "showcase classroom_members")
-	assertCount(&ClassAnnouncement{}, 14, "showcase class_announcements")
-	assertCount(&Exam{}, 15, "showcase exams")
-	assertCount(&Question{}, 90, "showcase exam_questions")
-	assertCount(&QuestionBankItem{}, 57, "showcase question_bank_items")
-	assertCount(&ExamAttempt{}, 21, "showcase exam_attempts")
-	assertCount(&Appeal{}, 6, "showcase appeals")
+	assertCount(&User{}, 31, "showcase users")
+	assertCount(&Classroom{}, 12, "showcase classrooms")
+	assertCount(&ClassroomMember{}, 130, "showcase classroom_members")
+	assertCount(&ClassAnnouncement{}, 24, "showcase class_announcements")
+	assertCount(&Exam{}, 24, "showcase exams")
+	assertCount(&Question{}, 140, "showcase exam_questions")
+	assertCount(&QuestionBankItem{}, 115, "showcase question_bank_items")
+	assertCount(&ExamAttempt{}, 47, "showcase exam_attempts")
+	assertCount(&Appeal{}, 12, "showcase appeals")
+	assertCount(&Notification{}, 16, "showcase notifications")
+	assertCount(&AuditLog{}, 26, "showcase audit_logs")
 
-	// Verify role split (5 teachers + 15 students) and pending approval queue
-	var teacherCount, studentCount, pendingMembers, lockedClasses, passwordExams int64
+	// Verify role split (8 teachers + 23 students), approval queues, locks, passwords, and fixed-order exams.
+	var teacherCount, studentCount, pendingMembers, lockedClasses, passwordExams, fixedOrderExams, fileAnns int64
 	db.Model(&User{}).Where("role = ?", RoleTeacher).Count(&teacherCount)
 	db.Model(&User{}).Where("role = ?", RoleStudent).Count(&studentCount)
 	db.Model(&ClassroomMember{}).Where("status = ?", MemberStatusPending).Count(&pendingMembers)
 	db.Model(&Classroom{}).Where("is_enrollment_locked = ?", true).Count(&lockedClasses)
 	db.Model(&Exam{}).Where("access_password <> ''").Count(&passwordExams)
+	db.Model(&Exam{}).Where("shuffle_questions = ?", false).Count(&fixedOrderExams)
+	db.Model(&ClassAnnouncement{}).Where("attachment_file_path <> ''").Count(&fileAnns)
 
-	if teacherCount != 5 || studentCount != 15 {
-		t.Fatalf("role split = %d teachers / %d students, want 5 / 15", teacherCount, studentCount)
+	if teacherCount != 8 || studentCount != 23 {
+		t.Fatalf("role split = %d teachers / %d students, want 8 / 23", teacherCount, studentCount)
 	}
-	if pendingMembers != 5 {
-		t.Fatalf("pending members = %d, want 5", pendingMembers)
+	if pendingMembers != 9 {
+		t.Fatalf("pending members = %d, want 9", pendingMembers)
 	}
 	if lockedClasses != 1 {
 		t.Fatalf("locked classrooms = %d, want 1", lockedClasses)
 	}
-	if passwordExams != 2 {
-		t.Fatalf("password-protected exams = %d, want 2", passwordExams)
+	if passwordExams != 3 {
+		t.Fatalf("password-protected exams = %d, want 3", passwordExams)
+	}
+	if fixedOrderExams != 2 {
+		t.Fatalf("fixed-order exams (shuffle_questions=false) = %d, want 2", fixedOrderExams)
+	}
+	if fileAnns != 4 {
+		t.Fatalf("announcements with downloadable files = %d, want 4", fileAnns)
 	}
 
-	// Every one of the 20 demo accounts must have a distinct non-empty avatar URL.
+	// Verify all 4 seeded downloadable files exist on disk under UPLOAD_DIR/class_files.
+	for _, fname := range []string{"demo-web-syllabus.pdf", "demo-sql-cheatsheet.txt", "demo-dsa-review.pdf", "demo-se-docker-guide.txt"} {
+		info, statErr := os.Stat(filepath.Join(uploadDir, "class_files", fname))
+		if statErr != nil || info.Size() == 0 {
+			t.Fatalf("expected seeded class attachment %s to exist and be non-empty: err=%v", fname, statErr)
+		}
+	}
+
+	// Verify v1.6.0 showcase variety in BOTH exam questions and question bank.
+	var multiQ, tfQ, imgQ, audioQ, explainedQ int64
+	db.Model(&Question{}).Where("question_type = ?", QuestionTypeMultiple).Count(&multiQ)
+	db.Model(&Question{}).Where("question_type = ?", QuestionTypeTrueFalse).Count(&tfQ)
+	db.Model(&Question{}).Where("media_type = ? AND media_url <> ''", MediaTypeImage).Count(&imgQ)
+	db.Model(&Question{}).Where("media_type = ? AND media_url <> ''", MediaTypeAudio).Count(&audioQ)
+	db.Model(&Question{}).Where("explanation <> ''").Count(&explainedQ)
+	if multiQ < 10 || tfQ < 10 || imgQ < 5 || audioQ < 5 || explainedQ < 50 {
+		t.Fatalf("insufficient v1.6.0 exam question variety: multi=%d tf=%d img=%d audio=%d explained=%d",
+			multiQ, tfQ, imgQ, audioQ, explainedQ)
+	}
+
+	var multiBank, tfBank, imgBank, audioBank, explainedBank int64
+	db.Model(&QuestionBankItem{}).Where("question_type = ?", QuestionTypeMultiple).Count(&multiBank)
+	db.Model(&QuestionBankItem{}).Where("question_type = ?", QuestionTypeTrueFalse).Count(&tfBank)
+	db.Model(&QuestionBankItem{}).Where("media_type = ? AND media_url <> ''", MediaTypeImage).Count(&imgBank)
+	db.Model(&QuestionBankItem{}).Where("media_type = ? AND media_url <> ''", MediaTypeAudio).Count(&audioBank)
+	db.Model(&QuestionBankItem{}).Where("explanation <> ''").Count(&explainedBank)
+	if multiBank < 15 || tfBank < 14 || imgBank < 4 || audioBank < 3 || explainedBank < 50 {
+		t.Fatalf("insufficient v1.6.0 question bank variety: multi=%d tf=%d img=%d audio=%d explained=%d",
+			multiBank, tfBank, imgBank, audioBank, explainedBank)
+	}
+
+	// Verify all 4 appeal statuses are present, plus at least 2 score-adjusted appeals.
+	for _, st := range []string{AppealStatusPending, AppealStatusReplied, AppealStatusResolved, AppealStatusRejected} {
+		var c int64
+		db.Model(&Appeal{}).Where("status = ?", st).Count(&c)
+		if c < 1 {
+			t.Fatalf("expected at least 1 appeal with status %s, got 0", st)
+		}
+	}
+	var adjustedAppeals int64
+	db.Model(&Appeal{}).Where("old_score IS NOT NULL AND new_score IS NOT NULL").Count(&adjustedAppeals)
+	if adjustedAppeals < 2 {
+		t.Fatalf("expected at least 2 score-adjusted appeals, got %d", adjustedAppeals)
+	}
+
+	// Verify same-faculty shared showcase flags (4 shared exams + 12 shared bank items across Khoa CNTT).
+	var sharedExams, sharedBankItems int64
+	db.Model(&Exam{}).Where("is_shared = ?", true).Count(&sharedExams)
+	db.Model(&QuestionBankItem{}).Where("is_shared = ?", true).Count(&sharedBankItems)
+	if sharedExams != 4 || sharedBankItems != 12 {
+		t.Fatalf("same-faculty shared showcase counts: exams=%d bank=%d, want 4 / 12", sharedExams, sharedBankItems)
+	}
+
+	// Every one of the 31 demo accounts must have a distinct non-empty avatar URL.
 	var allUsers []User
 	if err := db.Find(&allUsers).Error; err != nil {
 		t.Fatalf("list seeded users failed: %v", err)
@@ -93,6 +161,8 @@ func TestSeedDataAndDemoShowcaseIdempotent(t *testing.T) {
 }
 
 func TestResetAllData_RestoresPristineDemoSnapshot(t *testing.T) {
+	t.Setenv("UPLOAD_DIR", t.TempDir())
+
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
@@ -145,7 +215,7 @@ func TestResetAllData_RestoresPristineDemoSnapshot(t *testing.T) {
 	SeedData(db)
 	SeedDemoShowcaseData(db)
 
-	var userCount, classCount, memberCount, pendingCount, annCount, examCount, bankCount int64
+	var userCount, classCount, memberCount, pendingCount, annCount, examCount, bankCount, notifCount, auditCount int64
 	db.Model(&User{}).Count(&userCount)
 	db.Model(&Classroom{}).Count(&classCount)
 	db.Model(&ClassroomMember{}).Count(&memberCount)
@@ -153,10 +223,12 @@ func TestResetAllData_RestoresPristineDemoSnapshot(t *testing.T) {
 	db.Model(&ClassAnnouncement{}).Count(&annCount)
 	db.Model(&Exam{}).Count(&examCount)
 	db.Model(&QuestionBankItem{}).Count(&bankCount)
+	db.Model(&Notification{}).Count(&notifCount)
+	db.Model(&AuditLog{}).Count(&auditCount)
 
-	if userCount != 20 || classCount != 9 || memberCount != 76 || pendingCount != 5 || annCount != 14 || examCount != 15 || bankCount != 57 {
-		t.Fatalf("unexpected counts after reset: users=%d classes=%d members=%d pending=%d anns=%d exams=%d bank=%d",
-			userCount, classCount, memberCount, pendingCount, annCount, examCount, bankCount)
+	if userCount != 31 || classCount != 12 || memberCount != 130 || pendingCount != 9 || annCount != 24 || examCount != 24 || bankCount != 115 || notifCount != 16 || auditCount != 26 {
+		t.Fatalf("unexpected counts after reset: users=%d classes=%d members=%d pending=%d anns=%d exams=%d bank=%d notif=%d audit=%d",
+			userCount, classCount, memberCount, pendingCount, annCount, examCount, bankCount, notifCount, auditCount)
 	}
 
 	var teacher User

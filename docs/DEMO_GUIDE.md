@@ -16,7 +16,7 @@ docker compose up --build
 
 Theo [`docker-compose.yml`](../docker-compose.yml) và [`frontend/nginx.conf`](../frontend/nginx.conf):
 - **PostgreSQL 15** (`exam_mvp_postgres`): cổng `5432`, DB `exam_mvp`, user/pass `postgres` / `postgres`, dữ liệu lưu trong volume `postgres_data`.
-- **Backend Go** (`exam_mvp_backend`): cổng `8081`, chạy ở `APP_ENV=production` + `GIN_MODE=release` + `LOG_TO_STDOUT=false`. **Không in log ra CLI/stdout**; toàn bộ log HTTP, truy vấn chậm GORM và hệ thống được lưu trữ dạng JSON kèm `trace_id` ra tệp **`backend/logs/app.log`** (tự xoay vòng 10 MB × 5 bản sao lưu, bind-mount trực tiếp ra máy host để mở xem ngay, cộng thêm bảng `audit_logs` trong PostgreSQL). Mặc định trong `docker-compose.yml` cũng bật `RESET_DEMO_DATA_ON_START=true`: mỗi lần khởi động lại backend (`docker compose restart backend` hoặc bật lại stack Docker), hệ thống tự động khôi phục nguyên vẹn 20 tài khoản, 9 lớp học phần, 14 thông báo lớp, 15 đề thi và 57 câu kho mẫu bất kể bạn đã tạo/sửa/xóa gì khi test. *(Nếu muốn giữ lại dữ liệu test qua các lần restart, chạy `$env:RESET_DEMO_DATA_ON_START="false"; docker compose up -d`; nếu cần bật tạm log ra CLI khi debug, thêm `$env:LOG_TO_STDOUT="true"`.)*
+- **Backend Go** (`exam_mvp_backend`): cổng `8081`, chạy ở `APP_ENV=production` + `GIN_MODE=release` + `LOG_TO_STDOUT=false`. **Không in log ra CLI/stdout**; toàn bộ log HTTP, truy vấn chậm GORM và hệ thống được lưu trữ dạng JSON kèm `trace_id` ra tệp **`backend/logs/app.log`** (tự xoay vòng 10 MB × 5 bản sao lưu, bind-mount trực tiếp ra máy host để mở xem ngay, cộng thêm bảng `audit_logs` trong PostgreSQL). Mặc định trong `docker-compose.yml` cũng bật `RESET_DEMO_DATA_ON_START=true`: mỗi lần khởi động lại backend (`docker compose restart backend` hoặc bật lại stack Docker), hệ thống tự động khôi phục nguyên vẹn **31 tài khoản (8 GV · 23 SV)**, **12 lớp học phần**, **24 thông báo lớp (4 tệp tải về + 3 YouTube)**, **24 đề thi (140 câu)**, **115 câu Kho câu hỏi**, **47 bài nộp**, **12 đơn phúc khảo (đủ 4 trạng thái)**, **16 thông báo chuông** và **26 nhật ký can thiệp** bất kể bạn đã tạo/sửa/xóa gì khi test. *(Nếu muốn giữ lại dữ liệu test qua các lần restart, chạy `$env:RESET_DEMO_DATA_ON_START="false"; docker compose up -d`; nếu cần bật tạm log ra CLI khi debug, thêm `$env:LOG_TO_STDOUT="true"`.)*
 - **Frontend Nginx** (`exam_mvp_frontend`): cổng mặc định `5173` (ánh xạ `${FRONTEND_PORT:-5173}:80` — tránh xung đột dải cổng Hyper-V/WinNAT trên Windows, có thể đổi nhanh qua biến `FRONTEND_PORT`), phục vụ React SPA và reverse-proxy `/api/` cũng như `/swagger/` tới `http://backend:8081`.
 
 Kiểm tra trạng thái healthy của các container (chờ `postgres` và `backend` báo `healthy`):
@@ -83,9 +83,9 @@ npm run dev
 
 ---
 
-### Bảng tài khoản demo & bộ dữ liệu mẫu QA (theo `backend/models/seed.go`)
+### Bảng tài khoản demo & bộ dữ liệu mẫu QA (theo `backend/models/seed.go` & `seed_catalog.go`)
 
-Tất cả tài khoản seed đều dùng chung mật khẩu **`123456`**. Hệ thống tự nạp idempotent **20 tài khoản** (**5 Giảng viên + 15 Sinh viên**); trên trang `/login` bấm **"Xem đủ 20 tài khoản demo (5 GV · 15 SV)"** để lọc nhanh theo vai trò và điền 1-click, đồng thời có thể tra cứu theo Khoa / Chuyên ngành / Niên khóa (`K68`, `K69`, `K70`) trong **Danh bạ trường (`/directory`)**:
+Tất cả tài khoản seed đều dùng chung mật khẩu **`123456`**. Hệ thống tự nạp idempotent **31 tài khoản** (**8 Giảng viên + 23 Sinh viên**, 100% ảnh đại diện riêng biệt); trên trang `/login` bấm **"Xem đủ 31 tài khoản demo (8 GV · 23 SV)"** kèm ô lọc/tìm kiếm nhanh 1-click, và kích hoạt sẵn **phân trang 2–4 trang** trên Danh bạ trường, Quản lý sinh viên, Kho câu hỏi và Nhật ký can thiệp:
 
 | Nhãn | Email | Mật khẩu | Họ và tên | Mã số | Khoa · Chuyên ngành · Khóa | Kịch bản test khuyến nghị |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -93,7 +93,10 @@ Tất cả tài khoản seed đều dùng chung mật khẩu **`123456`**. Hệ 
 | **Giảng viên 2** | `teacher2@test.com` | `123456` | Đặng Thu Hương | `GV002` | Khoa CNTT · An toàn thông tin | Test cô lập dữ liệu (IDOR); lớp `SEC2026`, đề `SEC-LIVE`, 6 câu kho |
 | **Giảng viên 3** | `teacher3@test.com` | `123456` | Phạm Quang Dũng | `GV003` | Khoa AI & KHDL · Học máy & KHDL | Lớp `AI2026`, đề `AI-GK`, đề công khai `AI-TEST`, 8 câu kho |
 | **Giảng viên 4** | `teacher4@test.com` | `123456` | Trần Quốc Khánh | `GV004` | Khoa CNTT · KTPM & Cloud | Lớp **`SE2026` bật duyệt (3 SV chờ)**, đề **`SE-GK` (pass `SE2026`)**, đề nháp `CLOUD-DRAFT`, 8 câu kho |
-| **Giảng viên 5** | `teacher5@test.com` | `123456` | Lê Thị Hồng Nhung | `GV005` | Khoa Vi điện tử & KTMT · HĐH & Mạng | Lớp **`OS2026` đã khóa ghi danh**, đề `OS-CK` (5 bài nộp + 2 phúc khảo), 8 câu kho |
+| **Giảng viên 5** | `teacher5@test.com` | `123456` | Lê Thị Hồng Nhung | `GV005` | Khoa Vi điện tử & KTMT · HĐH & Mạng | Lớp **`OS2026` đã khóa ghi danh**, đề `OS-CK` (7 bài nộp + 2 phúc khảo), 10 câu kho |
+| **Giảng viên 6** | `teacher6@test.com` | `123456` | Vũ Thị Minh Châu | `GV006` | Khoa Kinh tế số & TMĐT · Phân tích KD | Lớp `BIZ2026`, đề **`BIZ-GK` (pass `BIZ2026`)** có nhiều ĐA & Đ/S, 6 câu kho |
+| **Giảng viên 7** | `teacher7@test.com` | `123456` | Hoàng Anh Tuấn | `GV007` | Khoa Ngoại ngữ & Kỹ năng số · TA CNTT | Lớp **`ENG2026` bật duyệt**, đề **`ENG-LISTEN` (không đảo câu, audio/ảnh)** & `ENG-DONE` (8 bài nộp, 3 phúc khảo), 6 câu kho |
+| **Giảng viên 8** | `teacher8@test.com` | `123456` | Nguyễn Phương Linh | `GV008` | Khoa CNTT · Toán rời rạc & Thuật toán | **Tài khoản GV sạch** (chưa có lớp/đề) — test tạo lớp & soạn đề từ con số 0 |
 | **Sinh viên 1** | `student@test.com` | `123456` | Trần Thu Hà | `SV2026001` | Khoa CNTT · ICT · `K68` | Thuộc 7 lớp; có bài điểm A+ (`DSA-CK`) + phúc khảo `PENDING` ở `NET-DONE`; vào ngay `STRESS-2026`, `WEB-PASS` |
 | **Sinh viên 2** | `student2@test.com` | `123456` | Lê Văn Minh | `SV2026002` | Khoa CNTT · ICT · `K68` | Thuộc 7 lớp; có cảnh báo **2 lần vi phạm** ở `NET-DONE`, điểm B+ (`DSA-CK`) và 8.5 (`OS-CK`) |
 | **Sinh viên 3** | `student3@test.com` | `123456` | Phạm Thị Lan | `SV2026003` | Khoa CNTT · HTTT · `K68` | Thuộc `WEB2026`, `DSA2026`, `OS2026`, `LOAD2026`; có phúc khảo `REJECTED` ở `DSA-CK`, **chưa vào `DB2026`** |
@@ -109,41 +112,60 @@ Tất cả tài khoản seed đều dùng chung mật khẩu **`123456`**. Hệ 
 | **Sinh viên 13** | `student13@test.com` | `123456` | Phan Minh Đức | `SV2026013` | Khoa Vi điện tử & KTMT · CE · `K68` | Thuộc 7 lớp; đạt **10.0/10** ở `OS-CK` (có phúc khảo `RESOLVED`) |
 | **Sinh viên 14** | `student14@test.com` | `123456` | Võ Thị Quỳnh Anh | `SV2026014` | Khoa CNTT · IS · `K70` | Thuộc `WEB2026`, `DB2026`, `SEC2026`, `AI2026`, `LOAD2026`; **đang chờ duyệt `SE2026`** |
 | **Sinh viên 15** | `student15@test.com` | `123456` | Lý Quang Vinh | `SV2026015` | Khoa Vi điện tử & KTMT · Mạng & Nhúng · `K70` | Thuộc `WEB2026`, `OS2026`, `LOAD2026`; **đang chờ duyệt cả `SE2026` và `HONOR2026`** |
+| **Sinh viên 16–22** | `student16@test.com` .. `student22@test.com` | `123456` | Trần Minh Quang, Nguyễn Hải Yến, Phạm Đức Thắng, Lê Thùy Dương, Đặng Tuấn Anh, Vũ Hoàng Long, Đỗ Minh Ngọc | `SV2026016`–`SV2026022` | Đủ 5 Khoa & 4 Khóa (`K67`–`K70`) | Mở rộng `LOAD2026` lên **21 SV**, bổ sung bài nộp `MATH-GK`/`ENG-DONE`, đơn phúc khảo `RESOLVED` (`8.0 → 8.5`), chờ duyệt `ENG2026`/`HONOR2026` |
+| **Sinh viên 23** | `student23@test.com` | `123456` | Ngô Gia Bảo | `SV2026023` | Khoa CNTT · CS · `K70` | **Tài khoản sạch #2** (chưa vào lớp nào, chưa thi) — test vào đề công khai `MIX-PUBLIC`, link mời `?join=...` |
 
-**9 Lớp học phần mẫu (phủ đủ 3 chế độ ghi danh + 14 Thông báo lớp 1 chiều):**
-- `WEB2026` — *Lập trình Web & Mạng máy tính (K68)* (`GV001`, mở tự do) — **10 SV** · 3 thông báo lớp
-- `DB2026` — *Cơ sở dữ liệu & SQL Nâng cao* (`GV001`, mở tự do) — **7 SV** · 1 thông báo lớp
-- `SEC2026` — *An toàn thông tin cơ bản* (`GV002`, mở tự do) — **6 SV** · 1 thông báo lớp
-- `AI2026` — *Nhập môn Trí tuệ nhân tạo & Học máy* (`GV003`, mở tự do) — **8 SV** · 2 thông báo lớp
-- `DSA2026` — *Cấu trúc dữ liệu & Giải thuật* (`GV001`, mở tự do) — **8 SV** · 1 thông báo lớp
-- `SE2026` — *Kỹ thuật phần mềm & Kiến trúc Cloud* (`GV004`, **bật duyệt thành viên**) — **6 SV chính thức + 3 SV chờ duyệt** (SV7, SV14, SV15) · 2 thông báo lớp
-- `OS2026` — *Hệ điều hành & Mạng nâng cao* (`GV005`, **đã khóa ghi danh**) — **7 SV** · 1 thông báo lớp *(test chặn SV5 tự nhập mã -> `403 CLASSROOM_ENROLLMENT_LOCKED`)*
-- `LOAD2026` — *Phòng thi Tổng hợp K68–K70 (Stress Test)* (`GV001`, mở tự do) — **14 SV** (tất cả trừ SV5) · 2 thông báo lớp *(test tải đồng thời nhiều người thi)*
-- `HONOR2026` — *Lớp Tài năng CNTT K68–K70 (Xét duyệt)* (`GV001`, **bật duyệt thành viên**) — **5 SV chính thức + 2 SV chờ duyệt** (SV12, SV15) · 1 thông báo lớp
+**12 Lớp học phần mẫu (phủ đủ 3 chế độ ghi danh + 24 Thông báo lớp gồm 4 tệp PDF/TXT tải về thật & 3 video YouTube nhúng sẵn):**
+- `WEB2026` — *Lập trình Web & Mạng máy tính (K68)* (`GV001`, mở tự do) — **13 SV** · 4 thông báo (**có PDF tải về + YouTube OSI**)
+- `DB2026` — *Cơ sở dữ liệu & SQL Nâng cao* (`GV001`, mở tự do) — **10 SV** · 2 thông báo (**có tệp `.txt` SQL/ACID tải về**)
+- `SEC2026` — *An toàn thông tin cơ bản* (`GV002`, mở tự do) — **8 SV** · 1 thông báo
+- `AI2026` — *Nhập môn Trí tuệ nhân tạo & Học máy* (`GV003`, mở tự do) — **8 SV** · 3 thông báo (**có YouTube Neural Network**)
+- `DSA2026` — *Cấu trúc dữ liệu & Giải thuật* (`GV001`, mở tự do) — **12 SV** · 2 thông báo (**có PDF ôn tập DSA tải về**)
+- `SE2026` — *Kỹ thuật phần mềm & Kiến trúc Cloud* (`GV004`, **bật duyệt SV**) — **6 SV chính thức + 3 SV chờ duyệt** · 3 thông báo (**có tệp Docker `.txt` để test chặn tải 403 với SV chờ duyệt!**)
+- `OS2026` — *Hệ điều hành & Mạng nâng cao* (`GV005`, **đã khóa ghi danh**) — **9 SV** · 1 thông báo *(test chặn SV sạch tự nhập mã -> `403 CLASSROOM_ENROLLMENT_LOCKED`)*
+- `LOAD2026` — *Phòng thi Tổng hợp K67–K70 (Stress Test)* (`GV001`, mở tự do) — **21 SV** (tất cả trừ 2 tài khoản sạch `SV5`/`SV23`) · 2 thông báo *(test tải đồng thời & phân trang danh sách)*
+- `HONOR2026` — *Lớp Tài năng CNTT K68–K70 (Xét duyệt)* (`GV001`, **bật duyệt SV**) — **5 SV chính thức + 4 SV chờ duyệt** · 1 thông báo
+- `ENG2026` — *Tiếng Anh Chuyên ngành CNTT & Listening* (`GV007`, **bật duyệt SV**) — **10 SV chính thức + 2 SV chờ duyệt** · 2 thông báo (**có YouTube luyện nghe**)
+- `BIZ2026` — *Phân tích Dữ liệu & Thương mại điện tử* (`GV006`, mở tự do) — **7 SV** · 2 thông báo
+- `MATH2026` — *Toán rời rạc & Lý thuyết Đồ thị* (`GV001`, mở tự do) — **12 SV** · 1 thông báo
 
-**15 Đề thi mẫu phủ đủ mọi trạng thái & tình huống kiểm thử (90 câu hỏi đề · 21 bài nộp · 6 phúc khảo):**
+**24 Đề thi mẫu phủ đủ mọi trạng thái & tình huống kiểm thử (140 câu hỏi đề · 47 bài nộp · 12 phúc khảo đủ 4 trạng thái · 16 thông báo chuông · 26 audit logs):**
 
 | Mã đề | Giảng viên | Lớp | Trạng thái | Thời lượng / Số câu | Mật khẩu phòng | Mục đích demo / test bug |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`IT2026`** | GV1 | Công khai | **Đang mở** | 15p · 5 câu | — | Đề công khai vào thi ngay (đáp án: `C, B, D, B, C`) |
 | **`STRESS-2026`** | GV1 | `LOAD2026` | **Đang mở** | 60p · 10 câu | — | **Ca kiểm thử tải 14 SV thi đồng thời**, autosave, nộp bài đồng thời & Fullscreen |
-| **`WEB-GK`** | GV1 | `WEB2026` | **Đang mở** | 30p · 8 câu | — | Test phân quyền lớp (SV5 bị chặn) & khóa sửa khi ca thi đang mở |
+| **`WEB-GK`** | GV1 | `WEB2026` | **Đang mở** | 30p · 8 câu | — | Phủ đủ **3 loại câu** (1 đáp án, **nhiều đáp án `A,C`**, **Đúng/Sai**), **ảnh sơ đồ OSI** (phóng to), **file nghe `.wav`**, **giải thích đáp án** & khóa quyền lớp |
 | **`WEB-PASS`** | GV1 | `WEB2026` | **Đang mở** | 30p · 6 câu | **`CMC2026`** | Test xác thực **Mật khẩu phòng thi** trước khi vào phòng |
 | **`DB-CK`** | GV1 | `DB2026` | **Sắp mở** (+2 ngày) | 45p · 6 câu | — | Test lịch thi sắp tới, chặn thi sớm, GV vẫn sửa được trước giờ mở |
 | **`SQL-DRAFT`** | GV1 | `DB2026` | **Bản nháp** | 30p · 4 câu | — | Test soạn câu, ngăn kéo lấy từ Kho, Dán nhanh Live Preview & Xuất bản |
 | **`EMPTY-DRAFT`** | GV1 | Công khai | **Bản nháp trống** | 20p · 0 câu | — | Test 3 thẻ bắt đầu, chặn Xuất bản đề 0 câu, nhận câu từ Kho câu hỏi |
-| **`NET-DONE`** | GV1 | `WEB2026` | **Đã kết thúc** | 20p · 6 câu | — | Có sẵn **6 bài nộp + 2 phúc khảo** (`PENDING`/`RESOLVED`), test bảng điểm, CSV, Dùng lại đề |
-| **`DSA-CK`** | GV1 | `DSA2026` | **Đã kết thúc** | 60p · 10 câu | — | Có sẵn **8 bài nộp đủ phổ điểm (10 → 3) + 2 phúc khảo** — test GPA & Sổ điểm lớp |
+| **`NET-DONE`** | GV1 | `WEB2026` | **Đã kết thúc** | 20p · 6 câu | — | Có sẵn **6 bài nộp + 2 phúc khảo**, **ảnh sơ đồ OSI** & **giải thích đáp án** ở cả 6 câu — test xem lại đáp án sau `end_time`, CSV, Dùng lại đề |
+| **`DSA-CK`** | GV1 | `DSA2026` | **Đã kết thúc** | 60p · 10 câu | — | Có sẵn **8 bài nộp đủ phổ điểm (10 → 3) + 2 phúc khảo + Item Analysis** (Câu 8 tỷ lệ đúng `< 30%` bật cờ **Cần rà soát**) |
 | **`SEC-LIVE`** | GV2 | `SEC2026` | **Đang mở** | 25p · 5 câu | — | Test cô lập quyền GV1/GV2, bài nộp đình chỉ 3 vi phạm (SV4) & 10.0 (SV10) |
 | **`AI-GK`** | GV3 | `AI2026` | **Đang mở** | 45p · 8 câu | — | Đề đang mở chuyên ngành AI của GV3 dành riêng cho lớp `AI2026` |
 | **`AI-TEST`** | GV3 | Công khai | **Đang mở** | 20p · 6 câu | — | Đề luyện tập công khai về AI & Khoa học dữ liệu cho mọi tài khoản |
 | **`SE-GK`** | GV4 | `SE2026` | **Đang mở** | 45p · 6 câu | **`SE2026`** | Test kết hợp **Mật khẩu phòng thi** + **chặn 3 SV đang chờ duyệt (`pending`)** |
 | **`CLOUD-DRAFT`** | GV4 | `SE2026` | **Bản nháp** | 30p · 4 câu | — | Đề nháp của GV4 về Docker/K8s/CI-CD để test soạn & xuất bản độc lập |
-| **`OS-CK`** | GV5 | `OS2026` | **Đã kết thúc** | 45p · 6 câu | — | Có sẵn **5 bài nộp + 2 phúc khảo** (`PENDING`/`RESOLVED`) cho GV5 |
+| **`OS-CK`** | GV5 | `OS2026` | **Đã kết thúc** | 45p · 6 câu | — | Có sẵn **7 bài nộp + 2 phúc khảo** (`PENDING`/`RESOLVED`) cho GV5 |
+| **`MIX-PUBLIC`** | GV1 | Công khai | **Đang mở** | 30p · 8 câu | — | **Đề công khai tổng hợp v1.6.0** (1 ĐA, nhiều ĐA, Đ/S, ảnh OSI, audio `.wav`, giải thích) cho mọi SV kể cả SV sạch |
+| **`WEB-FIXED`** | GV1 | `WEB2026` | **Đang mở** | 20p · 6 câu | — | **Tắt đảo câu (`shuffle_questions=false`)** — test giữ nguyên thứ tự Câu 1 → 6 + đủ dạng câu & media |
+| **`MATH-GK`** | GV1 | `MATH2026` | **Đã kết thúc** | 45p · 8 câu | — | **10 bài nộp + 2 câu `<30%` Item Analysis + 3 phúc khảo** (`PENDING`, `REPLIED`, `RESOLVED 7.0→8.0`) |
+| **`WEB-UPCOMING`** | GV1 | `WEB2026` | **Sắp mở** (+3 ngày) | 45p · 6 câu | — | Test lịch thi sắp tới & chỉnh sửa câu hỏi trước giờ G |
+| **`RANDOM-DRAFT`** | GV1 | `MATH2026` | **Nháp trống** | 30p · 0 câu | — | Bản nháp trống riêng để test **Rút ngẫu nhiên từ Kho** theo ma trận Dễ/TB/Khó |
+| **`MULTI-DRAFT`** | GV1 | `WEB2026` | **Bản nháp** | 25p · 5 câu | — | Bản nháp có sẵn đủ 5 kiểu câu (1 ĐA, nhiều ĐA, Đ/S, ảnh, audio) để test sửa/xuất bản/clone |
+| **`ENG-LISTEN`** | GV7 | `ENG2026` | **Đang mở** | 25p · 6 câu | — | **Tiếng Anh CNTT Listening** (`shuffle_questions=false`, audio + ảnh + nhiều ĐA + Đ/S) |
+| **`ENG-DONE`** | GV7 | `ENG2026` | **Đã kết thúc** | 20p · 5 câu | — | **8 bài nộp** (có bài chọn thiếu ý câu nhiều ĐA bị 0đ All-or-Nothing) + **3 phúc khảo** (`PENDING`, `REJECTED`, `RESOLVED 8.0→8.5`) |
+| **`BIZ-GK`** | GV6 | `BIZ2026` | **Đang mở** | 30p · 6 câu | **`BIZ2026`** | Đề Khoa Kinh tế số có mật khẩu `BIZ2026` + câu nhiều ĐA & Đ/S |
 
-**Kho câu hỏi & Tệp mẫu tải lên:**
-- **57 câu hỏi mẫu** trải đều cả **5 Giảng viên** (27 câu của GV1, 6 câu của GV2, 8 câu của GV3, 8 câu của GV4, 8 câu của GV5) trên **10 chủ đề** (*Mạng máy tính, Lập trình Web, Cơ sở dữ liệu, Cấu trúc dữ liệu, Hệ điều hành, An toàn thông tin, Mật mã học, Kỹ thuật phần mềm, DevOps & Cloud, Trí tuệ nhân tạo, Khoa học dữ liệu*) đủ 3 mức độ *Dễ / Trung bình / Khó*.
-- Tệp văn bản mẫu sẵn để test nút **Tải file `.txt`** trong modal Dán nhanh: [`docs/sample-questions-import.txt`](sample-questions-import.txt).
+**Kho câu hỏi, Tự động lưu Kho & Chia sẻ cùng Khoa:**
+- **115 câu hỏi mẫu** trải đều cả **7 Giảng viên có dữ liệu** (**65 câu của GV1 = 4 trang phân trang**, 8 câu GV2, 10 câu GV3, 10 câu GV4, 10 câu GV5, 6 câu GV6, 6 câu GV7) trên **13 chủ đề** (mỗi chủ đề cốt lõi của GV1 đều có tối thiểu `3 Dễ · 3 Trung bình · 3 Khó` để test rút đề ngẫu nhiên thoải mái), phủ đủ câu **1 đáp án, Nhiều đáp án (≥15 câu), Đúng/Sai (≥14 câu), Ảnh sơ đồ (≥4 câu), Âm thanh Listening (≥3 câu) và Giải thích chi tiết**.
+- **Tự động lưu vào Kho khi Xuất bản đề:** Khi Giảng viên bấm **Xuất bản đề** (ví dụ mở nháp `MULTI-DRAFT` hoặc `SQL-DRAFT` rồi xuất bản), toàn bộ câu hỏi mới chưa trùng nội dung trong đề sẽ tự động được lưu vào **Kho câu hỏi cá nhân** (không cần bấm lưu thủ công từng câu).
+- **Chia sẻ Kho câu hỏi & Mẫu đề cùng Khoa (mặc định riêng tư, chỉ chia sẻ trong cùng Khoa):**
+  - Dữ liệu mẫu đã bật chia sẻ sẵn **4 mẫu đề (`NET-DONE`, `DSA-CK`, `SEC-LIVE`, `SE-GK`)** và **12 câu hỏi Kho** giữa các Giảng viên **Khoa Công nghệ thông tin** (`GV1`, `GV2`, `GV4`).
+  - Đăng nhập **`teacher8@test.com`** (`GV8`, tài khoản sạch thuộc Khoa CNTT) hoặc **`teacher@test.com`** (`GV1`) → chuyển sang tab **Kho đề chung cùng Khoa** / **Kho chung cùng Khoa** để nhân bản đề hoặc rút ngẫu nhiên câu hỏi từ đồng nghiệp cùng Khoa.
+  - Đăng nhập **`teacher3@test.com`** (`GV3`, Khoa Trí tuệ nhân tạo & KHDL) → tab **Kho chung cùng Khoa** hiển thị trống (cô lập hoàn toàn giữa các Khoa khác nhau; không thể sửa/xóa bản gốc hay xem mật khẩu phòng thi/điểm của đồng nghiệp).
+- Tệp văn bản mẫu sẵn để test nút **Tải file `.txt`** trong modal Dán nhanh (đủ cả 5 kiểu câu): [`docs/sample-questions-import.txt`](sample-questions-import.txt).
 
 ---
 
@@ -162,8 +184,8 @@ go test -count=1 ./...
 
 **Cách đọc kết quả:**
 - `go vet ./...` và `go build ./...`: thoát với mã `0`, không có lỗi cú pháp hay cảnh báo tĩnh.
-- `go test -count=1 ./...` (`-count=1` tắt cache kết quả test của Go): chạy toàn bộ bộ test tự động (**102 hàm kiểm thử** trên các package có file test: `exam-system-mvp`, `apperror`, `config`, `handlers`, `i18n`, `logger`, `middleware`, `models`, `response`, `server`, `validator`).
-  - Các package `docs`, `dto`, `models`, `repository`, `router`, `service`, `utils` hiển thị `? ... [no test files]` (vì chỉ chứa schema/struct/routing/wiring và được test tích hợp qua `main_test.go`, `concurrency_test.go`, `security_rules_test.go`).
+- `go test -count=1 ./...` (`-count=1` tắt cache kết quả test của Go): chạy toàn bộ bộ test tự động (**112 hàm kiểm thử** trên 16 file `*_test.go` thuộc 11 package: `exam-system-mvp`, `apperror`, `config`, `handlers`, `i18n`, `logger`, `middleware`, `models`, `response`, `server`, `validator`).
+  - Các package `docs`, `dto`, `repository`, `router`, `service`, `utils` hiển thị `? ... [no test files]` (vì chỉ chứa schema/struct/routing/wiring và được test tích hợp xuyên suốt qua `main_test.go`, `concurrency_test.go`, `security_rules_test.go`, `v16_features_test.go`).
 
 **Chạy Race Detector (kiểm tra tranh chấp dữ liệu đa luồng / concurrency lock):**
 
@@ -184,7 +206,7 @@ npm run build
 
 **Cách đọc kết quả:**
 - `npm run lint` (`oxlint --deny-warnings`): quét toàn bộ frontend với 104 rules, kết quả chuẩn là **`0 warnings, 0 errors`**.
-- `npm run build` (`vite build`): transform **110 modules** và xuất bundle production ra `frontend/dist/` thành công.
+- `npm run build` (`vite build`): transform **143 modules** và xuất bundle production ra `frontend/dist/` thành công.
 
 ---
 
@@ -420,6 +442,34 @@ Bạn sẽ thấy bản ghi log JSON trong `backend/logs/app.log` có cùng `"tr
    - Đăng nhập `teacher@test.com` → **Ngân hàng đề thi** → **Chi tiết & Soạn đề** của `IT2026` → tab **Bảng điểm** thấy cột `Số lần vi phạm` hiện badge đỏ **`3 (Đình chỉ)`** → bấm **Nhật ký can thiệp** thấy bản ghi `CHEATING_VIOLATION_AUTO_SUBMIT`.
 4. **Phân trang (`PaginationBar`):**
    - Các màn **Ngân hàng đề thi**, **Lớp học phần**, **Quản lý sinh viên**, **Danh bạ trường**, **Đề thi của tôi**, **Nhật ký can thiệp** đều tích hợp `PaginationBar` (mặc định `page_size=20`; tự hiển thị `Tổng số: X <mục> · Trang 1/Y` cùng nút **Trước** / **Sau** khi `total_pages > 1`, và ẩn gọn khi dữ liệu vừa 1 trang).
+
+---
+
+### Luồng 9: Tính năng mới `v1.6.0` — Đa dạng câu hỏi, Media, Giải thích, Rút đề ngẫu nhiên, Item Analysis & Tài liệu lớp (~3 phút)
+
+1. **Câu hỏi nhiều đáp án, Đúng/Sai, Hình ảnh & Âm thanh (SV thi `WEB-GK`):**
+   - Đăng nhập **Sinh viên 1** (`student@test.com`) → vào thi đề **`WEB-GK`** (lớp `WEB2026`).
+   - Quan sát các dạng câu mới trong phòng thi:
+     - **Câu chọn nhiều đáp án (`multiple`):** hiển thị checkbox tích chọn nhiều phương án (`A, C`), bấm lại để bỏ chọn; chấm **All-or-Nothing** (chỉ tính điểm khi khớp đủ tập đáp án).
+     - **Câu Đúng / Sai (`true_false`):** chỉ hiển thị đúng 2 phương án cố định `A` / `B` (không bị xáo trộn vị trí và không hiện ô trống C/D).
+     - **Câu kèm hình ảnh sơ đồ OSI (`/brand/q-osi-diagram.png`):** bấm vào ảnh để phóng to Lightbox ngay trong phòng thi.
+     - **Câu kèm file nghe (`/brand/q-listening-sample.wav`):** phát trực tiếp trên trình phát `<audio controls>` hỗ trợ tua (HTTP Range).
+   - Nộp bài: kiểm tra **Giải thích đáp án (`explanation`)** hoàn toàn bị ẩn khi `WEB-GK` chưa hết hạn `end_time`.
+2. **Xem Giải thích đáp án sau khi ca thi kết thúc & Phân tích độ khó Item Analysis:**
+   - Với `student@test.com`, mở **Lịch sử làm bài** → xem chi tiết **`NET-DONE`** hoặc **`DSA-CK`** (đều đã qua `end_time`): hiển thị đầy đủ hộp **Giải thích đáp án** màu xanh cho từng câu kèm hình minh họa.
+   - Đăng nhập **Giảng viên 1** (`teacher@test.com`) → mở kết quả đề **`DSA-CK`** (`/teacher/exams/.../results` hoặc tab **Kết quả & Chấm điểm**): quan sát khung **Phân tích câu hỏi (Item Analysis)** hiển thị `% đúng` từng câu, thống kê số SV chọn A/B/C/D và nhãn đỏ **`Cần rà soát (< 30%)`** ở câu khó (Câu 8).
+3. **Rút ngẫu nhiên từ Kho theo ma trận độ khó & Bật/tắt đảo câu hỏi:**
+   - Vào đề nháp **`EMPTY-DRAFT`** (hoặc **`SQL-DRAFT`**) → tab **Câu hỏi & Đáp án** → bấm **Rút ngẫu nhiên từ Kho** → chọn chủ đề + số câu *Dễ / Trung bình / Khó* → bấm **Rút vào đề**. Nếu kho không đủ số câu yêu cầu ở mức nào, hệ thống vẫn nạp đủ số câu hiện có và báo rõ mức thiếu.
+   - Trong modal **Tạo đề mới** / **Chỉnh sửa đề** / **Dùng lại đề**, thử bật/tắt tùy chọn **Xáo trộn thứ tự câu hỏi cho mỗi sinh viên** (`shuffle_questions`).
+4. **Tài liệu đính kèm lớp học & Nhúng YouTube bài giảng (`WEB2026`):**
+   - Với `teacher@test.com`, mở lớp **`WEB2026`** → tab **Thông báo lớp**:
+     - Thông báo #3 có sẵn link YouTube tự động hiển thị khung phát video `youtube-nocookie.com` nhúng sẵn.
+     - Bấm **+ Đăng thông báo** → đính kèm 1 tệp tài liệu (`.pdf`, `.docx`, `.pptx`, `.xlsx`, `.zip` hoặc ảnh ≤ 20 MB) → đăng thông báo.
+   - Kiểm chứng phân quyền tải tệp: thành viên chính thức lớp `WEB2026` (VD `student@test.com`) bấm **Tải về** thành công; sinh viên ngoài lớp hoặc đang chờ duyệt (`pending`) gọi trực tiếp `/api/classes/:id/announcements/:announcementId/download` sẽ bị chặn `403`.
+5. **Tự động lưu Kho khi Xuất bản & Chia sẻ cùng Khoa:**
+   - Mở bản nháp **`MULTI-DRAFT`** → bấm **Xuất bản đề** → hệ thống tự động nạp các câu mới vào Kho câu hỏi cá nhân của `GV1` và hiện thông báo số câu vừa lưu vào Kho.
+   - Đăng nhập **`teacher8@test.com`** (`GV8`, tài khoản sạch cùng Khoa CNTT) → vào **Đề thi & Kết quả** → tab **Kho đề chung cùng Khoa** để nhân bản mẫu đề chia sẻ (`NET-DONE`, `DSA-CK`, `SEC-LIVE`, `SE-GK`) và vào **Kho câu hỏi** → tab **Kho chung cùng Khoa** để sử dụng 12 câu hỏi dùng chung (khi đăng nhập `teacher3@test.com` thuộc Khoa AI & KHDL thì tab này trống do cô lập theo Khoa).
+   - Ở thanh sidebar / footer, thử mở nút **Ủng hộ dự án** để xem modal mã VietQR.
 
 ---
 

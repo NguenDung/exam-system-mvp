@@ -26,27 +26,32 @@ type seedUserSpec struct {
 }
 
 type seedQuestionSpec struct {
+	questionType  string
 	prompt        string
 	optionA       string
 	optionB       string
 	optionC       string
 	optionD       string
 	correctOption string
+	explanation   string
+	mediaURL      string
+	mediaType     string
 	points        float64
 }
 
 type seedExamSpec struct {
-	examCode       string
-	teacherKey     string
-	classCode      string
-	title          string
-	description    string
-	duration       int
-	startOffset    time.Duration
-	endOffset      time.Duration
-	status         string
-	accessPassword string
-	questions      []seedQuestionSpec
+	examCode         string
+	teacherKey       string
+	classCode        string
+	title            string
+	description      string
+	duration         int
+	startOffset      time.Duration
+	endOffset        time.Duration
+	status           string
+	accessPassword   string
+	shuffleQuestions *bool
+	questions        []seedQuestionSpec
 }
 
 type seedAttemptSpec struct {
@@ -234,11 +239,12 @@ func SeedData(db *gorm.DB, primaryTeacherEmail ...string) {
 	slog.Info("Seed data ready", slog.String("exam_code", exam.ExamCode), slog.Uint64("exam_id", uint64(exam.ID)))
 }
 
-// SeedDemoShowcaseData tops up an idempotent, rich QA & load-testing dataset on top of SeedData:
-// 20 total accounts (5 teachers + 15 students), 9 classrooms (covering open join, pending approval
-// queue, enrollment lock, and a 14-student stress-test room), 14 class announcements, 15 exams
-// covering every lifecycle state (including room passwords and concurrent load-test exam),
-// 21 graded attempts, 6 appeals, and 57 categorized question bank items across 10 subjects.
+// SeedDemoShowcaseData tops up an idempotent, rich QA & load-testing dataset on top of SeedData
+// (delegating extended v1.6.0 catalog records to seedExtendedShowcaseData):
+// 31 total accounts (8 teachers + 23 students), 12 classrooms (open join, approval queue, enrollment lock,
+// and a 21-student stress-test room), 24 announcements (with PDF/TXT files & YouTube embeds), 24 exams
+// (140 questions across single/multiple/true-false/image/audio), 115 question bank items across 13 subjects,
+// 47 graded attempts, 12 appeals, 16 notifications, 26 audit logs, and same-faculty shared showcase items.
 func SeedDemoShowcaseData(db *gorm.DB, primaryTeacherEmail ...string) {
 	adminEmail := resolvePrimaryTeacherEmail(primaryTeacherEmail...)
 
@@ -636,7 +642,8 @@ func SeedDemoShowcaseData(db *gorm.DB, primaryTeacherEmail ...string) {
 			classCode:     "WEB2026",
 			teacherID:     primaryTeacher.ID,
 			title:         "Tài liệu ôn tập HTTP, REST API và mô hình OSI",
-			content:       "Thầy nhắc lớp ôn kỹ các phương thức HTTP lũy đẳng (GET/PUT/DELETE), mã trạng thái 2xx/4xx/5xx và chức năng 7 tầng OSI trước khi vào thi.",
+			content:       "Thầy nhắc lớp ôn kỹ các phương thức HTTP lũy đẳng (GET/PUT/DELETE), mã trạng thái 2xx/4xx/5xx và chức năng 7 tầng OSI trước khi vào thi. Các em xem thêm video bài giảng tóm tắt OSI 7 tầng đính kèm bên dưới.",
+			attachmentURL: "https://www.youtube.com/watch?v=vv4y_uOneC0",
 			isPinned:      false,
 			createdAgo:    36 * time.Hour,
 		},
@@ -747,7 +754,7 @@ func SeedDemoShowcaseData(db *gorm.DB, primaryTeacherEmail ...string) {
 		}
 	}
 
-	// 2. Seed 6 Additional Exams covering every lifecycle state
+	// 2. Seed 14 Additional Exams covering every lifecycle state (total 15 base showcase exams)
 	now := time.Now()
 	extraExamSpecs := []seedExamSpec{
 		{
@@ -755,82 +762,100 @@ func SeedDemoShowcaseData(db *gorm.DB, primaryTeacherEmail ...string) {
 			teacherKey:  adminEmail,
 			classCode:   "WEB2026",
 			title:       "Kiểm tra giữa kỳ Lập trình Web (Lớp WEB2026)",
-			description: "Đề kiểm tra đang mở chỉ dành riêng cho sinh viên thuộc lớp WEB2026 (dùng để test phân quyền lớp và khóa sửa khi đang thi).",
+			description: "Đề kiểm tra đang mở chỉ dành riêng cho sinh viên thuộc lớp WEB2026 — có đủ câu 1 đáp án, nhiều đáp án, Đúng/Sai, sơ đồ hình ảnh và âm thanh nghe mẫu.",
 			duration:    30,
 			startOffset: -2 * time.Hour,
 			endOffset:   5 * 24 * time.Hour,
 			status:      "published",
 			questions: []seedQuestionSpec{
 				{
+					questionType:  QuestionTypeSingle,
 					prompt:        "Phương thức HTTP nào có tính lũy đẳng (idempotent) và dùng để cập nhật toàn bộ tài nguyên?",
 					optionA:       "POST",
 					optionB:       "PUT",
 					optionC:       "CONNECT",
 					optionD:       "TRACE",
 					correctOption: "B",
+					explanation:   "PUT gửi lại nhiều lần vẫn đưa tài nguyên về cùng một trạng thái đích (lũy đẳng), trong khi POST thường tạo bản ghi mới sau mỗi lần gọi.",
 					points:        1.0,
 				},
 				{
+					questionType:  QuestionTypeSingle,
 					prompt:        "Mã trạng thái HTTP 201 Created thường được trả về khi nào?",
 					optionA:       "Yêu cầu bị từ chối quyền truy cập",
 					optionB:       "Tài nguyên mới đã được tạo thành công trên máy chủ",
 					optionC:       "Dữ liệu không thay đổi kể từ lần truy cập trước",
 					optionD:       "Máy chủ đang quá tải",
 					correctOption: "B",
+					explanation:   "Theo RFC 9110, 201 Created biểu thị yêu cầu đã thành công và sinh ra ít nhất một tài nguyên mới (thường dùng với POST).",
 					points:        1.0,
 				},
 				{
+					questionType:  QuestionTypeSingle,
 					prompt:        "Header HTTP nào dùng để trình duyệt gửi JWT Bearer Token lên API?",
 					optionA:       "X-Client-Token",
 					optionB:       "Cookie-Auth",
 					optionC:       "Authorization",
 					optionD:       "Content-Security-Policy",
 					correctOption: "C",
+					explanation:   "Chuẩn OAuth 2.0 / Bearer Token sử dụng header `Authorization: Bearer <token>`.",
 					points:        1.0,
 				},
 				{
+					questionType:  QuestionTypeSingle,
 					prompt:        "Trong React, hook nào dùng để ghi nhớ kết quả tính toán tốn chi phí giữa các lần render?",
 					optionA:       "useEffect",
 					optionB:       "useMemo",
 					optionC:       "useRef",
 					optionD:       "useId",
 					correctOption: "B",
+					explanation:   "useMemo lưu đệm giá trị trả về của một hàm tính toán và chỉ tính lại khi mảng dependencies thay đổi.",
 					points:        1.5,
 				},
 				{
-					prompt:        "Cơ chế CORS (Cross-Origin Resource Sharing) được thực thi trực tiếp bởi thành phần nào?",
-					optionA:       "Trình duyệt web (Browser)",
-					optionB:       "Trình biên dịch Go",
-					optionC:       "Hệ quản trị cơ sở dữ liệu PostgreSQL",
-					optionD:       "Bộ định tuyến mạng (Router)",
+					questionType:  QuestionTypeSingle,
+					prompt:        "Quan sát sơ đồ mô hình OSI 7 tầng đính kèm: giao thức TCP và UDP thuộc tầng nào và có đơn vị dữ liệu (PDU) là gì?",
+					optionA:       "Tầng 4 (Transport) — Segment",
+					optionB:       "Tầng 3 (Network) — Packet",
+					optionC:       "Tầng 2 (Data Link) — Frame",
+					optionD:       "Tầng 7 (Application) — Data",
 					correctOption: "A",
+					explanation:   "Trên sơ đồ OSI, Layer 4 (Transport) chứa hai giao thức TCP và UDP với đơn vị dữ liệu (PDU) là Segment.",
+					mediaURL:      "/brand/q-osi-diagram.png",
+					mediaType:     MediaTypeImage,
 					points:        1.5,
 				},
 				{
-					prompt:        "Thuộc tính CSS nào giúp căn giữa cả chiều ngang và dọc trong Flexbox?",
-					optionA:       "text-align: center; vertical-align: middle;",
-					optionB:       "justify-content: center; align-items: center;",
-					optionC:       "float: center; display: block;",
-					optionD:       "position: center; margin: 0;",
-					correctOption: "B",
+					questionType:  QuestionTypeTrueFalse,
+					prompt:        "Nhận định sau Đúng hay Sai: Cơ chế CORS (Cross-Origin Resource Sharing) được thực thi trực tiếp bởi trình duyệt web để kiểm soát lời gọi API khác nguồn gốc.",
+					optionA:       "Đúng",
+					optionB:       "Sai",
+					correctOption: "A",
+					explanation:   "Đúng. CORS là cơ chế bảo mật phía trình duyệt (Browser) dựa trên các header Access-Control-Allow-* do máy chủ phản hồi.",
 					points:        1.0,
 				},
 				{
-					prompt:        "Trong REST API, mã trạng thái HTTP 429 có ý nghĩa gì?",
-					optionA:       "Too Many Requests — vượt quá giới hạn tần suất gọi API",
-					optionB:       "Payload Too Large — dữ liệu gửi lên quá lớn",
-					optionC:       "Gateway Timeout — quá thời gian chờ phản hồi",
-					optionD:       "Not Acceptable — định dạng không được hỗ trợ",
-					correctOption: "A",
+					questionType:  QuestionTypeMultiple,
+					prompt:        "Chọn TẤT CẢ các mã trạng thái HTTP thuộc nhóm lỗi từ phía Client (4xx) dưới đây:",
+					optionA:       "401 Unauthorized (Chưa xác thực)",
+					optionB:       "204 No Content (Thành công không có nội dung)",
+					optionC:       "429 Too Many Requests (Vượt giới hạn tần suất)",
+					optionD:       "502 Bad Gateway (Lỗi cổng trung gian máy chủ)",
+					correctOption: "A,C",
+					explanation:   "Nhóm 4xx biểu thị lỗi từ phía Client: 401 (chưa xác thực) và 429 (vượt rate-limit). 204 là nhóm 2xx (thành công), 502 là nhóm 5xx (lỗi server).",
 					points:        1.5,
 				},
 				{
-					prompt:        "Thẻ ngữ nghĩa (semantic tag) nào trong HTML5 đại diện cho thanh điều hướng chính?",
+					questionType:  QuestionTypeSingle,
+					prompt:        "[Audio mẫu kiểm tra âm thanh] Nghe đoạn tín hiệu 4 nốt nhạc tăng dần đính kèm và cho biết: trong HTML5, thẻ ngữ nghĩa nào đại diện cho thanh điều hướng chính của trang web?",
 					optionA:       "<section>",
 					optionB:       "<aside>",
 					optionC:       "<nav>",
 					optionD:       "<article>",
 					correctOption: "C",
+					explanation:   "Thẻ `<nav>` trong HTML5 đánh dấu khu vực chứa các liên kết điều hướng chính, hỗ trợ tốt cho trình đọc màn hình và SEO.",
+					mediaURL:      "/brand/q-listening-sample.wav",
+					mediaType:     MediaTypeAudio,
 					points:        1.5,
 				},
 			},
@@ -974,57 +999,71 @@ func SeedDemoShowcaseData(db *gorm.DB, primaryTeacherEmail ...string) {
 			status:      "published",
 			questions: []seedQuestionSpec{
 				{
+					questionType:  QuestionTypeSingle,
 					prompt:        "Thiết bị mạng nào hoạt động chủ yếu ở tầng 3 (Network Layer) của mô hình OSI?",
 					optionA:       "Hub",
 					optionB:       "Repeater",
 					optionC:       "Router",
 					optionD:       "Cable",
 					correctOption: "C",
+					explanation:   "Router định tuyến gói tin (Packet) dựa trên địa chỉ IP ở tầng 3 (Network Layer). Hub và Repeater hoạt động ở tầng 1 (Physical).",
+					mediaURL:      "/brand/q-osi-diagram.png",
+					mediaType:     MediaTypeImage,
 					points:        1.0,
 				},
 				{
+					questionType:  QuestionTypeSingle,
 					prompt:        "Địa chỉ IPv4 có độ dài bao nhiêu bit?",
 					optionA:       "16 bit",
 					optionB:       "32 bit",
 					optionC:       "64 bit",
 					optionD:       "128 bit",
 					correctOption: "B",
+					explanation:   "IPv4 gồm 4 octet (mỗi octet 8 bit) = 32 bit, biểu diễn dưới dạng thập phân chấm như 192.168.1.1 (IPv6 là 128 bit).",
 					points:        1.0,
 				},
 				{
+					questionType:  QuestionTypeSingle,
 					prompt:        "Quá trình bắt tay 3 bước (3-way handshake) của TCP gồm các cờ nào theo đúng thứ tự?",
 					optionA:       "SYN → SYN-ACK → ACK",
 					optionB:       "ACK → SYN → FIN",
 					optionC:       "SYN → FIN → ACK",
 					optionD:       "RST → SYN → ACK",
 					correctOption: "A",
+					explanation:   "Client gửi SYN yêu cầu kết nối → Server trả lời SYN-ACK → Client xác nhận ACK để thiết lập phiên TCP tin cậy.",
 					points:        2.0,
 				},
 				{
+					questionType:  QuestionTypeSingle,
 					prompt:        "Giao thức nào dùng để cấp phát địa chỉ IP động tự động cho các máy trong mạng LAN?",
 					optionA:       "DNS",
 					optionB:       "DHCP",
 					optionC:       "FTP",
 					optionD:       "SNMP",
 					correctOption: "B",
+					explanation:   "DHCP (Dynamic Host Configuration Protocol) tự động cấp IP, Subnet Mask, Default Gateway và DNS cho thiết bị mới tham gia mạng.",
 					points:        2.0,
 				},
 				{
+					questionType:  QuestionTypeSingle,
 					prompt:        "Địa chỉ loopback chuẩn của IPv4 để kiểm tra ngăn xếp mạng nội bộ là gì?",
 					optionA:       "192.168.1.1",
 					optionB:       "10.0.0.1",
 					optionC:       "127.0.0.1",
 					optionD:       "255.255.255.0",
 					correctOption: "C",
+					explanation:   "Dải 127.0.0.0/8 (phổ biến nhất là 127.0.0.1 / localhost) luôn quay vòng về chính card mạng ảo của máy cục bộ.",
 					points:        2.0,
 				},
 				{
+					questionType:  QuestionTypeSingle,
 					prompt:        "Lệnh ping sử dụng giao thức nào ở tầng mạng để kiểm tra kết nối?",
 					optionA:       "ARP",
 					optionB:       "ICMP",
 					optionC:       "BGP",
 					optionD:       "SMTP",
 					correctOption: "B",
+					explanation:   "Ping gửi gói tin ICMP Echo Request và đo thời gian nhận lại ICMP Echo Reply (RTT).",
 					points:        2.0,
 				},
 			},
@@ -1253,6 +1292,7 @@ func SeedDemoShowcaseData(db *gorm.DB, primaryTeacherEmail ...string) {
 					optionC:       "Sắp xếp chuỗi từ điển",
 					optionD:       "Kiểm tra số nguyên tố",
 					correctOption: "A",
+					explanation:   "Kruskal sắp xếp các cạnh theo trọng số tăng dần và dùng cấu trúc Disjoint Set Union (DSU) để xây dựng cây khung nhỏ nhất (MST).",
 					points:        1.0,
 				},
 				{
@@ -1828,7 +1868,7 @@ func SeedDemoShowcaseData(db *gorm.DB, primaryTeacherEmail ...string) {
 			studentEmail:   "student11@test.com",
 			violationCount: 0,
 			submittedAgo:   101 * time.Hour,
-			choices:        []string{"A", "B", "B", "B", "B", "A", "A", "A", "B", "B"}, // 9/10 (9.0 - A+)
+			choices:        []string{"A", "B", "B", "B", "B", "A", "A", "B", "B", "A"}, // 9/10 (9.0 - A+)
 		},
 		{
 			examCode:       "DSA-CK",
@@ -2618,6 +2658,8 @@ func SeedDemoShowcaseData(db *gorm.DB, primaryTeacherEmail ...string) {
 		ensureQuestionBankItem(db, item)
 	}
 
+	seedExtendedShowcaseData(db, adminEmail, users, classrooms, seededExams, now)
+
 	slog.Info(
 		"Demo showcase dataset ready",
 		slog.Int("users", len(users)),
@@ -2781,21 +2823,30 @@ func ensureDemoExam(db *gorm.DB, spec seedExamSpec, teacherID uint, classroomID 
 			}
 			pubAt = &t
 		}
+		shuffleQ := true
+		if spec.shuffleQuestions != nil {
+			shuffleQ = *spec.shuffleQuestions
+		}
 		exam = Exam{
-			TeacherID:      teacherID,
-			ClassroomID:    classroomID,
-			ExamCode:       spec.examCode,
-			Title:          spec.title,
-			Description:    spec.description,
-			Duration:       spec.duration,
-			StartTime:      now.Add(spec.startOffset),
-			EndTime:        now.Add(spec.endOffset),
-			PublishedAt:    pubAt,
-			Status:         spec.status,
-			AccessPassword: spec.accessPassword,
+			TeacherID:        teacherID,
+			ClassroomID:      classroomID,
+			ExamCode:         spec.examCode,
+			Title:            spec.title,
+			Description:      spec.description,
+			Duration:         spec.duration,
+			StartTime:        now.Add(spec.startOffset),
+			EndTime:          now.Add(spec.endOffset),
+			PublishedAt:      pubAt,
+			Status:           spec.status,
+			AccessPassword:   spec.accessPassword,
+			ShuffleQuestions: shuffleQ,
 		}
 		if err := db.Create(&exam).Error; err != nil {
 			return Exam{}, err
+		}
+		if !shuffleQ {
+			_ = db.Model(&exam).Update("shuffle_questions", false).Error
+			exam.ShuffleQuestions = false
 		}
 	} else if spec.examCode == "IT2026" && exam.DeletedAt.Valid {
 		db.Unscoped().Model(&exam).Updates(map[string]interface{}{
@@ -2815,12 +2866,16 @@ func ensureDemoExam(db *gorm.DB, spec seedExamSpec, teacherID uint, classroomID 
 				questions = append(questions, Question{
 					ExamID:        exam.ID,
 					SortOrder:     idx + 1,
+					QuestionType:  SafeQuestionType(qs.questionType),
 					Prompt:        qs.prompt,
 					OptionA:       qs.optionA,
 					OptionB:       qs.optionB,
 					OptionC:       qs.optionC,
 					OptionD:       qs.optionD,
 					CorrectOption: qs.correctOption,
+					Explanation:   qs.explanation,
+					MediaURL:      qs.mediaURL,
+					MediaType:     qs.mediaType,
 					Points:        qs.points,
 				})
 			}
@@ -2866,10 +2921,24 @@ func ensureCompletedDemoAttempt(db *gorm.DB, exam Exam, studentID uint, spec see
 	for i, q := range questions {
 		var chosen *string
 		if i < len(spec.choices) && spec.choices[i] != "" {
-			c := strings.ToUpper(strings.TrimSpace(spec.choices[i]))
-			chosen = &c
+			qType := SafeQuestionType(q.QuestionType)
+			if canon, ok := NormalizeOptionSelection(qType, spec.choices[i]); ok {
+				chosen = &canon
+			} else {
+				c := strings.ToUpper(strings.TrimSpace(spec.choices[i]))
+				chosen = &c
+			}
 		}
-		isCorrect := chosen != nil && *chosen == strings.ToUpper(q.CorrectOption)
+		isCorrect := false
+		if chosen != nil {
+			qType := SafeQuestionType(q.QuestionType)
+			normCorrect, okC := NormalizeOptionSelection(qType, q.CorrectOption)
+			if okC {
+				isCorrect = *chosen == normCorrect
+			} else {
+				isCorrect = strings.EqualFold(*chosen, strings.TrimSpace(q.CorrectOption))
+			}
+		}
 		pts := 0.0
 		if isCorrect {
 			pts = q.Points

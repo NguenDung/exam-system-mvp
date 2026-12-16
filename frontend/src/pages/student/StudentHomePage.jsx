@@ -51,10 +51,9 @@ function resolveEffectiveAttemptStatus(rawAttemptStatus, attemptObj, examObj, li
 
 export default function StudentHomePage() {
   const { user } = useAuth();
-  const { lang, locale, tr } = useLanguage();
+  const { lang, locale, tr, resolveMessage } = useLanguage();
   const navigate = useNavigate();
 
-  const resolveMessage = (msg) => (msg && typeof msg === 'object' ? tr(msg.vi, msg.en) : msg);
   const newsSlides = useMemo(() => getCmcNewsSlides(lang), [lang]);
 
   const [quickMode, setQuickMode] = useState('exam'); // 'exam' | 'class'

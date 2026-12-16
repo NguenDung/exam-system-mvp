@@ -96,6 +96,7 @@ func (h *ExamHandler) TeacherCloneExam(c *gin.Context) {
 // @Security BearerAuth
 // @Param page query int false "Trang (mặc định 1)"
 // @Param page_size query int false "Số dòng mỗi trang (mặc định 20, tối đa 100)"
+// @Param scope query string false "Phạm vi: mine (mặc định) hoặc department (mẫu chia sẻ cùng Khoa)"
 // @Success 200 {object} dto.ExamsListResponse
 // @Failure 400 {object} dto.ErrorResponse
 // @Router /api/teacher/exams [get]
@@ -103,14 +104,14 @@ func (h *ExamHandler) TeacherListExams(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
 	teacherID := teacherIDVal.(uint)
 
-	var query dto.PaginationQuery
+	var query dto.TeacherExamsListQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
 		response.ValidationError(c, err)
 		return
 	}
 	query.Normalize(20)
 
-	exams, total, err := h.examService.ListExams(c.Request.Context(), teacherID, query)
+	exams, total, dept, err := h.examService.ListExams(c.Request.Context(), teacherID, query)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -118,6 +119,7 @@ func (h *ExamHandler) TeacherListExams(c *gin.Context) {
 
 	response.OK(c, dto.ExamsListResponse{
 		Exams:      exams,
+		Department: dept,
 		Pagination: dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
 	})
 }
@@ -244,6 +246,49 @@ func (h *ExamHandler) TeacherPublishExam(c *gin.Context) {
 
 	response.OK(c, dto.ExamEnvelope{
 		Message: response.T(c, "msg.exam.published"),
+		Exam:    exam,
+	})
+}
+
+// TeacherSetExamShared godoc
+// @Summary Bật hoặc tắt chia sẻ mẫu đề thi cho giảng viên cùng Khoa
+// @Tags Teacher Exams
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID đề thi"
+// @Param request body dto.SetShareRequest true "Trạng thái chia sẻ"
+// @Success 200 {object} dto.ExamEnvelope
+// @Failure 400 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/exams/{id}/share [patch]
+func (h *ExamHandler) TeacherSetExamShared(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	examID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	var req dto.SetShareRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+
+	exam, err := h.examService.SetExamShared(c.Request.Context(), teacherID, examID, req.IsShared)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	msgKey := "msg.exam.unshared"
+	if exam.IsShared {
+		msgKey = "msg.exam.shared"
+	}
+	response.OK(c, dto.ExamEnvelope{
+		Message: response.T(c, msgKey),
 		Exam:    exam,
 	})
 }
@@ -604,6 +649,43 @@ func (h *ExamHandler) TeacherCopyQuestionsToExam(c *gin.Context) {
 	})
 }
 
+// TeacherRandomDrawQuestions godoc
+// @Summary Rút câu hỏi ngẫu nhiên theo ma trận độ khó từ Kho câu hỏi vào đề nháp
+// @Tags Teacher Questions
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID đề thi đích (phải ở trạng thái nháp)"
+// @Param request body dto.RandomDrawQuestionsRequest true "Ma trận rút câu hỏi ngẫu nhiên"
+// @Success 201 {object} dto.RandomDrawQuestionsResponse
+// @Failure 400 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Failure 409 {object} dto.ErrorResponse
+// @Router /api/teacher/exams/{id}/questions/random-draw [post]
+func (h *ExamHandler) TeacherRandomDrawQuestions(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	examID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	var req dto.RandomDrawQuestionsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+
+	res, err := h.examService.RandomDrawQuestions(c.Request.Context(), teacherID, examID, req)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+	res.Message = response.T(c, "msg.exam.random_draw_success")
+	response.Created(c, res)
+}
+
 // TeacherSaveExamQuestionsToBank godoc
 // @Summary Lưu toàn bộ hoặc một số câu hỏi của đề thi vào ngân hàng câu hỏi cá nhân
 // @Tags Teacher Question Bank
@@ -653,6 +735,7 @@ func (h *ExamHandler) TeacherSaveExamQuestionsToBank(c *gin.Context) {
 // @Param q query string false "Từ khóa tìm kiếm"
 // @Param category query string false "Lọc theo môn học / chủ đề"
 // @Param difficulty query string false "Lọc theo độ khó (easy|medium|hard)"
+// @Param scope query string false "Phạm vi: mine (mặc định), department (Kho chung cùng Khoa), all"
 // @Success 200 {object} dto.QuestionBankListResponse
 // @Failure 400 {object} dto.ErrorResponse
 // @Router /api/teacher/question-bank [get]
@@ -667,7 +750,7 @@ func (h *ExamHandler) TeacherListQuestionBank(c *gin.Context) {
 	}
 	query.Normalize(20)
 
-	items, total, categories, err := h.examService.ListQuestionBank(c.Request.Context(), teacherID, query)
+	items, total, categories, dept, err := h.examService.ListQuestionBank(c.Request.Context(), teacherID, query)
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -676,6 +759,7 @@ func (h *ExamHandler) TeacherListQuestionBank(c *gin.Context) {
 	response.OK(c, dto.QuestionBankListResponse{
 		Items:      items,
 		Categories: categories,
+		Department: dept,
 		Pagination: dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
 	})
 }
@@ -781,6 +865,50 @@ func (h *ExamHandler) TeacherUpdateQuestionBankItem(c *gin.Context) {
 
 	response.OK(c, dto.QuestionBankItemEnvelope{
 		Message: response.T(c, "msg.exam.bank_item_updated"),
+		Item:    item,
+	})
+}
+
+// TeacherSetQuestionBankItemShared godoc
+// @Summary Bật hoặc tắt chia sẻ câu hỏi trong Kho cho giảng viên cùng Khoa
+// @Tags Teacher Question Bank
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID câu hỏi trong ngân hàng"
+// @Param request body dto.SetShareRequest true "Trạng thái chia sẻ"
+// @Success 200 {object} dto.QuestionBankItemEnvelope
+// @Failure 400 {object} dto.ErrorResponse
+// @Failure 403 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/question-bank/{id}/share [patch]
+func (h *ExamHandler) TeacherSetQuestionBankItemShared(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	itemID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	var req dto.SetShareRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+
+	item, err := h.examService.SetQuestionBankItemShared(c.Request.Context(), teacherID, itemID, req.IsShared)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	msgKey := "msg.exam.bank_item_unshared"
+	if item.IsShared {
+		msgKey = "msg.exam.bank_item_shared"
+	}
+	response.OK(c, dto.QuestionBankItemEnvelope{
+		Message: response.T(c, msgKey),
 		Item:    item,
 	})
 }

@@ -160,16 +160,6 @@
   }
 }
 
-@keyframes cmcRingGlow {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(0, 159, 227, 0.45);
-  }
-  50% {
-    box-shadow: 0 0 0 7px rgba(0, 159, 227, 0);
-  }
-}
-
 @layer base {
   * {
     box-sizing: border-box;
@@ -361,9 +351,6 @@
     background-size: 200% 200%;
     animation: cmcGradientShift 12s ease infinite;
   }
-  .animate-cmc-ring {
-    animation: cmcRingGlow 2.8s ease-in-out infinite;
-  }
   .cmc-spotlight-layer {
     background: radial-gradient(
       420px circle at var(--mx, 50%) var(--my, 50%),
@@ -414,9 +401,6 @@
   .btn-success {
     @apply btn bg-emerald-600 text-white hover:bg-emerald-700 focus:ring-emerald-500 active:scale-[0.98] shadow-sm shadow-emerald-600/20;
   }
-  .btn-lg {
-    @apply px-5 py-2.5 text-base;
-  }
   .btn-sm {
     @apply px-3 py-1.5 text-xs;
   }
@@ -450,21 +434,6 @@
   .card {
     @apply bg-white rounded-2xl shadow-sm ring-1 ring-[#0055B8]/[0.05] border border-slate-200/80 p-5 sm:p-6 dark:bg-[#0B1628] dark:border-[#182A46] dark:ring-white/[0.04] dark:shadow-none;
   }
-  .badge {
-    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border;
-  }
-  .badge-draft {
-    @apply badge bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60;
-  }
-  .badge-published {
-    @apply badge bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60;
-  }
-  .badge-completed {
-    @apply badge bg-cmc-50 text-cmc-700 border-cmc-200 dark:bg-cmc-900/50 dark:text-cmc-300 dark:border-cmc-700/60;
-  }
-  .badge-in_progress {
-    @apply badge bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-800/60;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -476,8 +445,7 @@
   .animate-cmc-float,
   .animate-cmc-particle,
   .animate-cmc-scan,
-  .animate-cmc-gradient,
-  .animate-cmc-ring {
+  .animate-cmc-gradient {
     animation: none !important;
   }
 }

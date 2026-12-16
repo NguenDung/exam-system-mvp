@@ -13,6 +13,7 @@ import (
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
+	"exam-system-mvp/validator"
 
 	"gorm.io/gorm"
 )
@@ -25,7 +26,6 @@ var (
 	ErrStudentNotEnrolled    = apperror.ErrStudentNotEnrolled
 	ErrStudentNotFound       = apperror.ErrStudentNotFound
 	ErrStudentAlreadyInClass = apperror.ErrStudentAlreadyInClass
-	ErrStudentNotInClass     = apperror.ErrStudentNotInClass
 	ErrEmptyClassName        = apperror.ErrEmptyClassName
 	ErrEmptyClassCode        = apperror.ErrEmptyClassCode
 	ErrMissingStudentParam   = apperror.ErrMissingStudentParam
@@ -49,6 +49,7 @@ type ClassroomService interface {
 	CreateAnnouncement(ctx context.Context, teacherID, classID uint, req dto.CreateAnnouncementRequest) (*dto.ClassAnnouncementItem, error)
 	UpdateAnnouncement(ctx context.Context, teacherID, classID, announcementID uint, req dto.UpdateAnnouncementRequest) (*dto.ClassAnnouncementItem, error)
 	DeleteAnnouncement(ctx context.Context, teacherID, classID, announcementID uint) error
+	GetAnnouncementAttachment(ctx context.Context, userID uint, role string, classID, announcementID uint) (storedPath string, fileName string, err error)
 }
 
 type classroomService struct {
@@ -453,7 +454,7 @@ func (s *classroomService) ListClasses(ctx context.Context, userID uint, role st
 	} else {
 		classes, total, err = s.classRepo.FindEnrolledByStudentIDPaginated(ctx, userID, query.Page, query.EffectivePageSize())
 		if err == nil {
-			pendingRaw, _ = s.classRepo.FindPendingByStudentID(ctx, userID)
+			pendingRaw, err = s.classRepo.FindPendingByStudentID(ctx, userID)
 		}
 	}
 	if err != nil {
@@ -476,11 +477,17 @@ func (s *classroomService) ListClasses(ctx context.Context, userID uint, role st
 	if err != nil {
 		return nil, nil, 0, fmt.Errorf("failed to count classroom exams: %w", err)
 	}
-	annCounts, _ := s.classRepo.CountAnnouncementsByClassIDs(ctx, classIDs)
+	annCounts, err := s.classRepo.CountAnnouncementsByClassIDs(ctx, classIDs)
+	if err != nil {
+		return nil, nil, 0, fmt.Errorf("failed to count classroom announcements: %w", err)
+	}
 
 	var pendingCounts map[uint]int64
 	if role == models.RoleTeacher {
-		pendingCounts, _ = s.classRepo.CountPendingMembersByClassIDs(ctx, classIDs)
+		pendingCounts, err = s.classRepo.CountPendingMembersByClassIDs(ctx, classIDs)
+		if err != nil {
+			return nil, nil, 0, fmt.Errorf("failed to count pending classroom members: %w", err)
+		}
 	}
 
 	items := make([]dto.ClassListItem, 0, len(classes))
@@ -547,17 +554,20 @@ func mapMemberInfo(m models.ClassroomMember) dto.MemberInfo {
 
 func mapAnnouncementItem(a models.ClassAnnouncement) dto.ClassAnnouncementItem {
 	return dto.ClassAnnouncementItem{
-		ID:               a.ID,
-		ClassroomID:      a.ClassroomID,
-		TeacherID:        a.TeacherID,
-		TeacherName:      a.Teacher.FullName,
-		TeacherAvatarURL: a.Teacher.AvatarURL,
-		Title:            a.Title,
-		Content:          a.Content,
-		AttachmentURL:    a.AttachmentURL,
-		IsPinned:         a.IsPinned,
-		CreatedAt:        a.CreatedAt,
-		UpdatedAt:        a.UpdatedAt,
+		ID:                 a.ID,
+		ClassroomID:        a.ClassroomID,
+		TeacherID:          a.TeacherID,
+		TeacherName:        a.Teacher.FullName,
+		TeacherAvatarURL:   a.Teacher.AvatarURL,
+		Title:              a.Title,
+		Content:            a.Content,
+		AttachmentURL:      a.AttachmentURL,
+		AttachmentFileName: a.AttachmentFileName,
+		AttachmentFileSize: a.AttachmentFileSize,
+		HasAttachmentFile:  strings.TrimSpace(a.AttachmentFilePath) != "",
+		IsPinned:           a.IsPinned,
+		CreatedAt:          a.CreatedAt,
+		UpdatedAt:          a.UpdatedAt,
 	}
 }
 
@@ -608,15 +618,18 @@ func (s *classroomService) GetClassDetail(ctx context.Context, userID uint, role
 		}
 	}
 
-	rawAnnouncements, _ := s.classRepo.ListAnnouncements(ctx, classID)
+	rawAnnouncements, err := s.classRepo.ListAnnouncements(ctx, classID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load classroom announcements: %w", err)
+	}
 	announcements := make([]dto.ClassAnnouncementItem, 0, len(rawAnnouncements))
 	for _, a := range rawAnnouncements {
 		announcements = append(announcements, mapAnnouncementItem(a))
 	}
 
 	exams, err := s.classRepo.GetClassExams(ctx, classID)
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		exams = []models.Exam{}
+	if err != nil {
+		return nil, fmt.Errorf("failed to load classroom exams: %w", err)
 	}
 	if role != models.RoleTeacher {
 		publishedExams := make([]models.Exam, 0, len(exams))
@@ -677,8 +690,8 @@ func (s *classroomService) GetClassGradebook(ctx context.Context, teacherID, cla
 	}
 
 	exams, err := s.classRepo.GetClassExams(ctx, classID)
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		exams = []models.Exam{}
+	if err != nil {
+		return nil, fmt.Errorf("failed to load classroom exams: %w", err)
 	}
 
 	examIDs := make([]uint, 0, len(exams))
@@ -687,7 +700,7 @@ func (s *classroomService) GetClassGradebook(ctx context.Context, teacherID, cla
 	}
 	maxPointsMap, err := s.classRepo.GetExamMaxPoints(ctx, examIDs)
 	if err != nil {
-		maxPointsMap = make(map[uint]float64)
+		return nil, fmt.Errorf("failed to compute exam max points: %w", err)
 	}
 
 	gradebookExams := make([]dto.ClassGradebookExam, 0, len(exams))
@@ -706,7 +719,7 @@ func (s *classroomService) GetClassGradebook(ctx context.Context, teacherID, cla
 
 	attempts, err := s.classRepo.GetClassAttempts(ctx, examIDs)
 	if err != nil {
-		attempts = []models.ExamAttempt{}
+		return nil, fmt.Errorf("failed to load classroom attempts: %w", err)
 	}
 
 	attemptMap := make(map[uint]map[uint]models.ExamAttempt)
@@ -849,8 +862,7 @@ func isValidAttachmentURL(raw string) bool {
 	if raw == "" {
 		return true
 	}
-	lower := strings.ToLower(raw)
-	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
+	return validator.IsValidHTTPURL(raw)
 }
 
 func (s *classroomService) ListAnnouncements(ctx context.Context, userID uint, role string, classID uint) ([]dto.ClassAnnouncementItem, error) {
@@ -911,13 +923,31 @@ func (s *classroomService) CreateAnnouncement(ctx context.Context, teacherID, cl
 		return nil, apperror.ErrInvalidAttachmentURL
 	}
 
+	attFilePath := strings.ToLower(strings.TrimSpace(req.AttachmentFilePath))
+	attFileName := strings.TrimSpace(req.AttachmentFileName)
+	attFileSize := req.AttachmentFileSize
+	if attFilePath != "" {
+		if !models.IsSafeStoredFilename(attFilePath) {
+			return nil, apperror.ErrInvalidUploadFile
+		}
+		if attFileName == "" {
+			attFileName = attFilePath
+		}
+	} else {
+		attFileName = ""
+		attFileSize = 0
+	}
+
 	ann := models.ClassAnnouncement{
-		ClassroomID:   class.ID,
-		TeacherID:     teacherID,
-		Title:         title,
-		Content:       content,
-		AttachmentURL: attURL,
-		IsPinned:      req.IsPinned,
+		ClassroomID:        class.ID,
+		TeacherID:          teacherID,
+		Title:              title,
+		Content:            content,
+		AttachmentURL:      attURL,
+		AttachmentFilePath: attFilePath,
+		AttachmentFileName: attFileName,
+		AttachmentFileSize: attFileSize,
+		IsPinned:           req.IsPinned,
 	}
 	if err := s.classRepo.CreateAnnouncement(ctx, &ann); err != nil {
 		return nil, err
@@ -990,6 +1020,33 @@ func (s *classroomService) UpdateAnnouncement(ctx context.Context, teacherID, cl
 		}
 		updates["attachment_url"] = u
 	}
+	if req.ClearAttachmentFile != nil && *req.ClearAttachmentFile {
+		updates["attachment_file_path"] = ""
+		updates["attachment_file_name"] = ""
+		updates["attachment_file_size"] = int64(0)
+	} else if req.AttachmentFilePath != nil {
+		p := strings.ToLower(strings.TrimSpace(*req.AttachmentFilePath))
+		if p == "" {
+			updates["attachment_file_path"] = ""
+			updates["attachment_file_name"] = ""
+			updates["attachment_file_size"] = int64(0)
+		} else {
+			if !models.IsSafeStoredFilename(p) {
+				return nil, apperror.ErrInvalidUploadFile
+			}
+			name := p
+			if req.AttachmentFileName != nil && strings.TrimSpace(*req.AttachmentFileName) != "" {
+				name = strings.TrimSpace(*req.AttachmentFileName)
+			}
+			var size int64
+			if req.AttachmentFileSize != nil && *req.AttachmentFileSize > 0 {
+				size = *req.AttachmentFileSize
+			}
+			updates["attachment_file_path"] = p
+			updates["attachment_file_name"] = name
+			updates["attachment_file_size"] = size
+		}
+	}
 	if req.IsPinned != nil {
 		updates["is_pinned"] = *req.IsPinned
 	}
@@ -1028,4 +1085,45 @@ func (s *classroomService) DeleteAnnouncement(ctx context.Context, teacherID, cl
 		return apperror.ErrAnnouncementNotFound
 	}
 	return nil
+}
+
+func (s *classroomService) GetAnnouncementAttachment(ctx context.Context, userID uint, role string, classID, announcementID uint) (string, string, error) {
+	class, err := s.classRepo.FindByID(ctx, classID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", "", ErrClassroomNotFound
+		}
+		return "", "", err
+	}
+	if role == models.RoleTeacher {
+		if class.TeacherID != userID {
+			return "", "", ErrClassroomAccessDenied
+		}
+	} else {
+		member, err := s.classRepo.FindMember(ctx, classID, userID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return "", "", ErrStudentNotEnrolled
+			}
+			return "", "", err
+		}
+		if member == nil || member.Status != models.MemberStatusApproved {
+			return "", "", ErrStudentNotEnrolled
+		}
+	}
+
+	ann, err := s.classRepo.FindAnnouncementByID(ctx, announcementID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", "", apperror.ErrAnnouncementNotFound
+		}
+		return "", "", err
+	}
+	if ann.ClassroomID != classID {
+		return "", "", apperror.ErrAnnouncementNotFound
+	}
+	if strings.TrimSpace(ann.AttachmentFilePath) == "" {
+		return "", "", apperror.ErrAttachmentNotFound
+	}
+	return ann.AttachmentFilePath, ann.AttachmentFileName, nil
 }

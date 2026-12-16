@@ -4,280 +4,15 @@ import { useAuth } from '../../contexts/useAuth';
 import { useLanguage } from '../../contexts/useLanguage';
 import { teacherAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import { getServerNowMs } from '../../api/axios';
+import { useToast } from '../../hooks/useToast';
+import { getExamPhase, getExamLockState, useServerNow } from '../../utils/examTime';
 import Spinner from '../../components/Spinner';
+import ToastBanner from '../../components/ToastBanner';
+import EditExamModal from '../../components/EditExamModal';
 import PaginationBar from '../../components/PaginationBar';
 import CreateExamModal from '../../components/CreateExamModal';
 import { CmcHeroBanner } from '../../components/CmcBrand';
 import { getTimeGreeting } from '../../utils/classTheme';
-
-function toLocalDatetimeInputValue(isoString) {
-  if (!isoString) return '';
-  const d = new Date(isoString);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function getExamPhase(exam, nowMs) {
-  if (exam.status !== 'published') return 'draft';
-  const startMs = exam.start_time ? new Date(exam.start_time).getTime() : NaN;
-  const endMs = exam.end_time ? new Date(exam.end_time).getTime() : NaN;
-  if (!Number.isNaN(endMs) && nowMs > endMs) return 'ended';
-  if (!Number.isNaN(startMs) && nowMs < startMs) return 'upcoming';
-  return 'live';
-}
-
-function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
-  const { tr } = useLanguage();
-  const [nowMs, setNowMs] = useState(() => getServerNowMs());
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(getServerNowMs()), 5000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const hasAttempts = Number(exam.attempt_count || 0) > 0;
-  const isEnded =
-    exam.status === 'published' &&
-    Boolean(exam.end_time) &&
-    nowMs > new Date(exam.end_time).getTime();
-  const isLiveNow =
-    exam.status === 'published' &&
-    Boolean(exam.start_time) &&
-    Boolean(exam.end_time) &&
-    nowMs >= new Date(exam.start_time).getTime() &&
-    nowMs <= new Date(exam.end_time).getTime();
-  const isEditLocked = hasAttempts || isLiveNow || isEnded;
-  const lockReasonText = isEnded
-    ? tr(
-        'Đề thi đã kết thúc: toàn bộ thông tin đề thi đã bị khóa vĩnh viễn để bảo toàn kết quả và quyền xem lại bài thi của sinh viên. Hãy bấm "Dùng lại đề này" để mở ca thi mới.',
-        'This exam has ended: all settings are permanently locked to preserve results and student review records. Click "Reuse this exam" to open a new session.'
-      )
-    : hasAttempts
-      ? tr(
-          'Đề thi đã có sinh viên làm bài: toàn bộ thông tin đề thi đã bị khóa hoàn toàn để đảm bảo công bằng. Hãy bấm "Dùng lại đề này" để tạo ca thi mới.',
-          'Students have already attempted this exam: all settings are locked to ensure fairness. Click "Reuse this exam" to create a new session.'
-        )
-      : tr(
-          'Kỳ thi đang diễn ra: toàn bộ thông tin đề thi đã bị khóa hoàn toàn. Hãy bấm "Dùng lại đề này" nếu cần tạo ca thi mới.',
-          'This exam is currently live: all settings are locked. Click "Reuse this exam" if you need to create a new session.'
-        );
-
-  const [form, setForm] = useState({
-    title: exam.title || '',
-    description: exam.description || '',
-    duration: exam.duration || 30,
-    start_time: toLocalDatetimeInputValue(exam.start_time),
-    end_time: toLocalDatetimeInputValue(exam.end_time),
-    is_published: exam.status === 'published',
-    classroom_id: exam.classroom_id || '',
-    access_password: exam.access_password || '',
-  });
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
-    setForm((f) => ({ ...f, [name]: type === 'checkbox' ? checked : value }));
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (isEditLocked) {
-      setError(lockReasonText);
-      return;
-    }
-    if (form.start_time && form.end_time && new Date(form.end_time) <= new Date(form.start_time)) {
-      setError(tr('Thời gian kết thúc phải sau thời gian bắt đầu', 'End time must be after start time'));
-      return;
-    }
-    setLoading(true);
-    setError('');
-    try {
-      const payload = {
-        title: form.title,
-        description: form.description,
-      };
-
-      const parsedDuration = parseInt(form.duration, 10);
-      if (parsedDuration !== exam.duration) {
-        payload.duration = parsedDuration;
-      }
-
-      const initStart = toLocalDatetimeInputValue(exam.start_time);
-      if (form.start_time && form.start_time !== initStart) {
-        payload.start_time = new Date(form.start_time).toISOString();
-      }
-
-      const initEnd = toLocalDatetimeInputValue(exam.end_time);
-      if (form.end_time && form.end_time !== initEnd) {
-        payload.end_time = new Date(form.end_time).toISOString();
-      }
-
-      const nextStatus = form.is_published ? 'published' : 'draft';
-      if (nextStatus !== exam.status) {
-        payload.status = nextStatus;
-      }
-
-      const nextClassId = form.classroom_id ? parseInt(form.classroom_id, 10) : 0;
-      const prevClassId = exam.classroom_id || 0;
-      if (nextClassId !== prevClassId) {
-        payload.classroom_id = nextClassId;
-      }
-
-      const nextPwd = form.access_password.trim();
-      const prevPwd = (exam.access_password || '').trim();
-      if (nextPwd !== prevPwd) {
-        payload.access_password = nextPwd;
-      }
-
-      const { data } = await teacherAPI.updateExam(exam.id, payload);
-      onUpdated(data.exam);
-    } catch (err) {
-      setError(err.response?.data?.error || tr('Cập nhật đề thi không thành công', 'Failed to update exam'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
-        <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-slate-800">
-          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{tr('Chỉnh sửa thông tin đề thi', 'Edit Exam Details')}</h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
-        </div>
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          {isEditLocked && (
-            <div className="rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-900 dark:text-rose-200 leading-relaxed">
-              {lockReasonText}
-            </div>
-          )}
-          <div>
-            <label className="label">{tr('Tên đề thi / môn thi *', 'Exam / Course Title *')}</label>
-            <input
-              name="title"
-              value={form.title}
-              onChange={handleChange}
-              disabled={isEditLocked}
-              className="input disabled:opacity-60 disabled:cursor-not-allowed"
-              required
-            />
-          </div>
-          <div>
-            <label className="label">{tr('Mô tả kỳ thi', 'Exam Description')}</label>
-            <textarea
-              name="description"
-              rows={2}
-              value={form.description}
-              onChange={handleChange}
-              disabled={isEditLocked}
-              className="input resize-none disabled:opacity-60 disabled:cursor-not-allowed"
-            />
-          </div>
-          <div>
-            <label className="label">{tr('Áp dụng cho lớp học', 'Assign to Class')}</label>
-            <select
-              name="classroom_id"
-              value={form.classroom_id || ''}
-              onChange={handleChange}
-              disabled={isEditLocked}
-              className="input disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              <option value="">{tr('Công khai cho tất cả sinh viên', 'Public for all students')}</option>
-              {(classes || []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.code})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="label">{tr('Thời lượng làm bài (phút) *', 'Duration (minutes) *')}</label>
-            <input
-              name="duration"
-              type="number"
-              min="1"
-              max="720"
-              value={form.duration}
-              onChange={handleChange}
-              disabled={isEditLocked}
-              className="input disabled:opacity-60 disabled:cursor-not-allowed"
-              required
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="label">{tr('Thời gian mở đề *', 'Start Time *')}</label>
-              <input
-                name="start_time"
-                type="datetime-local"
-                value={form.start_time}
-                onChange={handleChange}
-                disabled={isEditLocked}
-                className="input disabled:opacity-60 disabled:cursor-not-allowed"
-                required
-              />
-            </div>
-            <div>
-              <label className="label">{tr('Thời gian đóng đề *', 'End Time *')}</label>
-              <input
-                name="end_time"
-                type="datetime-local"
-                value={form.end_time}
-                onChange={handleChange}
-                disabled={isEditLocked}
-                className="input disabled:opacity-60 disabled:cursor-not-allowed"
-                required
-              />
-            </div>
-          </div>
-          <div>
-            <label className="label">{tr('Mật khẩu phòng thi (tùy chọn)', 'Exam Room Password (optional)')}</label>
-            <input
-              name="access_password"
-              type="text"
-              maxLength={50}
-              value={form.access_password}
-              onChange={handleChange}
-              disabled={isEditLocked}
-              placeholder={tr('Để trống nếu không đặt / muốn gỡ mật khẩu', 'Leave empty for no password')}
-              className="input font-mono disabled:opacity-60 disabled:cursor-not-allowed"
-            />
-          </div>
-          <div className="flex items-center gap-2 pt-1">
-            <input
-              id="is_published"
-              name="is_published"
-              type="checkbox"
-              checked={form.is_published}
-              onChange={handleChange}
-              disabled={isEditLocked}
-              className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900 disabled:opacity-60 disabled:cursor-not-allowed"
-            />
-            <label htmlFor="is_published" className="text-sm font-medium text-slate-700 dark:text-slate-300">
-              {tr('Xuất bản đề thi (Cho phép sinh viên thi khi đến giờ mở đề)', 'Publish exam (allow students to enter when open)')}
-            </label>
-          </div>
-          {error && <p className="text-red-600 text-sm">{error}</p>}
-          <div className="flex justify-end gap-3 pt-2">
-            <button type="button" onClick={onClose} className="btn-secondary">{tr('Đóng', 'Close')}</button>
-            {isEditLocked ? (
-              onRequestClone ? (
-                <button type="button" onClick={() => onRequestClone(exam)} className="btn-primary">
-                  {tr('Dùng lại đề này', 'Reuse this exam')}
-                </button>
-              ) : null
-            ) : (
-              <button type="submit" disabled={loading} className="btn-primary">
-                {loading ? <Spinner size="sm" /> : null} {tr('Lưu thay đổi', 'Save Changes')}
-              </button>
-            )}
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
 
 export default function TeacherExamsPage() {
   const { user } = useAuth();
@@ -285,10 +20,14 @@ export default function TeacherExamsPage() {
   const [exams, setExams] = useState([]);
   const [allExamsForFilter, setAllExamsForFilter] = useState(null);
   const [classes, setClasses] = useState([]);
+  const [scope, setScope] = useState('mine'); // 'mine' | 'department'
+  const [department, setDepartment] = useState(user?.department || '');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, page_size: 20, total: 0, total_pages: 1 });
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState('');
+  const [togglingShareId, setTogglingShareId] = useState(null);
+  const { toast, showToast } = useToast(3500);
 
   // Filters
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'draft' | 'live' | 'upcoming' | 'ended'
@@ -303,13 +42,8 @@ export default function TeacherExamsPage() {
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [openMenuId, setOpenMenuId] = useState(null);
-  const [nowMs, setNowMs] = useState(() => getServerNowMs());
+  const [nowMs, setNowMs] = useServerNow(5000);
   const navigate = useNavigate();
-
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(getServerNowMs()), 5000);
-    return () => clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     const handleOutsideClick = () => setOpenMenuId(null);
@@ -330,42 +64,80 @@ export default function TeacherExamsPage() {
     return map;
   }, [classes]);
 
-  const fetchExams = useCallback(async (targetPage = page) => {
+  const userDepartment = user?.department || '';
+
+  const fetchExams = useCallback(async (targetPage = page, targetScope = scope) => {
     setFetchError('');
     setLoading(true);
     try {
-      const { data } = await teacherAPI.listExams({ page: targetPage, page_size: 20 });
+      const { data } = await teacherAPI.listExams({ page: targetPage, page_size: 20, scope: targetScope });
       setNowMs(getServerNowMs());
       setExams(data.exams || []);
+      setDepartment(data.department || userDepartment);
       setPagination(data.pagination || { page: targetPage, page_size: 20, total: (data.exams || []).length, total_pages: 1 });
     } catch (err) {
       setFetchError(err.response?.data?.error || tr('Không thể tải danh sách đề thi', 'Unable to load exams list'));
     } finally {
       setLoading(false);
     }
-  }, [page, tr]);
+  }, [page, scope, setNowMs, tr, userDepartment]);
 
   useEffect(() => {
     let active = true;
     Promise.resolve().then(() => {
       if (active) {
-        fetchExams(page);
+        fetchExams(page, scope);
       }
     });
     return () => {
       active = false;
     };
-  }, [fetchExams, page]);
+  }, [fetchExams, page, scope]);
 
-  const isFiltering = statusFilter !== 'all' || classFilter !== '' || searchQuery.trim() !== '';
+  const isDepartmentScope = scope === 'department';
+  const isFiltering = (!isDepartmentScope && (statusFilter !== 'all' || classFilter !== '')) || searchQuery.trim() !== '';
 
   useEffect(() => {
     if (isFiltering && pagination.total_pages > 1 && allExamsForFilter === null) {
-      fetchAllPages(teacherAPI.listExams, 'exams')
+      fetchAllPages(teacherAPI.listExams, 'exams', { scope })
         .then((list) => setAllExamsForFilter(list))
         .catch(() => {});
     }
-  }, [isFiltering, pagination.total_pages, allExamsForFilter]);
+  }, [isFiltering, pagination.total_pages, allExamsForFilter, scope]);
+
+  const handleSwitchScope = (nextScope) => {
+    if (nextScope === scope) return;
+    setScope(nextScope);
+    setPage(1);
+    setAllExamsForFilter(null);
+    setStatusFilter('all');
+    setClassFilter('');
+    setSearchQuery('');
+    setOpenMenuId(null);
+  };
+
+  const handleToggleShare = async (exam) => {
+    setTogglingShareId(exam.id);
+    setOpenMenuId(null);
+    try {
+      const { data } = await teacherAPI.setExamShared(exam.id, !exam.is_shared);
+      const updated = data.exam;
+      setExams((prev) => prev.map((e) => (e.id === updated.id ? { ...e, is_shared: updated.is_shared } : e)));
+      setAllExamsForFilter((prev) =>
+        prev ? prev.map((e) => (e.id === updated.id ? { ...e, is_shared: updated.is_shared } : e)) : prev
+      );
+      showToast(
+        data.message ||
+          (updated.is_shared
+            ? tr('Đã bật chia sẻ mẫu đề cho giảng viên cùng Khoa', 'Shared exam template with Faculty colleagues')
+            : tr('Đã tắt chia sẻ mẫu đề', 'Disabled exam sharing'))
+      );
+    } catch (err) {
+      showToast(err.response?.data?.error || tr('Không thể thay đổi trạng thái chia sẻ', 'Unable to update sharing status'), 'error');
+    } finally {
+      setTogglingShareId(null);
+    }
+  };
 
   const sourceList = isFiltering && allExamsForFilter ? allExamsForFilter : exams;
 
@@ -381,17 +153,20 @@ export default function TeacherExamsPage() {
   const displayedExams = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return sourceList.filter((ex) => {
-      if (statusFilter !== 'all' && getExamPhase(ex, nowMs) !== statusFilter) return false;
-      if (classFilter === 'public' && ex.classroom_id) return false;
-      if (classFilter && classFilter !== 'public' && String(ex.classroom_id || '') !== classFilter) return false;
+      if (!isDepartmentScope) {
+        if (statusFilter !== 'all' && getExamPhase(ex, nowMs) !== statusFilter) return false;
+        if (classFilter === 'public' && ex.classroom_id) return false;
+        if (classFilter && classFilter !== 'public' && String(ex.classroom_id || '') !== classFilter) return false;
+      }
       if (q) {
         const matchTitle = (ex.title || '').toLowerCase().includes(q);
         const matchCode = (ex.exam_code || '').toLowerCase().includes(q);
-        if (!matchTitle && !matchCode) return false;
+        const matchOwner = (ex.owner_name || '').toLowerCase().includes(q);
+        if (!matchTitle && !matchCode && !matchOwner) return false;
       }
       return true;
     });
-  }, [sourceList, statusFilter, classFilter, searchQuery, nowMs]);
+  }, [sourceList, isDepartmentScope, statusFilter, classFilter, searchQuery, nowMs]);
 
   const handleCreated = (exam) => {
     setShowCreateModal(false);
@@ -425,6 +200,8 @@ export default function TeacherExamsPage() {
 
   return (
     <div className="space-y-5">
+      <ToastBanner toast={toast} />
+
       {/* CMC / CUni Executive Teacher Hero Banner */}
       <CmcHeroBanner
         eyebrow={tr('MÃ TRƯỜNG: CMC · PHÂN HỆ GIẢNG VIÊN', 'SCHOOL CODE: CMC · FACULTY PORTAL')}
@@ -451,63 +228,120 @@ export default function TeacherExamsPage() {
         }
         stats={[
           {
-            label: tr('Tổng đề thi', 'Total Exams'),
+            label: isDepartmentScope ? tr('Mẫu đề cùng Khoa', 'Faculty Templates') : tr('Tổng đề thi', 'Total Exams'),
             value: isFiltering ? phaseCounts.all : pagination.total || phaseCounts.all,
-            sub: tr(`${classes.length} lớp học phần`, `${classes.length} classes`),
-            onClick: () => setStatusFilter('all'),
+            sub: isDepartmentScope
+              ? department || tr('Kho đề chung', 'Shared library')
+              : tr(`${classes.length} lớp học phần`, `${classes.length} classes`),
+            onClick: () => {
+              if (isDepartmentScope) handleSwitchScope('mine');
+              setStatusFilter('all');
+            },
           },
           {
             label: tr('Đang diễn ra', 'Live Now'),
-            value: phaseCounts.live,
+            value: isDepartmentScope ? '—' : phaseCounts.live,
             sub: tr('Ca thi đang mở', 'Active sessions'),
-            onClick: () => setStatusFilter('live'),
+            onClick: () => {
+              if (isDepartmentScope) handleSwitchScope('mine');
+              setStatusFilter('live');
+            },
           },
           {
             label: tr('Bản nháp', 'Drafts'),
-            value: phaseCounts.draft,
+            value: isDepartmentScope ? '—' : phaseCounts.draft,
             sub: tr('Chờ soạn & xuất bản', 'Pending publishing'),
-            onClick: () => setStatusFilter('draft'),
+            onClick: () => {
+              if (isDepartmentScope) handleSwitchScope('mine');
+              setStatusFilter('draft');
+            },
           },
         ]}
       />
 
-      {/* Filter & Search Bar */}
+      {/* Scope Switcher + Filter & Search Bar */}
       <div className="bg-white dark:bg-[#0B1628] rounded-2xl border border-slate-200/90 dark:border-[#182A46] p-3.5 shadow-sm space-y-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { id: 'all', label: tr('Tất cả', 'All') },
-            { id: 'draft', label: tr('Bản nháp', 'Draft') },
-            { id: 'live', label: tr('Đang diễn ra', 'Live') },
-            { id: 'upcoming', label: tr('Sắp mở', 'Upcoming') },
-            { id: 'ended', label: tr('Đã kết thúc', 'Ended') },
-          ].map((tab) => {
-            const count = phaseCounts[tab.id] || 0;
-            const active = statusFilter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setStatusFilter(tab.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 ${
-                  active
-                    ? 'bg-[#0055B8] text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-[#F0F8FF] hover:text-[#0055B8] dark:hover:bg-[#102038]'
-                }`}
-              >
-                <span>{tab.label}</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-[#182A46]">
+          <div className="inline-flex rounded-xl bg-slate-100 dark:bg-[#102038] p-1 gap-1">
+            <button
+              type="button"
+              onClick={() => handleSwitchScope('mine')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                !isDepartmentScope
+                  ? 'bg-white dark:bg-[#0055B8] text-[#0055B8] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              {tr('Đề thi của tôi', 'My Exams')}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchScope('department')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1.5 ${
+                isDepartmentScope
+                  ? 'bg-white dark:bg-[#0055B8] text-[#0055B8] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <span>{tr('Kho đề chung cùng Khoa', 'Faculty Shared Templates')}</span>
+            </button>
+          </div>
+          {department && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-50 text-[#0055B8] border border-[#CBE6FF] dark:bg-[#0E2444] dark:text-[#7CC9FF] dark:border-[#1E3B68]">
+              <span>{department}</span>
+            </span>
+          )}
+        </div>
+
+        {isDepartmentScope ? (
+          <div className="rounded-xl bg-sky-50/70 dark:bg-[#0E203C] border border-sky-200/80 dark:border-[#1B355B] px-3.5 py-2.5 text-xs text-sky-900 dark:text-sky-200">
+            {department
+              ? tr(
+                  `Các mẫu đề do giảng viên cùng ${department} bật chia sẻ. Bấm "Nhân bản về đề của tôi" để tạo bản nháp độc lập — mật khẩu phòng thi và điểm sinh viên của đồng nghiệp luôn được bảo mật.`,
+                  `Exam templates shared by colleagues in ${department}. Click "Clone to My Exams" to create an independent draft — colleagues' room passwords and student grades remain strictly private.`
+                )
+              : tr(
+                  'Tài khoản của bạn chưa khai báo Khoa / Bộ môn. Hãy cập nhật mục Khoa trong Hồ sơ cá nhân để dùng Kho đề chung cùng Khoa.',
+                  'Your profile does not have a Faculty set yet. Update your Faculty in Profile to browse shared templates.'
+                )}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'all', label: tr('Tất cả', 'All') },
+              { id: 'draft', label: tr('Bản nháp', 'Draft') },
+              { id: 'live', label: tr('Đang diễn ra', 'Live') },
+              { id: 'upcoming', label: tr('Sắp mở', 'Upcoming') },
+              { id: 'ended', label: tr('Đã kết thúc', 'Ended') },
+            ].map((tab) => {
+              const count = phaseCounts[tab.id] || 0;
+              const active = statusFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 ${
                     active
-                      ? 'bg-white/20 text-white'
-                      : 'bg-slate-100 dark:bg-[#13223A] text-slate-500 dark:text-slate-400'
+                      ? 'bg-[#0055B8] text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-[#F0F8FF] hover:text-[#0055B8] dark:hover:bg-[#102038]'
                   }`}
                 >
-                  {count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+                  <span>{tab.label}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                      active
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-100 dark:bg-[#13223A] text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
           <div className="relative flex-1">
@@ -524,23 +358,29 @@ export default function TeacherExamsPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={tr('Tìm nhanh theo tên đề thi hoặc mã đề...', 'Quick search by exam title or code...')}
+              placeholder={
+                isDepartmentScope
+                  ? tr('Tìm theo tên đề thi, mã đề hoặc tên giảng viên...', 'Search by exam title, code, or colleague name...')
+                  : tr('Tìm nhanh theo tên đề thi hoặc mã đề...', 'Quick search by exam title or code...')
+              }
               className="input pl-9 text-xs py-2"
             />
           </div>
-          <select
-            value={classFilter}
-            onChange={(e) => setClassFilter(e.target.value)}
-            className="input sm:w-56 text-xs py-2"
-          >
-            <option value="">{tr('Tất cả lớp học & công khai', 'All classes & public')}</option>
-            <option value="public">{tr('Đề công khai (không gán lớp)', 'Public exams (unassigned)')}</option>
-            {classes.map((c) => (
-              <option key={c.id} value={String(c.id)}>
-                {c.name} ({c.code})
-              </option>
-            ))}
-          </select>
+          {!isDepartmentScope && (
+            <select
+              value={classFilter}
+              onChange={(e) => setClassFilter(e.target.value)}
+              className="input sm:w-56 text-xs py-2"
+            >
+              <option value="">{tr('Tất cả lớp học & công khai', 'All classes & public')}</option>
+              <option value="public">{tr('Đề công khai (không gán lớp)', 'Public exams (unassigned)')}</option>
+              {classes.map((c) => (
+                <option key={c.id} value={String(c.id)}>
+                  {c.name} ({c.code})
+                </option>
+              ))}
+            </select>
+          )}
           {isFiltering && (
             <button
               type="button"
@@ -571,7 +411,11 @@ export default function TeacherExamsPage() {
           <p className="text-slate-700 dark:text-slate-200 font-semibold">
             {isFiltering
               ? tr('Không tìm thấy đề thi nào khớp bộ lọc', 'No exams match your filters')
-              : tr('Chưa có đề thi nào', 'No exams yet')}
+              : isDepartmentScope
+                ? department
+                  ? tr(`Chưa có mẫu đề nào được chia sẻ trong ${department}`, `No shared templates in ${department} yet`)
+                  : tr('Chưa thiết lập Khoa / Bộ môn', 'Faculty not configured')
+                : tr('Chưa có đề thi nào', 'No exams yet')}
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
             {isFiltering
@@ -579,10 +423,20 @@ export default function TeacherExamsPage() {
                   'Thử đổi trạng thái, chọn lại lớp học hoặc xóa từ khóa tìm kiếm.',
                   'Try switching status tabs, selecting a different class, or clearing your search.'
                 )
-              : tr(
-                  'Bắt đầu bằng cách tạo một đề thi mới — bạn có thể tự nhập câu hỏi hoặc lấy sẵn từ Kho câu hỏi.',
-                  'Start by creating a new exam — add questions manually or pull from your Question Bank.'
-                )}
+              : isDepartmentScope
+                ? department
+                  ? tr(
+                      'Khi giảng viên cùng Khoa bật "Chia sẻ cùng Khoa" trên một đề thi, mẫu đề đó sẽ xuất hiện tại đây để bạn nhân bản sử dụng.',
+                      'When colleagues in your Faculty enable "Share with Faculty" on an exam, it will appear here for you to clone.'
+                    )
+                  : tr(
+                      'Vào Hồ sơ cá nhân để điền Khoa / Bộ môn của bạn để kết nối Kho đề chung.',
+                      'Update your Faculty / Department in your Profile to connect with your Faculty template library.'
+                    )
+                : tr(
+                    'Bắt đầu bằng cách tạo một đề thi mới — bạn có thể tự nhập câu hỏi hoặc lấy sẵn từ Kho câu hỏi.',
+                    'Start by creating a new exam — add questions manually or pull from your Question Bank.'
+                  )}
           </p>
           <div className="pt-1 flex justify-center gap-2">
             {isFiltering ? (
@@ -597,6 +451,10 @@ export default function TeacherExamsPage() {
               >
                 {tr('Hiển thị tất cả đề', 'Show all exams')}
               </button>
+            ) : isDepartmentScope ? (
+              <button type="button" onClick={() => handleSwitchScope('mine')} className="btn-secondary">
+                {tr('Quay về Đề thi của tôi', 'Back to My Exams')}
+              </button>
             ) : (
               <button type="button" onClick={() => setShowCreateModal(true)} className="btn-primary">
                 {tr('+ Tạo đề thi đầu tiên', '+ Create First Exam')}
@@ -608,15 +466,67 @@ export default function TeacherExamsPage() {
         <>
           <div className="grid gap-3.5">
             {displayedExams.map((exam) => {
-              const isDraft = exam.status !== 'published';
-              const hasAttempts = Number(exam.attempt_count || 0) > 0;
-              const phase = getExamPhase(exam, nowMs);
-              const isEnded = phase === 'ended';
-              const isLiveNow = phase === 'live';
-              const isUpcoming = phase === 'upcoming';
-              const isEditLocked = hasAttempts || isLiveNow || isEnded;
-              const isDeleteLocked = hasAttempts || isLiveNow;
+              if (isDepartmentScope) {
+                return (
+                  <div
+                    key={exam.id}
+                    className="relative z-0 bg-white dark:bg-[#0B1628] rounded-2xl border border-slate-200/90 dark:border-[#182A46] border-l-4 border-l-teal-500 p-5 hover:border-teal-400 dark:hover:border-teal-500/70 hover:shadow-lg hover:shadow-teal-600/[0.08] shadow-sm transition-all duration-200"
+                  >
+                    <div className="flex items-start justify-between gap-4 flex-wrap">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-semibold text-slate-900 dark:text-slate-100 text-base truncate">
+                            {exam.title}
+                          </h3>
+                          <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold border bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-800">
+                            {tr('Mẫu chia sẻ cùng Khoa', 'Faculty Template')}
+                          </span>
+                          {exam.owner_name && (
+                            <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-sky-50 text-[#0055B8] dark:bg-[#102647] dark:text-[#7CC9FF]">
+                              {tr(`GV: ${exam.owner_name}`, `Instructor: ${exam.owner_name}`)}
+                            </span>
+                          )}
+                          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                            {tr(`${exam.question_count || 0} câu hỏi`, `${exam.question_count || 0} questions`)}
+                          </span>
+                        </div>
+                        {exam.description && (
+                          <p className="text-slate-600 dark:text-slate-400 text-sm mt-1 line-clamp-2">{exam.description}</p>
+                        )}
+                        <div className="flex items-center gap-4 mt-2.5 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
+                          <span>
+                            {tr('Mã gốc:', 'Template code:')}{' '}
+                            <code className="bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded font-mono font-bold text-slate-800 dark:text-slate-200">
+                              {exam.exam_code}
+                            </code>
+                          </span>
+                          <span>
+                            {tr('Thời lượng gợi ý:', 'Suggested duration:')}{' '}
+                            <strong>{tr(`${exam.duration} phút`, `${exam.duration} min`)}</strong>
+                          </span>
+                          {exam.owner_department && (
+                            <span>{exam.owner_department}</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setCloningExam(exam)}
+                          className="btn-primary btn-sm"
+                        >
+                          {tr('Nhân bản về đề của tôi', 'Clone to My Exams')}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+
+              const { isDraft, hasAttempts, isEnded, isLiveNow, isUpcoming, isEditLocked, isDeleteLocked } = getExamLockState(exam, nowMs);
               const assignedClass = exam.classroom_id ? classMap.get(exam.classroom_id) : null;
+              const isMenuOpen = openMenuId === exam.id;
 
               const editLockReason = isEnded
                 ? tr('Đề đã kết thúc', 'Exam ended')
@@ -642,7 +552,7 @@ export default function TeacherExamsPage() {
               return (
                 <div
                   key={exam.id}
-                  className={`bg-white dark:bg-[#0B1628] rounded-2xl border border-slate-200/90 dark:border-[#182A46] border-l-4 ${stripeClass} p-5 hover:border-[#7CC9FF] dark:hover:border-[#009FE3]/60 hover:shadow-lg hover:shadow-[#0055B8]/[0.08] hover:-translate-y-0.5 shadow-sm transition-all duration-200`}
+                  className={`relative ${isMenuOpen ? 'z-30' : 'z-0 hover:-translate-y-0.5'} bg-white dark:bg-[#0B1628] rounded-2xl border border-slate-200/90 dark:border-[#182A46] border-l-4 ${stripeClass} p-5 hover:border-[#7CC9FF] dark:hover:border-[#009FE3]/60 hover:shadow-lg hover:shadow-[#0055B8]/[0.08] shadow-sm transition-all duration-200`}
                 >
                   <div className="flex items-start justify-between gap-4 flex-wrap">
                     <div
@@ -679,6 +589,11 @@ export default function TeacherExamsPage() {
                               ? tr(`Lớp #${exam.classroom_id}`, `Class #${exam.classroom_id}`)
                               : tr('Công khai', 'Public')}
                         </span>
+                        {exam.is_shared && (
+                          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-teal-50 text-teal-700 border border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-800">
+                            {tr('Chia sẻ Khoa', 'Shared w/ Faculty')}
+                          </span>
+                        )}
                         {Number(exam.attempt_count || 0) > 0 && (
                           <span className="px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                             {tr(`${exam.attempt_count} lượt thi`, `${exam.attempt_count} attempts`)}
@@ -695,6 +610,11 @@ export default function TeacherExamsPage() {
                             {exam.exam_code}
                           </code>
                         </span>
+                        {Number(exam.question_count || 0) > 0 && (
+                          <span>
+                            <strong>{exam.question_count}</strong> {tr('câu hỏi', 'Qs')}
+                          </span>
+                        )}
                         <span>
                           {tr('Thời lượng:', 'Duration:')}{' '}
                           <strong>{tr(`${exam.duration} phút`, `${exam.duration} min`)}</strong>
@@ -746,8 +666,8 @@ export default function TeacherExamsPage() {
                         >
                           ⋯
                         </button>
-                        {openMenuId === exam.id && (
-                          <div className="absolute right-0 mt-1.5 w-64 rounded-xl bg-white dark:bg-[#0D1E38] border border-slate-200 dark:border-[#243B5E] shadow-xl py-1.5 z-30 text-xs">
+                        {isMenuOpen && (
+                          <div className="absolute right-0 mt-1.5 w-64 rounded-xl bg-white dark:bg-[#0D1E38] border border-slate-200 dark:border-[#243B5E] shadow-2xl py-1.5 z-50 text-xs">
                             <button
                               type="button"
                               onClick={() => {
@@ -767,6 +687,16 @@ export default function TeacherExamsPage() {
                               className="w-full text-left px-3.5 py-2 hover:bg-[#F0F8FF] dark:hover:bg-[#152B4F] text-slate-700 dark:text-slate-100 font-medium"
                             >
                               {tr('Thống kê & bảng điểm', 'Analytics & scoreboard')}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={togglingShareId === exam.id}
+                              onClick={() => handleToggleShare(exam)}
+                              className="w-full text-left px-3.5 py-2 hover:bg-teal-50 dark:hover:bg-teal-950/40 text-teal-700 dark:text-teal-300 font-medium disabled:opacity-60"
+                            >
+                              {exam.is_shared
+                                ? tr('Tắt chia sẻ cùng Khoa', 'Disable Faculty sharing')
+                                : tr('Chia sẻ mẫu cho GV cùng Khoa', 'Share template w/ Faculty')}
                             </button>
                             <div className="my-1 border-t border-slate-100 dark:border-[#1B3154]" />
                             <button

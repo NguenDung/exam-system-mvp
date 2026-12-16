@@ -12,6 +12,7 @@ bin/
 exam-server
 *.exe
 
-# Logs
+# Logs & Uploads
 logs/
+uploads/
 *.log

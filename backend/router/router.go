@@ -29,6 +29,7 @@ type Handlers struct {
 	ExamTaking   *handlers.ExamTakingHandler
 	Appeal       *handlers.AppealHandler
 	Notification *handlers.NotificationHandler
+	Upload       *handlers.UploadHandler
 }
 
 // healthCheck godoc
@@ -72,7 +73,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		AllowOrigins:     cfg.CORS.AllowOrigins,
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "Accept", "Accept-Language", middleware.RequestIDHeader, middleware.TraceIDHeader},
-		ExposeHeaders:    []string{"Content-Length", "Content-Language", "Date", middleware.RequestIDHeader, middleware.TraceIDHeader, middleware.ServerTimeHeader},
+		ExposeHeaders:    []string{"Content-Length", "Content-Language", "Content-Disposition", "Date", middleware.RequestIDHeader, middleware.TraceIDHeader, middleware.ServerTimeHeader},
 		AllowCredentials: true,
 		MaxAge:           cfg.CORS.MaxAge,
 	}))
@@ -83,6 +84,9 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	api := r.Group("/api")
+	if h.Upload != nil {
+		api.GET("/media/:filename", h.Upload.ServeQuestionMedia)
+	}
 
 	auth := api.Group("/auth")
 	{
@@ -104,8 +108,10 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		teacher.POST("/exams/:id/questions", h.Exam.TeacherAddQuestions)
 		teacher.POST("/exams/:id/questions/bulk", h.Exam.TeacherBulkAddQuestions)
 		teacher.POST("/exams/:id/questions/copy", h.Exam.TeacherCopyQuestionsToExam)
+		teacher.POST("/exams/:id/questions/random-draw", h.Exam.TeacherRandomDrawQuestions)
 		teacher.POST("/exams/:id/questions/save-to-bank", h.Exam.TeacherSaveExamQuestionsToBank)
 		teacher.PATCH("/exams/:id/publish", h.Exam.TeacherPublishExam)
+		teacher.PATCH("/exams/:id/share", h.Exam.TeacherSetExamShared)
 		teacher.GET("/exams/:id/results", h.Exam.TeacherGetResults)
 		teacher.GET("/exams/:id/results/export", h.Exam.TeacherExportResultsCSV)
 		teacher.GET("/exams/:id/appeals", h.Appeal.TeacherListExamAppeals)
@@ -120,6 +126,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		teacher.POST("/question-bank", h.Exam.TeacherCreateQuestionBankItem)
 		teacher.POST("/question-bank/bulk", h.Exam.TeacherBulkCreateQuestionBankItems)
 		teacher.PUT("/question-bank/:id", h.Exam.TeacherUpdateQuestionBankItem)
+		teacher.PATCH("/question-bank/:id/share", h.Exam.TeacherSetQuestionBankItemShared)
 		teacher.DELETE("/question-bank/:id", h.Exam.TeacherDeleteQuestionBankItem)
 		teacher.GET("/attempts/:id", h.Exam.TeacherGetAttemptDetail)
 		teacher.PATCH("/attempts/:id/score", h.Exam.TeacherUpdateAttemptScore)
@@ -143,6 +150,9 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		teacher.POST("/classes/:id/announcements", h.Classroom.TeacherCreateAnnouncement)
 		teacher.PUT("/classes/:id/announcements/:announcementId", h.Classroom.TeacherUpdateAnnouncement)
 		teacher.DELETE("/classes/:id/announcements/:announcementId", h.Classroom.TeacherDeleteAnnouncement)
+		if h.Upload != nil {
+			teacher.POST("/uploads", h.Upload.TeacherUpload)
+		}
 	}
 
 	student := api.Group("/student")
@@ -172,6 +182,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		common.GET("/classes", h.Classroom.ListClasses)
 		common.GET("/classes/:id", h.Classroom.GetClassDetail)
 		common.GET("/classes/:id/announcements", h.Classroom.ListClassAnnouncements)
+		common.GET("/classes/:id/announcements/:announcementId/download", h.Classroom.DownloadAnnouncementAttachment)
 		common.GET("/exams/schedule", h.ExamTaking.GetExamSchedule)
 	}
 

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"exam-system-mvp/apperror"
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/response"
@@ -10,11 +11,16 @@ import (
 )
 
 type ClassroomHandler struct {
-	service service.ClassroomService
+	service       service.ClassroomService
+	uploadHandler *UploadHandler
 }
 
-func NewClassroomHandler(svc service.ClassroomService) *ClassroomHandler {
-	return &ClassroomHandler{service: svc}
+func NewClassroomHandler(svc service.ClassroomService, upload ...*UploadHandler) *ClassroomHandler {
+	var uh *UploadHandler
+	if len(upload) > 0 {
+		uh = upload[0]
+	}
+	return &ClassroomHandler{service: svc, uploadHandler: uh}
 }
 
 // TeacherCreateClass godoc
@@ -242,6 +248,15 @@ func (h *ClassroomHandler) StudentJoinClass(c *gin.Context) {
 	})
 }
 
+// TeacherRotateClassCode godoc
+// @Summary Đổi mã tham gia lớp học phần mới
+// @Tags Classrooms
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID lớp học"
+// @Success 200 {object} dto.ClassEnvelope
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/classes/{id}/rotate-code [post]
 func (h *ClassroomHandler) TeacherRotateClassCode(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
 	teacherID := teacherIDVal.(uint)
@@ -263,6 +278,16 @@ func (h *ClassroomHandler) TeacherRotateClassCode(c *gin.Context) {
 	})
 }
 
+// TeacherApproveClassMember godoc
+// @Summary Phê duyệt sinh viên đang chờ tham gia lớp
+// @Tags Classrooms
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID lớp học"
+// @Param studentId path int true "ID sinh viên"
+// @Success 200 {object} dto.MessageResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/classes/{id}/members/{studentId}/approve [patch]
 func (h *ClassroomHandler) TeacherApproveClassMember(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
 	teacherID := teacherIDVal.(uint)
@@ -284,6 +309,15 @@ func (h *ClassroomHandler) TeacherApproveClassMember(c *gin.Context) {
 	response.MessageKey(c, "msg.classroom.member_approved")
 }
 
+// TeacherApproveAllClassMembers godoc
+// @Summary Phê duyệt toàn bộ sinh viên đang chờ tham gia lớp
+// @Tags Classrooms
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID lớp học"
+// @Success 200 {object} map[string]interface{}
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/classes/{id}/members/approve-all [post]
 func (h *ClassroomHandler) TeacherApproveAllClassMembers(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
 	teacherID := teacherIDVal.(uint)
@@ -305,6 +339,16 @@ func (h *ClassroomHandler) TeacherApproveAllClassMembers(c *gin.Context) {
 	})
 }
 
+// TeacherRejectClassMember godoc
+// @Summary Từ chối yêu cầu tham gia lớp của sinh viên
+// @Tags Classrooms
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID lớp học"
+// @Param studentId path int true "ID sinh viên"
+// @Success 200 {object} dto.MessageResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/classes/{id}/members/{studentId}/reject [delete]
 func (h *ClassroomHandler) TeacherRejectClassMember(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
 	teacherID := teacherIDVal.(uint)
@@ -326,6 +370,16 @@ func (h *ClassroomHandler) TeacherRejectClassMember(c *gin.Context) {
 	response.MessageKey(c, "msg.classroom.member_rejected")
 }
 
+// ListClassAnnouncements godoc
+// @Summary Danh sách thông báo & tài liệu của lớp học phần
+// @Tags Classrooms
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID lớp học"
+// @Success 200 {object} dto.AnnouncementsListResponse
+// @Failure 403 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/classes/{id}/announcements [get]
 func (h *ClassroomHandler) ListClassAnnouncements(c *gin.Context) {
 	userIDVal, _ := c.Get("user_id")
 	userID := userIDVal.(uint)
@@ -346,6 +400,18 @@ func (h *ClassroomHandler) ListClassAnnouncements(c *gin.Context) {
 	response.OK(c, dto.AnnouncementsListResponse{Announcements: items})
 }
 
+// TeacherCreateAnnouncement godoc
+// @Summary Đăng thông báo lớp học kèm liên kết hoặc tài liệu đính kèm
+// @Tags Classrooms
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID lớp học"
+// @Param request body dto.CreateAnnouncementRequest true "Nội dung thông báo"
+// @Success 201 {object} dto.AnnouncementEnvelope
+// @Failure 400 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/classes/{id}/announcements [post]
 func (h *ClassroomHandler) TeacherCreateAnnouncement(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
 	teacherID := teacherIDVal.(uint)
@@ -373,6 +439,19 @@ func (h *ClassroomHandler) TeacherCreateAnnouncement(c *gin.Context) {
 	})
 }
 
+// TeacherUpdateAnnouncement godoc
+// @Summary Cập nhật thông báo lớp học
+// @Tags Classrooms
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID lớp học"
+// @Param announcementId path int true "ID thông báo"
+// @Param request body dto.UpdateAnnouncementRequest true "Nội dung cập nhật"
+// @Success 200 {object} dto.AnnouncementEnvelope
+// @Failure 400 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/classes/{id}/announcements/{announcementId} [put]
 func (h *ClassroomHandler) TeacherUpdateAnnouncement(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
 	teacherID := teacherIDVal.(uint)
@@ -404,6 +483,16 @@ func (h *ClassroomHandler) TeacherUpdateAnnouncement(c *gin.Context) {
 	})
 }
 
+// TeacherDeleteAnnouncement godoc
+// @Summary Xóa thông báo lớp học và tệp đính kèm (nếu có)
+// @Tags Classrooms
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID lớp học"
+// @Param announcementId path int true "ID thông báo"
+// @Success 200 {object} dto.MessageResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/classes/{id}/announcements/{announcementId} [delete]
 func (h *ClassroomHandler) TeacherDeleteAnnouncement(c *gin.Context) {
 	teacherIDVal, _ := c.Get("user_id")
 	teacherID := teacherIDVal.(uint)
@@ -417,12 +506,56 @@ func (h *ClassroomHandler) TeacherDeleteAnnouncement(c *gin.Context) {
 		return
 	}
 
+	storedPath, _, _ := h.service.GetAnnouncementAttachment(c.Request.Context(), teacherID, models.RoleTeacher, classID, announcementID)
+
 	if err := h.service.DeleteAnnouncement(c.Request.Context(), teacherID, classID, announcementID); err != nil {
 		response.FromError(c, err)
 		return
 	}
+	if h.uploadHandler != nil && storedPath != "" {
+		h.uploadHandler.RemoveClassAttachmentFile(storedPath)
+	}
 
 	response.MessageKey(c, "msg.classroom.announcement_deleted")
+}
+
+// DownloadAnnouncementAttachment godoc
+// @Summary Tải tệp tài liệu đính kèm trong thông báo lớp học (kiểm tra quyền thành viên)
+// @Tags Classrooms
+// @Produce octet-stream
+// @Security BearerAuth
+// @Param id path int true "ID lớp học"
+// @Param announcementId path int true "ID thông báo"
+// @Param inline query int false "1 để xem trực tiếp trên trình duyệt (PDF/Ảnh)"
+// @Success 200 {file} file
+// @Failure 403 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/classes/{id}/announcements/{announcementId}/download [get]
+func (h *ClassroomHandler) DownloadAnnouncementAttachment(c *gin.Context) {
+	userIDVal, _ := c.Get("user_id")
+	userID := userIDVal.(uint)
+	roleVal, _ := c.Get("role")
+	role := roleVal.(string)
+
+	classID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+	announcementID, ok := parseUintParam(c, "announcementId")
+	if !ok {
+		return
+	}
+
+	storedPath, displayName, err := h.service.GetAnnouncementAttachment(c.Request.Context(), userID, role, classID, announcementID)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+	if h.uploadHandler == nil {
+		response.FromError(c, apperror.ErrAttachmentNotFound)
+		return
+	}
+	h.uploadHandler.ServeClassAttachmentFile(c, storedPath, displayName)
 }
 
 // ListClasses godoc

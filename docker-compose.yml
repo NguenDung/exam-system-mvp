@@ -51,9 +51,11 @@ services:
       LOG_MAX_SIZE_MB: "10"
       LOG_MAX_BACKUPS: "5"
       LOG_TO_STDOUT: ${LOG_TO_STDOUT:-false}
+      UPLOAD_DIR: uploads
     volumes:
       # Mount local folder so rotating JSON logs are directly inspectable at backend/logs/app.log (ignored by Git)
       - ./backend/logs:/app/logs
+      - ./backend/uploads:/app/uploads
     ports:
       - "8081:8081"
     healthcheck:

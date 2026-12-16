@@ -41,6 +41,7 @@ type ExamEnvelope struct {
 
 type ExamsListResponse struct {
 	Exams      []models.Exam  `json:"exams"`
+	Department string         `json:"department,omitempty"`
 	Pagination PaginationMeta `json:"pagination"`
 }
 

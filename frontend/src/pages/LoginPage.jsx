@@ -86,6 +86,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showMoreAccounts, setShowMoreAccounts] = useState(false);
   const [demoRoleFilter, setDemoRoleFilter] = useState('all'); // 'all' | 'teacher' | 'student'
+  const [demoSearch, setDemoSearch] = useState('');
   const [mapOpen, setMapOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -99,11 +100,11 @@ export default function LoginPage() {
   const newsSlides = getCmcNewsSlides(lang);
 
   const allDemoAccounts = [
-    // 5 Giảng viên (GV001 - GV005)
+    // 8 Giảng viên (GV001 - GV008)
     {
       label: 'Nguyễn Minh Tuấn',
       badge: tr('Admin · GV001', 'Admin · GV001'),
-      hint: tr('WEB, DB, LOAD (14 SV), HONOR (chờ duyệt)', 'WEB, DB, LOAD (14), HONOR (queue)'),
+      hint: tr('15 đề · 65 câu Kho · LOAD (21 SV) · 2 trang SV/Log', '15 exams · 65 bank · LOAD (21) · 2-pg'),
       email: 'teacher@test.com',
       password: '123456',
       avatar: '/brand/avatar-teacher-1.jpg',
@@ -123,7 +124,7 @@ export default function LoginPage() {
     {
       label: 'Phạm Quang Dũng',
       badge: 'GV003',
-      hint: tr('Khoa AI · Lớp AI2026 · Đề AI-GK, AI-TEST', 'AI Faculty · AI2026 · AI-GK'),
+      hint: tr('Khoa AI · AI2026 (YouTube) · AI-GK, AI-TEST', 'AI Faculty · AI2026 · AI-GK'),
       email: 'teacher3@test.com',
       password: '123456',
       avatar: '/brand/avatar-teacher-3.jpg',
@@ -133,7 +134,7 @@ export default function LoginPage() {
     {
       label: 'Trần Quốc Khánh',
       badge: 'GV004',
-      hint: tr('SE2026 bật duyệt (3 SV chờ) · Pass SE2026', 'SE2026 approval (3 pending)'),
+      hint: tr('SE2026 duyệt (3 chờ) + file tải · Pass SE2026', 'SE2026 approval (3) + file'),
       email: 'teacher4@test.com',
       password: '123456',
       avatar: '/brand/avatar-teacher-4.jpg',
@@ -143,18 +144,48 @@ export default function LoginPage() {
     {
       label: 'Lê Thị Hồng Nhung',
       badge: 'GV005',
-      hint: tr('OS2026 đã khóa ghi danh · Đề OS-CK + phúc khảo', 'OS2026 locked · OS-CK + appeals'),
+      hint: tr('OS2026 khóa ghi danh · OS-CK + phúc khảo', 'OS2026 locked · OS-CK + appeals'),
       email: 'teacher5@test.com',
       password: '123456',
       avatar: '/brand/avatar-teacher-5.jpg',
       isTeacher: true,
       featured: false,
     },
-    // 15 Sinh viên (SV2026001 - SV2026015)
+    {
+      label: 'Vũ Thị Minh Châu',
+      badge: 'GV006',
+      hint: tr('Kinh tế số · BIZ2026 · BIZ-GK (Pass BIZ2026)', 'Digital Biz · BIZ2026 · Pass BIZ2026'),
+      email: 'teacher6@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-teacher-6.jpg',
+      isTeacher: true,
+      featured: false,
+    },
+    {
+      label: 'Hoàng Anh Tuấn',
+      badge: 'GV007',
+      hint: tr('Tiếng Anh CNTT · ENG-LISTEN (cố định) + ENG-DONE', 'IT English · ENG-LISTEN + ENG-DONE'),
+      email: 'teacher7@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-teacher-7.jpg',
+      isTeacher: true,
+      featured: false,
+    },
+    {
+      label: 'Nguyễn Phương Linh',
+      badge: 'GV008',
+      hint: tr('GV sạch · Test tạo lớp & soạn đề mới từ đầu', 'Clean lecturer · Test from scratch'),
+      email: 'teacher8@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-teacher-8.jpg',
+      isTeacher: true,
+      featured: false,
+    },
+    // 23 Sinh viên (SV2026001 - SV2026023)
     {
       label: 'Trần Thu Hà',
       badge: 'SV2026001',
-      hint: tr('K68 ICT · 7 lớp · Thi STRESS-2026, WEB-PASS', 'K68 ICT · 7 classes · Live exams'),
+      hint: tr('K68 ICT · 10 lớp · Đủ đề WEB-GK, MIX, ENG-LISTEN', 'K68 ICT · 10 classes · All live exams'),
       email: 'student@test.com',
       password: '123456',
       avatar: '/brand/avatar-student-1.jpg',
@@ -301,14 +332,101 @@ export default function LoginPage() {
       isTeacher: false,
       featured: false,
     },
+    {
+      label: 'Trần Minh Quang',
+      badge: 'SV2026016',
+      hint: tr('K67 ICT · 6 lớp · Điểm cao MATH-GK & DSA-CK', 'K67 ICT · 6 classes · High scores'),
+      email: 'student16@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-16.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Nguyễn Hải Yến',
+      badge: 'SV2026017',
+      hint: tr('K68 SE · Phúc khảo ENG-DONE (8.0→8.5) & MATH', 'K68 SE · Score adjusted + appeal'),
+      email: 'student17@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-17.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Phạm Đức Thắng',
+      badge: 'SV2026018',
+      hint: tr('K68 DS · Chờ duyệt ENG2026 · Thi BIZ-GK', 'K68 DS · Pending ENG2026 · BIZ-GK'),
+      email: 'student18@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-18.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Lê Thùy Dương',
+      badge: 'SV2026019',
+      hint: tr('K69 TMĐT · Lớp BIZ2026 & ENG2026 · Phúc khảo', 'K69 E-Com · BIZ & ENG · Appeal'),
+      email: 'student19@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-19.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Đặng Tuấn Anh',
+      badge: 'SV2026020',
+      hint: tr('K67 ATTT · 6 lớp · Chờ duyệt HONOR2026', 'K67 CyberSec · Pending HONOR'),
+      email: 'student20@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-20.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Vũ Hoàng Long',
+      badge: 'SV2026021',
+      hint: tr('K67 KTMT · Chờ duyệt HONOR & ENG2026', 'K67 CE · Pending HONOR & ENG'),
+      email: 'student21@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-21.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Đỗ Minh Ngọc',
+      badge: 'SV2026022',
+      hint: tr('K70 TA CNTT · 10.0 ENG-DONE · Lớp BIZ & LOAD', 'K70 IT Eng · 10.0 ENG-DONE'),
+      email: 'student22@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-22.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Ngô Gia Bảo',
+      badge: 'SV2026023',
+      hint: tr('K70 CS · Tài khoản sạch #2 · Thi MIX-PUBLIC', 'K70 CS · Clean #2 · MIX-PUBLIC'),
+      email: 'student23@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-23.jpg',
+      isTeacher: false,
+      featured: false,
+    },
   ];
 
+  const demoQuery = demoSearch.trim().toLowerCase();
   const featuredDemoAccounts = allDemoAccounts.filter((acc) => acc.featured);
   const visibleDemoAccounts = showMoreAccounts
     ? allDemoAccounts.filter((acc) => {
-        if (demoRoleFilter === 'teacher') return acc.isTeacher;
-        if (demoRoleFilter === 'student') return !acc.isTeacher;
-        return true;
+        if (demoRoleFilter === 'teacher' && !acc.isTeacher) return false;
+        if (demoRoleFilter === 'student' && acc.isTeacher) return false;
+        if (!demoQuery) return true;
+        return (
+          acc.label.toLowerCase().includes(demoQuery) ||
+          acc.email.toLowerCase().includes(demoQuery) ||
+          acc.badge.toLowerCase().includes(demoQuery) ||
+          acc.hint.toLowerCase().includes(demoQuery)
+        );
       })
     : featuredDemoAccounts;
 
@@ -659,25 +777,34 @@ export default function LoginPage() {
               {/* Demo Quick Fill Grid */}
               <div className="space-y-2">
                 {showMoreAccounts && (
-                  <div className="flex items-center justify-between gap-1.5 bg-slate-100/90 dark:bg-[#0B172C] p-1 rounded-xl border border-slate-200/80 dark:border-[#1B3154]">
-                    {[
-                      { id: 'all', label: tr('Tất cả (20)', 'All (20)') },
-                      { id: 'teacher', label: tr('Giảng viên (5)', 'Lecturers (5)') },
-                      { id: 'student', label: tr('Sinh viên (15)', 'Students (15)') },
-                    ].map((tab) => (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setDemoRoleFilter(tab.id)}
-                        className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-bold transition-all ${
-                          demoRoleFilter === tab.id
-                            ? 'bg-white dark:bg-[#132B52] text-[#0055B8] dark:text-[#7CD4FF] shadow-sm'
-                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-1.5 bg-slate-100/90 dark:bg-[#0B172C] p-1 rounded-xl border border-slate-200/80 dark:border-[#1B3154]">
+                      {[
+                        { id: 'all', label: tr('Tất cả (31)', 'All (31)') },
+                        { id: 'teacher', label: tr('Giảng viên (8)', 'Lecturers (8)') },
+                        { id: 'student', label: tr('Sinh viên (23)', 'Students (23)') },
+                      ].map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setDemoRoleFilter(tab.id)}
+                          className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-bold transition-all ${
+                            demoRoleFilter === tab.id
+                              ? 'bg-white dark:bg-[#132B52] text-[#0055B8] dark:text-[#7CD4FF] shadow-sm'
+                              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="search"
+                      value={demoSearch}
+                      onChange={(e) => setDemoSearch(e.target.value)}
+                      placeholder={tr('Lọc nhanh theo tên, mã GV/SV hoặc kịch bản (VD: sạch, listening, phúc khảo)...', 'Quick-filter by name, ID, or scenario (e.g. clean, listening, appeal)...')}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-[11px] bg-slate-50 dark:bg-[#0B172C] border border-slate-200/90 dark:border-[#1B3154] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#009FE3]"
+                    />
                   </div>
                 )}
 
@@ -730,12 +857,15 @@ export default function LoginPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowMoreAccounts((v) => !v)}
+                  onClick={() => {
+                    setShowMoreAccounts((v) => !v);
+                    if (showMoreAccounts) setDemoSearch('');
+                  }}
                   className="w-full py-1.5 text-[11px] font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline"
                 >
                   {showMoreAccounts
                     ? tr('Thu gọn danh sách demo ▲', 'Hide extra demo accounts ▲')
-                    : tr('Xem đủ 20 tài khoản demo (5 GV · 15 SV) ▼', 'Show all 20 demo accounts (5 Lec · 15 Stu) ▼')}
+                    : tr('Xem đủ 31 tài khoản demo (8 GV · 23 SV) ▼', 'Show all 31 demo accounts (8 Lec · 23 Stu) ▼')}
                 </button>
               </div>
             </div>

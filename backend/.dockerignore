@@ -2,6 +2,7 @@
 .env
 *.log
 logs/
+uploads/
 exam_mvp.db
 exam_mvp.db-*
 bin/

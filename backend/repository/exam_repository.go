@@ -5,11 +5,13 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"math/rand"
 	"strings"
 	"time"
 
 	"exam-system-mvp/apperror"
 	"exam-system-mvp/models"
+	"exam-system-mvp/utils"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -23,6 +25,7 @@ type QuestionBankFilter struct {
 	Query      string
 	Category   string
 	Difficulty string
+	Scope      string
 	Page       int
 	PageSize   int
 }
@@ -42,6 +45,7 @@ type ReusableQuestionRow struct {
 	ExamTitle     string
 	ExamStatus    string
 	SortOrder     int
+	QuestionType  string
 	Prompt        string
 	OptionA       string
 	OptionB       string
@@ -49,7 +53,17 @@ type ReusableQuestionRow struct {
 	OptionD       string
 	CorrectOption string
 	Points        float64
+	Explanation   string
+	MediaURL      string
+	MediaType     string
 	CreatedAt     time.Time
+}
+
+type RandomDrawResult struct {
+	Questions      []models.Question
+	EasyShortage   int
+	MediumShortage int
+	HardShortage   int
 }
 
 type InProgressAttemptDeadlineRow struct {
@@ -80,12 +94,13 @@ type ExamRepository interface {
 	FindExamByCode(ctx context.Context, code string) (*models.Exam, error)
 	ListExamsByTeacher(ctx context.Context, teacherID uint) ([]models.Exam, error)
 	ListExamsByTeacherPaginated(ctx context.Context, teacherID uint, page, pageSize int) ([]models.Exam, int64, error)
+	ListSharedDepartmentExamsPaginated(ctx context.Context, teacherID uint, page, pageSize int) ([]models.Exam, int64, string, error)
+	SetExamShared(ctx context.Context, teacherID, examID uint, isShared bool) (*models.Exam, error)
 	UpdateExamAtomic(ctx context.Context, teacherID, examID uint, updates map[string]interface{}, checkNoQuestionsForPublish bool) (*models.Exam, error)
 	PublishExamAtomic(ctx context.Context, teacherID, examID uint) (*models.Exam, error)
 	DeleteExamAtomic(ctx context.Context, teacherID, examID uint) error
 	GetPublishedExams(ctx context.Context, enrolledClassIDs []uint) ([]models.Exam, error)
 	GetPublishedExamsPaginated(ctx context.Context, enrolledClassIDs []uint, page, pageSize int) ([]models.Exam, int64, error)
-	GetAllClassrooms(ctx context.Context) ([]models.Classroom, error)
 	FindClassroomsByIDs(ctx context.Context, ids []uint) ([]models.Classroom, error)
 	FindClassroomByID(ctx context.Context, id uint) (*models.Classroom, error)
 
@@ -97,11 +112,13 @@ type ExamRepository interface {
 	GetQuestionsByExamID(ctx context.Context, examID uint) ([]models.Question, error)
 	ListReusableExamQuestions(ctx context.Context, teacherID uint, filter ReusableQuestionFilter) ([]ReusableQuestionRow, int64, error)
 	CopyQuestionsToExamIfDraft(ctx context.Context, teacherID, targetExamID uint, sourceQuestionIDs, bankItemIDs []uint) ([]models.Question, error)
+	RandomDrawFromBankIfDraft(ctx context.Context, teacherID, examID uint, category string, easyCount, mediumCount, hardCount int, includeDepartmentShared bool) (*RandomDrawResult, error)
 
 	CreateQuestionBankItem(ctx context.Context, item *models.QuestionBankItem) error
 	BulkCreateQuestionBankItems(ctx context.Context, items []models.QuestionBankItem) ([]models.QuestionBankItem, error)
-	ListQuestionBankItems(ctx context.Context, teacherID uint, filter QuestionBankFilter) ([]models.QuestionBankItem, int64, []string, error)
+	ListQuestionBankItems(ctx context.Context, teacherID uint, filter QuestionBankFilter) ([]models.QuestionBankItem, int64, []string, string, error)
 	UpdateQuestionBankItem(ctx context.Context, teacherID, itemID uint, apply func(*models.QuestionBankItem)) (*models.QuestionBankItem, error)
+	SetQuestionBankItemShared(ctx context.Context, teacherID, itemID uint, isShared bool) (*models.QuestionBankItem, error)
 	DeleteQuestionBankItem(ctx context.Context, teacherID, itemID uint) error
 	SaveExamQuestionsToBankAtomic(ctx context.Context, teacherID, examID uint, questionIDs []uint, category, difficulty string) ([]models.QuestionBankItem, error)
 
@@ -109,11 +126,9 @@ type ExamRepository interface {
 	FindAttemptByID(ctx context.Context, id uint) (*models.ExamAttempt, error)
 	FindAttemptByExamAndUser(ctx context.Context, examID, userID uint) (*models.ExamAttempt, error)
 	FindAttemptsByExamIDsAndUser(ctx context.Context, examIDs []uint, userID uint) (map[uint]models.ExamAttempt, error)
-	FindAllInProgressAttempts(ctx context.Context) ([]models.ExamAttempt, error)
 	FindInProgressAttemptDeadlines(ctx context.Context) ([]InProgressAttemptDeadlineRow, error)
 	FindInProgressAttemptsByUserID(ctx context.Context, userID uint) ([]models.ExamAttempt, error)
 	ListAttemptsByExamID(ctx context.Context, examID uint) ([]models.ExamAttempt, error)
-	ListAttemptsByUserID(ctx context.Context, userID uint) ([]models.ExamAttempt, error)
 	ListAttemptsByUserIDPaginated(ctx context.Context, userID uint, page, pageSize int) ([]models.ExamAttempt, int64, error)
 	CountAttemptsByExamID(ctx context.Context, examID uint) (int64, error)
 	CountAttemptsByExamIDs(ctx context.Context, examIDs []uint) (map[uint]int64, error)
@@ -126,6 +141,7 @@ type ExamRepository interface {
 	SubmitAttemptAtomic(ctx context.Context, attemptID, studentID uint, answers []models.AttemptAnswer, gracePeriod time.Duration) (*SubmitAttemptOutcome, error)
 	GradeAttemptAtomic(ctx context.Context, attemptID uint) (attempt *models.ExamAttempt, graded bool, err error)
 	GetAttemptAnswers(ctx context.Context, attemptID uint) ([]models.AttemptAnswer, error)
+	GetCompletedAttemptAnswersByExamID(ctx context.Context, examID uint) ([]models.AttemptAnswer, error)
 
 	CreateAuditLog(ctx context.Context, log *models.AuditLog) error
 	ListAuditLogsByTeacher(ctx context.Context, teacherID uint, page, pageSize int) ([]models.AuditLog, int64, error)
@@ -146,11 +162,119 @@ func lockForShare(tx *gorm.DB) *gorm.DB {
 }
 
 func computeAttemptDeadline(startedAt time.Time, exam models.Exam) time.Time {
-	durationDeadline := startedAt.Add(time.Duration(exam.Duration) * time.Minute)
-	if durationDeadline.Before(exam.EndTime) {
-		return durationDeadline
+	return models.AttemptDeadline(startedAt, exam.Duration, exam.EndTime)
+}
+
+func findSameDepartmentColleagueIDs(tx *gorm.DB, teacherID uint) ([]uint, string, error) {
+	var me models.User
+	if err := tx.Select("id, department").First(&me, teacherID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, "", nil
+		}
+		return nil, "", err
 	}
-	return exam.EndTime
+	dept := strings.TrimSpace(me.Department)
+	if dept == "" {
+		return nil, "", nil
+	}
+	var colleagueIDs []uint
+	if err := tx.Model(&models.User{}).
+		Where("role = ? AND id <> ? AND LOWER(TRIM(department)) = ?", models.RoleTeacher, teacherID, strings.ToLower(dept)).
+		Pluck("id", &colleagueIDs).Error; err != nil {
+		return nil, dept, err
+	}
+	return colleagueIDs, dept, nil
+}
+
+func enrichUsersMap(tx *gorm.DB, userIDs []uint) (map[uint]models.User, error) {
+	ids := dedupUintIDs(userIDs)
+	out := make(map[uint]models.User, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var users []models.User
+	if err := tx.Select("id, full_name, department").Where("id IN ?", ids).Find(&users).Error; err != nil {
+		return nil, err
+	}
+	for _, u := range users {
+		out[u.ID] = u
+	}
+	return out, nil
+}
+
+// autoSyncExamQuestionsToBankTx copies any non-duplicate questions from a newly published exam
+// into the teacher's personal question bank so questions authored once are automatically reusable.
+func autoSyncExamQuestionsToBankTx(tx *gorm.DB, teacherID uint, exam models.Exam) error {
+	var examQuestions []models.Question
+	if err := tx.Where("exam_id = ?", exam.ID).Order("sort_order ASC, id ASC").Find(&examQuestions).Error; err != nil {
+		return err
+	}
+	if len(examQuestions) == 0 {
+		return nil
+	}
+
+	var existingPrompts []string
+	if err := tx.Model(&models.QuestionBankItem{}).
+		Where("teacher_id = ?", teacherID).
+		Pluck("prompt", &existingPrompts).Error; err != nil {
+		return err
+	}
+	seenPrompts := make(map[string]struct{}, len(existingPrompts)+len(examQuestions))
+	for _, p := range existingPrompts {
+		key := strings.ToLower(strings.TrimSpace(p))
+		if key != "" {
+			seenPrompts[key] = struct{}{}
+		}
+	}
+
+	category := ""
+	if exam.ClassroomID != nil && *exam.ClassroomID > 0 {
+		var cls models.Classroom
+		if err := tx.Select("id, name").First(&cls, *exam.ClassroomID).Error; err == nil {
+			category = strings.TrimSpace(cls.Name)
+		}
+	}
+	if category == "" {
+		category = exam.Title
+	}
+	category = utils.TruncateRunes(category, 120)
+
+	toInsert := make([]models.QuestionBankItem, 0, len(examQuestions))
+	for _, q := range examQuestions {
+		key := strings.ToLower(strings.TrimSpace(q.Prompt))
+		if key == "" {
+			continue
+		}
+		if _, exists := seenPrompts[key]; exists {
+			continue
+		}
+		seenPrompts[key] = struct{}{}
+		pts := q.Points
+		if pts <= 0 {
+			pts = 1.0
+		}
+		toInsert = append(toInsert, models.QuestionBankItem{
+			TeacherID:     teacherID,
+			Category:      category,
+			Difficulty:    models.DifficultyMedium,
+			QuestionType:  models.SafeQuestionType(q.QuestionType),
+			Prompt:        q.Prompt,
+			OptionA:       q.OptionA,
+			OptionB:       q.OptionB,
+			OptionC:       q.OptionC,
+			OptionD:       q.OptionD,
+			CorrectOption: q.CorrectOption,
+			Explanation:   q.Explanation,
+			MediaURL:      q.MediaURL,
+			MediaType:     q.MediaType,
+			Points:        pts,
+			IsShared:      exam.IsShared,
+		})
+	}
+	if len(toInsert) == 0 {
+		return nil
+	}
+	return tx.Create(&toInsert).Error
 }
 
 type gormExamRepository struct {
@@ -162,8 +286,21 @@ func NewExamRepository(db *gorm.DB) ExamRepository {
 }
 
 func (r *gormExamRepository) CreateExam(ctx context.Context, exam *models.Exam) error {
+	createWithShuffle := func(tx *gorm.DB) error {
+		wantNoShuffle := !exam.ShuffleQuestions
+		if err := tx.Create(exam).Error; err != nil {
+			return err
+		}
+		if wantNoShuffle {
+			if err := tx.Model(exam).Update("shuffle_questions", false).Error; err != nil {
+				return err
+			}
+			exam.ShuffleQuestions = false
+		}
+		return nil
+	}
 	if exam.ClassroomID == nil {
-		return r.db.WithContext(ctx).Create(exam).Error
+		return r.db.WithContext(ctx).Transaction(createWithShuffle)
 	}
 	// Rule 6A (P1-7): lock target classroom FOR SHARE inside TX so concurrent classroom deletion
 	// cannot leave a newly created exam bound to a soft-deleted classroom.
@@ -178,7 +315,7 @@ func (r *gormExamRepository) CreateExam(ctx context.Context, exam *models.Exam) 
 		if cls.TeacherID != exam.TeacherID {
 			return apperror.ErrInvalidClassroom
 		}
-		return tx.Create(exam).Error
+		return createWithShuffle(tx)
 	})
 }
 
@@ -206,8 +343,22 @@ func (r *gormExamRepository) CloneExamAtomic(ctx context.Context, teacherID, sou
 			}
 			return err
 		}
+		sourceOwnerName := ""
 		if src.TeacherID != teacherID {
-			return apperror.ErrExamNotFound
+			if !src.IsShared {
+				return apperror.ErrExamNotFound
+			}
+			var viewer, owner models.User
+			if err := tx.Select("id, department").First(&viewer, teacherID).Error; err != nil {
+				return apperror.ErrExamNotFound
+			}
+			if err := tx.Select("id, full_name, department").First(&owner, src.TeacherID).Error; err != nil {
+				return apperror.ErrExamNotFound
+			}
+			if !utils.SameDepartment(viewer.Department, owner.Department) {
+				return apperror.ErrExamNotFound
+			}
+			sourceOwnerName = owner.FullName
 		}
 
 		var srcQuestions []models.Question
@@ -220,8 +371,15 @@ func (r *gormExamRepository) CloneExamAtomic(ctx context.Context, teacherID, sou
 		newExam.TeacherID = teacherID
 		newExam.Status = "draft"
 		newExam.PublishedAt = nil
+		wantNoShuffle := !newExam.ShuffleQuestions
 		if err := tx.Create(&newExam).Error; err != nil {
 			return err
+		}
+		if wantNoShuffle {
+			if err := tx.Model(&newExam).Update("shuffle_questions", false).Error; err != nil {
+				return err
+			}
+			newExam.ShuffleQuestions = false
 		}
 
 		if len(srcQuestions) > 0 {
@@ -230,6 +388,7 @@ func (r *gormExamRepository) CloneExamAtomic(ctx context.Context, teacherID, sou
 				clonedQuestions[i] = models.Question{
 					ExamID:        newExam.ID,
 					SortOrder:     q.SortOrder,
+					QuestionType:  models.SafeQuestionType(q.QuestionType),
 					Prompt:        q.Prompt,
 					OptionA:       q.OptionA,
 					OptionB:       q.OptionB,
@@ -237,6 +396,9 @@ func (r *gormExamRepository) CloneExamAtomic(ctx context.Context, teacherID, sou
 					OptionD:       q.OptionD,
 					CorrectOption: q.CorrectOption,
 					Points:        q.Points,
+					Explanation:   q.Explanation,
+					MediaURL:      q.MediaURL,
+					MediaType:     q.MediaType,
 				}
 			}
 			if err := tx.Create(&clonedQuestions).Error; err != nil {
@@ -244,11 +406,15 @@ func (r *gormExamRepository) CloneExamAtomic(ctx context.Context, teacherID, sou
 			}
 		}
 
+		cloneDetails := fmt.Sprintf("Tạo bản sao đề thi %s (%s) từ đề #%d (%s) với %d câu hỏi", newExam.ExamCode, newExam.Title, src.ID, src.ExamCode, len(srcQuestions))
+		if sourceOwnerName != "" {
+			cloneDetails = fmt.Sprintf("Nhân bản đề chia sẻ cùng Khoa %s (%s) từ GV %s (đề #%d - %s) với %d câu hỏi", newExam.ExamCode, newExam.Title, sourceOwnerName, src.ID, src.ExamCode, len(srcQuestions))
+		}
 		if err := tx.Create(&models.AuditLog{
 			ActorID:   teacherID,
 			Action:    "CLONE_EXAM",
 			TargetID:  newExam.ID,
-			Details:   fmt.Sprintf("Tạo bản sao đề thi %s (%s) từ đề #%d (%s) với %d câu hỏi", newExam.ExamCode, newExam.Title, src.ID, src.ExamCode, len(srcQuestions)),
+			Details:   cloneDetails,
 			CreatedAt: time.Now(),
 		}).Error; err != nil {
 			return err
@@ -310,6 +476,111 @@ func (r *gormExamRepository) ListExamsByTeacherPaginated(ctx context.Context, te
 		Limit(pageSize).
 		Find(&exams).Error
 	return exams, total, err
+}
+
+func (r *gormExamRepository) ListSharedDepartmentExamsPaginated(ctx context.Context, teacherID uint, page, pageSize int) ([]models.Exam, int64, string, error) {
+	colleagueIDs, dept, err := findSameDepartmentColleagueIDs(r.db.WithContext(ctx), teacherID)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	if dept == "" || len(colleagueIDs) == 0 {
+		return []models.Exam{}, 0, dept, nil
+	}
+
+	db := r.db.WithContext(ctx).Model(&models.Exam{}).
+		Where("is_shared = ? AND teacher_id IN ?", true, colleagueIDs)
+
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, dept, err
+	}
+
+	var exams []models.Exam
+	if err := db.Order("created_at DESC, id DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&exams).Error; err != nil {
+		return nil, 0, dept, err
+	}
+
+	if len(exams) > 0 {
+		ownerIDs := make([]uint, len(exams))
+		examIDs := make([]uint, len(exams))
+		for i := range exams {
+			ownerIDs[i] = exams[i].TeacherID
+			examIDs[i] = exams[i].ID
+		}
+		owners, err := enrichUsersMap(r.db.WithContext(ctx), ownerIDs)
+		if err != nil {
+			return nil, 0, dept, err
+		}
+		qStats, err := r.GetQuestionStatsByExamIDs(ctx, examIDs)
+		if err != nil {
+			return nil, 0, dept, err
+		}
+		for i := range exams {
+			if owner, ok := owners[exams[i].TeacherID]; ok {
+				exams[i].OwnerName = owner.FullName
+				exams[i].OwnerDepartment = owner.Department
+			}
+			exams[i].QuestionCount = qStats[exams[i].ID].Count
+			// Never expose colleague's private room password, classroom assignment, or student attempt counts.
+			exams[i].ClassroomID = nil
+			exams[i].AccessPassword = ""
+			exams[i].RoomPassword = ""
+			exams[i].RequiresPassword = false
+			exams[i].AttemptCount = 0
+		}
+	}
+
+	return exams, total, dept, nil
+}
+
+func (r *gormExamRepository) SetExamShared(ctx context.Context, teacherID, examID uint, isShared bool) (*models.Exam, error) {
+	var updated models.Exam
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var exam models.Exam
+		if err := lockForUpdate(tx).First(&exam, examID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrExamNotFound
+			}
+			return err
+		}
+		if exam.TeacherID != teacherID {
+			return apperror.ErrExamNotFound
+		}
+		if err := tx.Model(&models.Exam{}).Where("id = ?", examID).Update("is_shared", isShared).Error; err != nil {
+			return err
+		}
+		action := "UNSHARE_EXAM"
+		details := fmt.Sprintf("Tắt chia sẻ cùng Khoa cho đề %s (%s)", exam.ExamCode, exam.Title)
+		if isShared {
+			action = "SHARE_EXAM"
+			details = fmt.Sprintf("Bật chia sẻ mẫu đề %s (%s) cho giảng viên cùng Khoa", exam.ExamCode, exam.Title)
+		}
+		if err := tx.Create(&models.AuditLog{
+			ActorID:   teacherID,
+			Action:    action,
+			TargetID:  examID,
+			Details:   details,
+			CreatedAt: time.Now(),
+		}).Error; err != nil {
+			return err
+		}
+		if err := tx.First(&updated, examID).Error; err != nil {
+			return err
+		}
+		var attemptCount int64
+		if err := tx.Model(&models.ExamAttempt{}).Where("exam_id = ?", examID).Count(&attemptCount).Error; err != nil {
+			return err
+		}
+		updated.AttemptCount = attemptCount
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &updated, nil
 }
 
 func (r *gormExamRepository) UpdateExamAtomic(
@@ -424,7 +695,8 @@ func (r *gormExamRepository) UpdateExamAtomic(
 			return apperror.ErrInvalidTimeRange
 		}
 
-		if checkNoQuestionsForPublish && exam.Status != "published" {
+		transitionedToPublished := checkNoQuestionsForPublish && exam.Status != "published"
+		if transitionedToPublished {
 			if !effectiveEnd.After(now) {
 				return apperror.ErrExamEndTimeInPast
 			}
@@ -447,6 +719,11 @@ func (r *gormExamRepository) UpdateExamAtomic(
 		}
 		if err := tx.First(&updated, examID).Error; err != nil {
 			return err
+		}
+		if transitionedToPublished {
+			if err := autoSyncExamQuestionsToBankTx(tx, teacherID, updated); err != nil {
+				return err
+			}
 		}
 		updated.AttemptCount = attemptCount
 		return nil
@@ -533,7 +810,10 @@ func (r *gormExamRepository) PublishExamAtomic(ctx context.Context, teacherID, e
 		if err := tx.Model(&models.Exam{}).Where("id = ? AND status != ?", examID, "published").Updates(updates).Error; err != nil {
 			return err
 		}
-		return tx.First(&published, examID).Error
+		if err := tx.First(&published, examID).Error; err != nil {
+			return err
+		}
+		return autoSyncExamQuestionsToBankTx(tx, teacherID, published)
 	})
 	if err != nil {
 		return nil, err
@@ -621,12 +901,6 @@ func (r *gormExamRepository) GetPublishedExamsPaginated(ctx context.Context, enr
 	return exams, total, err
 }
 
-func (r *gormExamRepository) GetAllClassrooms(ctx context.Context) ([]models.Classroom, error) {
-	var classrooms []models.Classroom
-	err := r.db.WithContext(ctx).Find(&classrooms).Error
-	return classrooms, err
-}
-
 func (r *gormExamRepository) FindClassroomsByIDs(ctx context.Context, ids []uint) ([]models.Classroom, error) {
 	uniqueIDs := dedupUintIDs(ids)
 	if len(uniqueIDs) == 0 {
@@ -711,6 +985,7 @@ func (r *gormExamRepository) UpdateQuestionIfDraft(ctx context.Context, teacherI
 
 		apply(&q)
 		if err := tx.Model(&models.Question{}).Where("id = ?", q.ID).Updates(map[string]interface{}{
+			"question_type":  models.SafeQuestionType(q.QuestionType),
 			"prompt":         q.Prompt,
 			"option_a":       q.OptionA,
 			"option_b":       q.OptionB,
@@ -718,6 +993,9 @@ func (r *gormExamRepository) UpdateQuestionIfDraft(ctx context.Context, teacherI
 			"option_d":       q.OptionD,
 			"correct_option": q.CorrectOption,
 			"points":         q.Points,
+			"explanation":    q.Explanation,
+			"media_url":      q.MediaURL,
+			"media_type":     q.MediaType,
 		}).Error; err != nil {
 			return err
 		}
@@ -864,6 +1142,7 @@ func (r *gormExamRepository) ListReusableExamQuestions(ctx context.Context, teac
 			exams.title AS exam_title,
 			exams.status AS exam_status,
 			questions.sort_order,
+			questions.question_type,
 			questions.prompt,
 			questions.option_a,
 			questions.option_b,
@@ -871,6 +1150,9 @@ func (r *gormExamRepository) ListReusableExamQuestions(ctx context.Context, teac
 			questions.option_d,
 			questions.correct_option,
 			questions.points,
+			questions.explanation,
+			questions.media_url,
+			questions.media_type,
 			questions.created_at
 		`).
 		Order("questions.created_at DESC, questions.id DESC").
@@ -929,6 +1211,7 @@ func (r *gormExamRepository) CopyQuestionsToExamIfDraft(
 				}
 				toInsert = append(toInsert, models.Question{
 					ExamID:        targetExamID,
+					QuestionType:  models.SafeQuestionType(q.QuestionType),
 					Prompt:        q.Prompt,
 					OptionA:       q.OptionA,
 					OptionB:       q.OptionB,
@@ -936,13 +1219,26 @@ func (r *gormExamRepository) CopyQuestionsToExamIfDraft(
 					OptionD:       q.OptionD,
 					CorrectOption: q.CorrectOption,
 					Points:        q.Points,
+					Explanation:   q.Explanation,
+					MediaURL:      q.MediaURL,
+					MediaType:     q.MediaType,
 				})
 			}
 		}
 
 		if len(bIDs) > 0 {
+			colleagueIDs, _, err := findSameDepartmentColleagueIDs(tx, teacherID)
+			if err != nil {
+				return err
+			}
 			var bankItems []models.QuestionBankItem
-			if err := tx.Where("id IN ? AND teacher_id = ?", bIDs, teacherID).Find(&bankItems).Error; err != nil {
+			bankQuery := tx.Where("id IN ?", bIDs)
+			if len(colleagueIDs) > 0 {
+				bankQuery = bankQuery.Where("(teacher_id = ? OR (is_shared = ? AND teacher_id IN ?))", teacherID, true, colleagueIDs)
+			} else {
+				bankQuery = bankQuery.Where("teacher_id = ?", teacherID)
+			}
+			if err := bankQuery.Find(&bankItems).Error; err != nil {
 				return err
 			}
 			bMap := make(map[uint]models.QuestionBankItem, len(bankItems))
@@ -956,6 +1252,7 @@ func (r *gormExamRepository) CopyQuestionsToExamIfDraft(
 				}
 				toInsert = append(toInsert, models.Question{
 					ExamID:        targetExamID,
+					QuestionType:  models.SafeQuestionType(b.QuestionType),
 					Prompt:        b.Prompt,
 					OptionA:       b.OptionA,
 					OptionB:       b.OptionB,
@@ -963,6 +1260,9 @@ func (r *gormExamRepository) CopyQuestionsToExamIfDraft(
 					OptionD:       b.OptionD,
 					CorrectOption: b.CorrectOption,
 					Points:        b.Points,
+					Explanation:   b.Explanation,
+					MediaURL:      b.MediaURL,
+					MediaType:     b.MediaType,
 				})
 			}
 		}
@@ -1001,6 +1301,177 @@ func (r *gormExamRepository) CopyQuestionsToExamIfDraft(
 	return created, nil
 }
 
+func (r *gormExamRepository) RandomDrawFromBankIfDraft(
+	ctx context.Context,
+	teacherID, examID uint,
+	category string,
+	easyCount, mediumCount, hardCount int,
+	includeDepartmentShared bool,
+) (*RandomDrawResult, error) {
+	if easyCount < 0 || mediumCount < 0 || hardCount < 0 || (easyCount+mediumCount+hardCount) == 0 {
+		return nil, apperror.ErrInvalidRandomDraw
+	}
+
+	result := &RandomDrawResult{
+		Questions: []models.Question{},
+	}
+
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var exam models.Exam
+		if err := lockForUpdate(tx).First(&exam, examID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrExamNotFound
+			}
+			return err
+		}
+		if exam.TeacherID != teacherID {
+			return apperror.ErrExamNotFound
+		}
+		if exam.Status != "draft" {
+			return apperror.ErrExamNotDraft
+		}
+
+		var existingPrompts []string
+		if err := tx.Model(&models.Question{}).Where("exam_id = ?", examID).Pluck("prompt", &existingPrompts).Error; err != nil {
+			return err
+		}
+		seenPrompts := make(map[string]struct{}, len(existingPrompts))
+		for _, p := range existingPrompts {
+			seenPrompts[strings.ToLower(strings.TrimSpace(p))] = struct{}{}
+		}
+
+		bankQuery := tx.Model(&models.QuestionBankItem{})
+		if includeDepartmentShared {
+			colleagueIDs, _, err := findSameDepartmentColleagueIDs(tx, teacherID)
+			if err != nil {
+				return err
+			}
+			if len(colleagueIDs) > 0 {
+				bankQuery = bankQuery.Where("(teacher_id = ? OR (is_shared = ? AND teacher_id IN ?))", teacherID, true, colleagueIDs)
+			} else {
+				bankQuery = bankQuery.Where("teacher_id = ?", teacherID)
+			}
+		} else {
+			bankQuery = bankQuery.Where("teacher_id = ?", teacherID)
+		}
+		if cat := strings.TrimSpace(category); cat != "" {
+			bankQuery = bankQuery.Where("LOWER(category) = ?", strings.ToLower(cat))
+		}
+		var candidates []models.QuestionBankItem
+		if err := bankQuery.Find(&candidates).Error; err != nil {
+			return err
+		}
+
+		// Prioritize teacher's own items before colleagues' shared items when deduplicating prompts.
+		orderedCandidates := make([]models.QuestionBankItem, 0, len(candidates))
+		for _, item := range candidates {
+			if item.TeacherID == teacherID {
+				orderedCandidates = append(orderedCandidates, item)
+			}
+		}
+		for _, item := range candidates {
+			if item.TeacherID != teacherID {
+				orderedCandidates = append(orderedCandidates, item)
+			}
+		}
+
+		buckets := map[string][]models.QuestionBankItem{
+			models.DifficultyEasy:   {},
+			models.DifficultyMedium: {},
+			models.DifficultyHard:   {},
+		}
+		for _, item := range orderedCandidates {
+			key := strings.ToLower(strings.TrimSpace(item.Prompt))
+			if _, exists := seenPrompts[key]; exists {
+				continue
+			}
+			seenPrompts[key] = struct{}{}
+			diff := strings.ToLower(strings.TrimSpace(item.Difficulty))
+			if _, ok := buckets[diff]; !ok {
+				diff = models.DifficultyMedium
+			}
+			buckets[diff] = append(buckets[diff], item)
+		}
+
+		rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+		pickBucket := func(diff string, want int) ([]models.QuestionBankItem, int) {
+			if want <= 0 {
+				return nil, 0
+			}
+			pool := buckets[diff]
+			rng.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
+			if len(pool) <= want {
+				return pool, want - len(pool)
+			}
+			return pool[:want], 0
+		}
+
+		pickedEasy, easyShort := pickBucket(models.DifficultyEasy, easyCount)
+		pickedMedium, medShort := pickBucket(models.DifficultyMedium, mediumCount)
+		pickedHard, hardShort := pickBucket(models.DifficultyHard, hardCount)
+
+		result.EasyShortage = easyShort
+		result.MediumShortage = medShort
+		result.HardShortage = hardShort
+
+		combined := make([]models.QuestionBankItem, 0, len(pickedEasy)+len(pickedMedium)+len(pickedHard))
+		combined = append(combined, pickedEasy...)
+		combined = append(combined, pickedMedium...)
+		combined = append(combined, pickedHard...)
+
+		if len(combined) == 0 {
+			return nil
+		}
+
+		var maxOrder int
+		if err := tx.Model(&models.Question{}).
+			Where("exam_id = ?", examID).
+			Select("COALESCE(MAX(sort_order), 0)").
+			Scan(&maxOrder).Error; err != nil {
+			return err
+		}
+
+		toInsert := make([]models.Question, len(combined))
+		for i, b := range combined {
+			toInsert[i] = models.Question{
+				ExamID:        examID,
+				SortOrder:     maxOrder + i + 1,
+				QuestionType:  models.SafeQuestionType(b.QuestionType),
+				Prompt:        b.Prompt,
+				OptionA:       b.OptionA,
+				OptionB:       b.OptionB,
+				OptionC:       b.OptionC,
+				OptionD:       b.OptionD,
+				CorrectOption: b.CorrectOption,
+				Points:        b.Points,
+				Explanation:   b.Explanation,
+				MediaURL:      b.MediaURL,
+				MediaType:     b.MediaType,
+			}
+			if err := tx.Create(&toInsert[i]).Error; err != nil {
+				return err
+			}
+		}
+
+		if err := tx.Create(&models.AuditLog{
+			ActorID:   teacherID,
+			Action:    "RANDOM_DRAW_QUESTIONS",
+			TargetID:  examID,
+			Details:   fmt.Sprintf("Rút ngẫu nhiên %d câu từ Kho (Dễ:%d, TB:%d, Khó:%d; chủ đề: %s) vào đề %s", len(toInsert), len(pickedEasy), len(pickedMedium), len(pickedHard), strings.TrimSpace(category), exam.ExamCode),
+			CreatedAt: time.Now(),
+		}).Error; err != nil {
+			return err
+		}
+
+		result.Questions = toInsert
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
 func (r *gormExamRepository) CreateQuestionBankItem(ctx context.Context, item *models.QuestionBankItem) error {
 	return r.db.WithContext(ctx).Create(item).Error
 }
@@ -1020,8 +1491,38 @@ func (r *gormExamRepository) BulkCreateQuestionBankItems(ctx context.Context, it
 	return items, nil
 }
 
-func (r *gormExamRepository) ListQuestionBankItems(ctx context.Context, teacherID uint, filter QuestionBankFilter) ([]models.QuestionBankItem, int64, []string, error) {
-	db := r.db.WithContext(ctx).Model(&models.QuestionBankItem{}).Where("teacher_id = ?", teacherID)
+func (r *gormExamRepository) ListQuestionBankItems(ctx context.Context, teacherID uint, filter QuestionBankFilter) ([]models.QuestionBankItem, int64, []string, string, error) {
+	scope := strings.ToLower(strings.TrimSpace(filter.Scope))
+	if scope == "" {
+		scope = "mine"
+	}
+
+	colleagueIDs, dept, err := findSameDepartmentColleagueIDs(r.db.WithContext(ctx), teacherID)
+	if err != nil {
+		return nil, 0, nil, "", err
+	}
+
+	applyScope := func(q *gorm.DB) (*gorm.DB, bool) {
+		switch scope {
+		case "department":
+			if dept == "" || len(colleagueIDs) == 0 {
+				return q, false
+			}
+			return q.Where("is_shared = ? AND teacher_id IN ?", true, colleagueIDs), true
+		case "all":
+			if len(colleagueIDs) > 0 {
+				return q.Where("(teacher_id = ? OR (is_shared = ? AND teacher_id IN ?))", teacherID, true, colleagueIDs), true
+			}
+			return q.Where("teacher_id = ?", teacherID), true
+		default:
+			return q.Where("teacher_id = ?", teacherID), true
+		}
+	}
+
+	db, hasRows := applyScope(r.db.WithContext(ctx).Model(&models.QuestionBankItem{}))
+	if !hasRows {
+		return []models.QuestionBankItem{}, 0, []string{}, dept, nil
+	}
 
 	if cat := strings.TrimSpace(filter.Category); cat != "" {
 		db = db.Where("LOWER(category) = ?", strings.ToLower(cat))
@@ -1032,14 +1533,14 @@ func (r *gormExamRepository) ListQuestionBankItems(ctx context.Context, teacherI
 	if q := strings.ToLower(strings.TrimSpace(filter.Query)); q != "" {
 		term := "%" + q + "%"
 		db = db.Where(
-			"LOWER(prompt) LIKE ? OR LOWER(option_a) LIKE ? OR LOWER(option_b) LIKE ? OR LOWER(option_c) LIKE ? OR LOWER(option_d) LIKE ? OR LOWER(category) LIKE ?",
+			"(LOWER(prompt) LIKE ? OR LOWER(option_a) LIKE ? OR LOWER(option_b) LIKE ? OR LOWER(option_c) LIKE ? OR LOWER(option_d) LIKE ? OR LOWER(category) LIKE ?)",
 			term, term, term, term, term, term,
 		)
 	}
 
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
-		return nil, 0, nil, err
+		return nil, 0, nil, dept, err
 	}
 
 	page := filter.Page
@@ -1056,20 +1557,39 @@ func (r *gormExamRepository) ListQuestionBankItems(ctx context.Context, teacherI
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Find(&items).Error; err != nil {
-		return nil, 0, nil, err
+		return nil, 0, nil, dept, err
+	}
+
+	if len(items) > 0 {
+		ownerIDs := make([]uint, len(items))
+		for i := range items {
+			ownerIDs[i] = items[i].TeacherID
+		}
+		owners, err := enrichUsersMap(r.db.WithContext(ctx), ownerIDs)
+		if err != nil {
+			return nil, 0, nil, dept, err
+		}
+		for i := range items {
+			if owner, ok := owners[items[i].TeacherID]; ok {
+				items[i].OwnerName = owner.FullName
+				items[i].OwnerDepartment = owner.Department
+			}
+		}
 	}
 
 	var categories []string
-	_ = r.db.WithContext(ctx).Model(&models.QuestionBankItem{}).
-		Where("teacher_id = ? AND category <> ''", teacherID).
+	catQuery, _ := applyScope(r.db.WithContext(ctx).Model(&models.QuestionBankItem{}))
+	if err := catQuery.Where("category <> ''").
 		Distinct("category").
 		Order("category ASC").
-		Pluck("category", &categories).Error
+		Pluck("category", &categories).Error; err != nil {
+		return nil, 0, nil, dept, err
+	}
 	if categories == nil {
 		categories = []string{}
 	}
 
-	return items, total, categories, nil
+	return items, total, categories, dept, nil
 }
 
 func (r *gormExamRepository) UpdateQuestionBankItem(ctx context.Context, teacherID, itemID uint, apply func(*models.QuestionBankItem)) (*models.QuestionBankItem, error) {
@@ -1090,6 +1610,7 @@ func (r *gormExamRepository) UpdateQuestionBankItem(ctx context.Context, teacher
 		if err := tx.Model(&models.QuestionBankItem{}).Where("id = ?", item.ID).Updates(map[string]interface{}{
 			"category":       item.Category,
 			"difficulty":     item.Difficulty,
+			"question_type":  models.SafeQuestionType(item.QuestionType),
 			"prompt":         item.Prompt,
 			"option_a":       item.OptionA,
 			"option_b":       item.OptionB,
@@ -1097,7 +1618,35 @@ func (r *gormExamRepository) UpdateQuestionBankItem(ctx context.Context, teacher
 			"option_d":       item.OptionD,
 			"correct_option": item.CorrectOption,
 			"points":         item.Points,
+			"explanation":    item.Explanation,
+			"media_url":      item.MediaURL,
+			"media_type":     item.MediaType,
+			"is_shared":      item.IsShared,
 		}).Error; err != nil {
+			return err
+		}
+		return tx.First(&updated, item.ID).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
+func (r *gormExamRepository) SetQuestionBankItemShared(ctx context.Context, teacherID, itemID uint, isShared bool) (*models.QuestionBankItem, error) {
+	var updated models.QuestionBankItem
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var item models.QuestionBankItem
+		if err := lockForUpdate(tx).First(&item, itemID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrQuestionBankItemNotFound
+			}
+			return err
+		}
+		if item.TeacherID != teacherID {
+			return apperror.ErrPermissionDenied
+		}
+		if err := tx.Model(&models.QuestionBankItem{}).Where("id = ?", item.ID).Update("is_shared", isShared).Error; err != nil {
 			return err
 		}
 		return tx.First(&updated, item.ID).Error
@@ -1178,6 +1727,7 @@ func (r *gormExamRepository) SaveExamQuestionsToBankAtomic(
 				TeacherID:     teacherID,
 				Category:      cat,
 				Difficulty:    diff,
+				QuestionType:  models.SafeQuestionType(sq.QuestionType),
 				Prompt:        sq.Prompt,
 				OptionA:       sq.OptionA,
 				OptionB:       sq.OptionB,
@@ -1185,6 +1735,9 @@ func (r *gormExamRepository) SaveExamQuestionsToBankAtomic(
 				OptionD:       sq.OptionD,
 				CorrectOption: sq.CorrectOption,
 				Points:        sq.Points,
+				Explanation:   sq.Explanation,
+				MediaURL:      sq.MediaURL,
+				MediaType:     sq.MediaType,
 			}
 			if err := tx.Create(&items[i]).Error; err != nil {
 				return err
@@ -1327,12 +1880,6 @@ func (r *gormExamRepository) FindAttemptsByExamIDsAndUser(ctx context.Context, e
 	return result, nil
 }
 
-func (r *gormExamRepository) FindAllInProgressAttempts(ctx context.Context) ([]models.ExamAttempt, error) {
-	var attempts []models.ExamAttempt
-	err := r.db.WithContext(ctx).Where("status = ?", "in_progress").Find(&attempts).Error
-	return attempts, err
-}
-
 func (r *gormExamRepository) FindInProgressAttemptDeadlines(ctx context.Context) ([]InProgressAttemptDeadlineRow, error) {
 	var rows []InProgressAttemptDeadlineRow
 	err := r.db.WithContext(ctx).
@@ -1364,12 +1911,6 @@ func (r *gormExamRepository) ListAttemptsByExamID(ctx context.Context, examID ui
 	return attempts, err
 }
 
-func (r *gormExamRepository) ListAttemptsByUserID(ctx context.Context, userID uint) ([]models.ExamAttempt, error) {
-	var attempts []models.ExamAttempt
-	err := r.db.WithContext(ctx).Where("user_id = ?", userID).Preload("Exam").Order("started_at DESC").Find(&attempts).Error
-	return attempts, err
-}
-
 func (r *gormExamRepository) ListAttemptsByUserIDPaginated(ctx context.Context, userID uint, page, pageSize int) ([]models.ExamAttempt, int64, error) {
 	db := r.db.WithContext(ctx).Model(&models.ExamAttempt{}).Where("user_id = ?", userID)
 
@@ -1394,8 +1935,9 @@ func (r *gormExamRepository) CountAttemptsByExamID(ctx context.Context, examID u
 }
 
 func (r *gormExamRepository) CountAttemptsByExamIDs(ctx context.Context, examIDs []uint) (map[uint]int64, error) {
-	counts := make(map[uint]int64, len(examIDs))
-	if len(examIDs) == 0 {
+	uniqueIDs := dedupUintIDs(examIDs)
+	counts := make(map[uint]int64, len(uniqueIDs))
+	if len(uniqueIDs) == 0 {
 		return counts, nil
 	}
 	var rows []struct {
@@ -1404,7 +1946,7 @@ func (r *gormExamRepository) CountAttemptsByExamIDs(ctx context.Context, examIDs
 	}
 	err := r.db.WithContext(ctx).Model(&models.ExamAttempt{}).
 		Select("exam_id, COUNT(*) AS count").
-		Where("exam_id IN ?", examIDs).
+		Where("exam_id IN ?", uniqueIDs).
 		Group("exam_id").
 		Scan(&rows).Error
 	if err != nil {
@@ -1644,26 +2186,39 @@ func (r *gormExamRepository) SaveAnswersAtomic(
 			return apperror.ErrNoAnswersProvided
 		}
 
-		var validQuestionIDs []uint
+		var examQuestions []struct {
+			ID           uint
+			QuestionType string
+		}
 		if err := tx.Model(&models.Question{}).
+			Select("id, question_type").
 			Where("exam_id = ?", attempt.ExamID).
-			Pluck("id", &validQuestionIDs).Error; err != nil {
+			Scan(&examQuestions).Error; err != nil {
 			return err
 		}
-		validMap := make(map[uint]bool, len(validQuestionIDs))
-		for _, qID := range validQuestionIDs {
-			validMap[qID] = true
+		qTypeMap := make(map[uint]string, len(examQuestions))
+		for _, q := range examQuestions {
+			qTypeMap[q.ID] = models.SafeQuestionType(q.QuestionType)
 		}
 
 		rows := make([]models.AttemptAnswer, len(answers))
 		for i := range answers {
-			if !validMap[answers[i].QuestionID] {
+			qType, ok := qTypeMap[answers[i].QuestionID]
+			if !ok {
 				return apperror.ErrQuestionNotInExam
+			}
+			var normalizedChoice *string
+			if answers[i].ChosenOption != nil {
+				canon, valid := models.NormalizeOptionSelection(qType, *answers[i].ChosenOption)
+				if !valid {
+					return apperror.ErrInvalidChosenOption
+				}
+				normalizedChoice = &canon
 			}
 			rows[i] = models.AttemptAnswer{
 				AttemptID:    attemptID,
 				QuestionID:   answers[i].QuestionID,
-				ChosenOption: answers[i].ChosenOption,
+				ChosenOption: normalizedChoice,
 				UpdatedAt:    now,
 			}
 		}
@@ -1808,27 +2363,40 @@ func (r *gormExamRepository) SubmitAttemptAtomic(
 		submittedAfterGrace = isExpired
 
 		if len(answers) > 0 {
-			var validQuestionIDs []uint
+			var examQuestions []struct {
+				ID           uint
+				QuestionType string
+			}
 			if err := tx.Model(&models.Question{}).
+				Select("id, question_type").
 				Where("exam_id = ?", attempt.ExamID).
-				Pluck("id", &validQuestionIDs).Error; err != nil {
+				Scan(&examQuestions).Error; err != nil {
 				return err
 			}
-			validMap := make(map[uint]bool, len(validQuestionIDs))
-			for _, qID := range validQuestionIDs {
-				validMap[qID] = true
+			qTypeMap := make(map[uint]string, len(examQuestions))
+			for _, q := range examQuestions {
+				qTypeMap[q.ID] = models.SafeQuestionType(q.QuestionType)
 			}
 
 			if !isExpired {
 				var validRows []models.AttemptAnswer
 				for _, a := range answers {
-					if !validMap[a.QuestionID] {
+					qType, ok := qTypeMap[a.QuestionID]
+					if !ok {
 						continue
+					}
+					var normalizedChoice *string
+					if a.ChosenOption != nil {
+						canon, valid := models.NormalizeOptionSelection(qType, *a.ChosenOption)
+						if !valid {
+							return apperror.ErrInvalidChosenOption
+						}
+						normalizedChoice = &canon
 					}
 					validRows = append(validRows, models.AttemptAnswer{
 						AttemptID:    attemptID,
 						QuestionID:   a.QuestionID,
-						ChosenOption: a.ChosenOption,
+						ChosenOption: normalizedChoice,
 						UpdatedAt:    now,
 					})
 				}
@@ -1848,16 +2416,26 @@ func (r *gormExamRepository) SubmitAttemptAtomic(
 				savedChoiceByQ := make(map[uint]string, len(existingSaved))
 				for _, sa := range existingSaved {
 					if sa.ChosenOption != nil {
-						savedChoiceByQ[sa.QuestionID] = strings.ToUpper(strings.TrimSpace(*sa.ChosenOption))
+						qType := qTypeMap[sa.QuestionID]
+						if canon, ok := models.NormalizeOptionSelection(qType, *sa.ChosenOption); ok {
+							savedChoiceByQ[sa.QuestionID] = canon
+						} else {
+							savedChoiceByQ[sa.QuestionID] = strings.ToUpper(strings.TrimSpace(*sa.ChosenOption))
+						}
 					}
 				}
 				for _, a := range answers {
-					if !validMap[a.QuestionID] {
+					qType, ok := qTypeMap[a.QuestionID]
+					if !ok {
 						continue
 					}
 					incoming := ""
 					if a.ChosenOption != nil {
-						incoming = strings.ToUpper(strings.TrimSpace(*a.ChosenOption))
+						if canon, valid := models.NormalizeOptionSelection(qType, *a.ChosenOption); valid {
+							incoming = canon
+						} else {
+							incoming = strings.ToUpper(strings.TrimSpace(*a.ChosenOption))
+						}
 					}
 					if savedChoiceByQ[a.QuestionID] != incoming {
 						unappliedAnswersCount++
@@ -1948,7 +2526,16 @@ func gradeClaimedAttemptInTx(tx *gorm.DB, attempt *models.ExamAttempt, now time.
 		var pts float64
 
 		if hasAns && userAns.ChosenOption != nil {
-			if strings.EqualFold(strings.TrimSpace(*userAns.ChosenOption), strings.TrimSpace(q.CorrectOption)) {
+			qType := models.SafeQuestionType(q.QuestionType)
+			normChosen, okChosen := models.NormalizeOptionSelection(qType, *userAns.ChosenOption)
+			normCorrect, okCorrect := models.NormalizeOptionSelection(qType, q.CorrectOption)
+			matched := false
+			if okChosen && okCorrect {
+				matched = normChosen == normCorrect
+			} else {
+				matched = strings.EqualFold(strings.TrimSpace(*userAns.ChosenOption), strings.TrimSpace(q.CorrectOption))
+			}
+			if matched {
 				isCorrect = true
 				pts = q.Points
 				correctCount++
@@ -2012,6 +2599,17 @@ func (r *gormExamRepository) GetAttemptAnswers(ctx context.Context, attemptID ui
 	var answers []models.AttemptAnswer
 	err := r.db.WithContext(ctx).Where("attempt_id = ?", attemptID).Find(&answers).Error
 	return answers, err
+}
+
+func (r *gormExamRepository) GetCompletedAttemptAnswersByExamID(ctx context.Context, examID uint) ([]models.AttemptAnswer, error) {
+	var rows []models.AttemptAnswer
+	err := r.db.WithContext(ctx).
+		Table("attempt_answers").
+		Select("attempt_answers.*").
+		Joins("JOIN exam_attempts ON exam_attempts.id = attempt_answers.attempt_id").
+		Where("exam_attempts.exam_id = ? AND exam_attempts.status = ?", examID, "completed").
+		Find(&rows).Error
+	return rows, err
 }
 
 func (r *gormExamRepository) CreateAuditLog(ctx context.Context, log *models.AuditLog) error {

@@ -27,7 +27,6 @@ type ClassroomRepository interface {
 	ApproveMember(ctx context.Context, classID, studentID uint, now time.Time) (int64, error)
 	ApproveAllPendingMembers(ctx context.Context, classID uint, now time.Time) ([]uint, error)
 	RejectPendingMember(ctx context.Context, classID, studentID uint) (int64, error)
-	RemoveMember(ctx context.Context, classID, studentID uint) (int64, error)
 	RemoveMemberAtomic(ctx context.Context, teacherID, classID, studentID uint) error
 	GetMembersWithStudent(ctx context.Context, classID uint) ([]models.ClassroomMember, error)
 	GetPendingMembersWithStudent(ctx context.Context, classID uint) ([]models.ClassroomMember, error)
@@ -35,10 +34,8 @@ type ClassroomRepository interface {
 	GetClassExams(ctx context.Context, classID uint) ([]models.Exam, error)
 	GetClassAttempts(ctx context.Context, examIDs []uint) ([]models.ExamAttempt, error)
 	GetExamMaxPoints(ctx context.Context, examIDs []uint) (map[uint]float64, error)
-	CountMembers(ctx context.Context, classID uint) (int64, error)
 	CountMembersByClassIDs(ctx context.Context, classIDs []uint) (map[uint]int64, error)
 	CountPendingMembersByClassIDs(ctx context.Context, classIDs []uint) (map[uint]int64, error)
-	CountExams(ctx context.Context, classID uint) (int64, error)
 	CountExamsByClassIDs(ctx context.Context, classIDs []uint) (map[uint]int64, error)
 	CountAnnouncementsByClassIDs(ctx context.Context, classIDs []uint) (map[uint]int64, error)
 	ListAnnouncements(ctx context.Context, classID uint) ([]models.ClassAnnouncement, error)
@@ -46,7 +43,6 @@ type ClassroomRepository interface {
 	CreateAnnouncement(ctx context.Context, ann *models.ClassAnnouncement) error
 	UpdateAnnouncement(ctx context.Context, ann *models.ClassAnnouncement, updates map[string]interface{}) error
 	DeleteAnnouncement(ctx context.Context, classID, announcementID uint) (int64, error)
-	IsCodeExists(ctx context.Context, code string) (bool, error)
 }
 
 type gormClassroomRepository struct {
@@ -254,11 +250,6 @@ func (r *gormClassroomRepository) RejectPendingMember(ctx context.Context, class
 	return res.RowsAffected, res.Error
 }
 
-func (r *gormClassroomRepository) RemoveMember(ctx context.Context, classID, studentID uint) (int64, error) {
-	res := r.db.WithContext(ctx).Where("classroom_id = ? AND student_id = ?", classID, studentID).Delete(&models.ClassroomMember{})
-	return res.RowsAffected, res.Error
-}
-
 func (r *gormClassroomRepository) RemoveMemberAtomic(ctx context.Context, teacherID, classID, studentID uint) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var class models.Classroom
@@ -289,10 +280,7 @@ func (r *gormClassroomRepository) RemoveMemberAtomic(ctx context.Context, teache
 		}
 		now := time.Now()
 		for _, row := range activeRows {
-			deadline := row.StartedAt.Add(time.Duration(row.ExamDuration) * time.Minute)
-			if row.ExamEndTime.Before(deadline) {
-				deadline = row.ExamEndTime
-			}
+			deadline := models.AttemptDeadline(row.StartedAt, row.ExamDuration, row.ExamEndTime)
 			if now.Before(deadline) {
 				return apperror.ErrMemberHasActiveExam
 			}
@@ -351,8 +339,9 @@ func (r *gormClassroomRepository) GetClassAttempts(ctx context.Context, examIDs 
 }
 
 func (r *gormClassroomRepository) GetExamMaxPoints(ctx context.Context, examIDs []uint) (map[uint]float64, error) {
-	result := make(map[uint]float64, len(examIDs))
-	if len(examIDs) == 0 {
+	uniqueIDs := dedupUintIDs(examIDs)
+	result := make(map[uint]float64, len(uniqueIDs))
+	if len(uniqueIDs) == 0 {
 		return result, nil
 	}
 	var rows []struct {
@@ -361,7 +350,7 @@ func (r *gormClassroomRepository) GetExamMaxPoints(ctx context.Context, examIDs 
 	}
 	err := r.db.WithContext(ctx).Model(&models.Question{}).
 		Select("exam_id, COALESCE(SUM(points), 0) AS max_points").
-		Where("exam_id IN ?", examIDs).
+		Where("exam_id IN ?", uniqueIDs).
 		Group("exam_id").
 		Scan(&rows).Error
 	if err != nil {
@@ -373,66 +362,36 @@ func (r *gormClassroomRepository) GetExamMaxPoints(ctx context.Context, examIDs 
 	return result, nil
 }
 
-func (r *gormClassroomRepository) CountMembers(ctx context.Context, classID uint) (int64, error) {
-	var count int64
+func (r *gormClassroomRepository) countMembersByStatus(ctx context.Context, classIDs []uint, status string) (map[uint]int64, error) {
+	uniqueIDs := dedupUintIDs(classIDs)
+	counts := make(map[uint]int64, len(uniqueIDs))
+	if len(uniqueIDs) == 0 {
+		return counts, nil
+	}
+	var rows []struct {
+		ClassroomID uint
+		Count       int64
+	}
 	err := r.db.WithContext(ctx).Model(&models.ClassroomMember{}).
-		Where("classroom_id = ? AND status = ?", classID, models.MemberStatusApproved).
-		Count(&count).Error
-	return count, err
+		Select("classroom_id, COUNT(*) AS count").
+		Where("classroom_id IN ? AND status = ?", uniqueIDs, status).
+		Group("classroom_id").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		counts[row.ClassroomID] = row.Count
+	}
+	return counts, nil
 }
 
 func (r *gormClassroomRepository) CountMembersByClassIDs(ctx context.Context, classIDs []uint) (map[uint]int64, error) {
-	uniqueIDs := dedupUintIDs(classIDs)
-	counts := make(map[uint]int64, len(uniqueIDs))
-	if len(uniqueIDs) == 0 {
-		return counts, nil
-	}
-	var rows []struct {
-		ClassroomID uint
-		Count       int64
-	}
-	err := r.db.WithContext(ctx).Model(&models.ClassroomMember{}).
-		Select("classroom_id, COUNT(*) AS count").
-		Where("classroom_id IN ? AND status = ?", uniqueIDs, models.MemberStatusApproved).
-		Group("classroom_id").
-		Scan(&rows).Error
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		counts[row.ClassroomID] = row.Count
-	}
-	return counts, nil
+	return r.countMembersByStatus(ctx, classIDs, models.MemberStatusApproved)
 }
 
 func (r *gormClassroomRepository) CountPendingMembersByClassIDs(ctx context.Context, classIDs []uint) (map[uint]int64, error) {
-	uniqueIDs := dedupUintIDs(classIDs)
-	counts := make(map[uint]int64, len(uniqueIDs))
-	if len(uniqueIDs) == 0 {
-		return counts, nil
-	}
-	var rows []struct {
-		ClassroomID uint
-		Count       int64
-	}
-	err := r.db.WithContext(ctx).Model(&models.ClassroomMember{}).
-		Select("classroom_id, COUNT(*) AS count").
-		Where("classroom_id IN ? AND status = ?", uniqueIDs, models.MemberStatusPending).
-		Group("classroom_id").
-		Scan(&rows).Error
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		counts[row.ClassroomID] = row.Count
-	}
-	return counts, nil
-}
-
-func (r *gormClassroomRepository) CountExams(ctx context.Context, classID uint) (int64, error) {
-	var count int64
-	err := r.db.WithContext(ctx).Model(&models.Exam{}).Where("classroom_id = ?", classID).Count(&count).Error
-	return count, err
+	return r.countMembersByStatus(ctx, classIDs, models.MemberStatusPending)
 }
 
 func (r *gormClassroomRepository) CountExamsByClassIDs(ctx context.Context, classIDs []uint) (map[uint]int64, error) {
@@ -514,10 +473,4 @@ func (r *gormClassroomRepository) DeleteAnnouncement(ctx context.Context, classI
 		Where("id = ? AND classroom_id = ?", announcementID, classID).
 		Delete(&models.ClassAnnouncement{})
 	return res.RowsAffected, res.Error
-}
-
-func (r *gormClassroomRepository) IsCodeExists(ctx context.Context, code string) (bool, error) {
-	var count int64
-	err := r.db.WithContext(ctx).Model(&models.Classroom{}).Where("code = ?", code).Count(&count).Error
-	return count > 0, err
 }

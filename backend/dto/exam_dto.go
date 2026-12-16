@@ -7,47 +7,66 @@ import (
 )
 
 type CreateExamRequest struct {
-	Title           string    `json:"title" binding:"required,max=200"`
-	Description     string    `json:"description" binding:"omitempty,max=2000"`
-	Duration        int       `json:"duration" binding:"omitempty,gt=0,lte=720"`
-	DurationMinutes int       `json:"duration_minutes" binding:"omitempty,gt=0,lte=720"`
-	StartTime       time.Time `json:"start_time" binding:"required"`
-	EndTime         time.Time `json:"end_time" binding:"required"`
-	ClassroomID     *uint     `json:"classroom_id" binding:"omitempty,gt=0"`
-	AccessPassword  string    `json:"access_password" binding:"omitempty,max=50"`
+	Title            string    `json:"title" binding:"required,max=200"`
+	Description      string    `json:"description" binding:"omitempty,max=2000"`
+	Duration         int       `json:"duration" binding:"omitempty,gt=0,lte=720"`
+	DurationMinutes  int       `json:"duration_minutes" binding:"omitempty,gt=0,lte=720"`
+	StartTime        time.Time `json:"start_time" binding:"required"`
+	EndTime          time.Time `json:"end_time" binding:"required"`
+	ClassroomID      *uint     `json:"classroom_id" binding:"omitempty,gt=0"`
+	AccessPassword   string    `json:"access_password" binding:"omitempty,max=50"`
+	ShuffleQuestions *bool     `json:"shuffle_questions"`
+	IsShared         *bool     `json:"is_shared"`
 }
 
 type UpdateExamRequest struct {
-	Title           *string    `json:"title" binding:"omitempty,max=200"`
-	Description     *string    `json:"description" binding:"omitempty,max=2000"`
-	Duration        *int       `json:"duration" binding:"omitempty,gt=0,lte=720"`
-	DurationMinutes *int       `json:"duration_minutes" binding:"omitempty,gt=0,lte=720"`
-	StartTime       *time.Time `json:"start_time"`
-	EndTime         *time.Time `json:"end_time"`
-	Status          *string    `json:"status" binding:"omitempty,oneof=draft published"`
-	ClassroomID     *uint      `json:"classroom_id" binding:"omitempty,gte=0"`
-	AccessPassword  *string    `json:"access_password" binding:"omitempty,max=50"`
+	Title            *string    `json:"title" binding:"omitempty,max=200"`
+	Description      *string    `json:"description" binding:"omitempty,max=2000"`
+	Duration         *int       `json:"duration" binding:"omitempty,gt=0,lte=720"`
+	DurationMinutes  *int       `json:"duration_minutes" binding:"omitempty,gt=0,lte=720"`
+	StartTime        *time.Time `json:"start_time"`
+	EndTime          *time.Time `json:"end_time"`
+	Status           *string    `json:"status" binding:"omitempty,oneof=draft published"`
+	ClassroomID      *uint      `json:"classroom_id" binding:"omitempty,gte=0"`
+	AccessPassword   *string    `json:"access_password" binding:"omitempty,max=50"`
+	ShuffleQuestions *bool      `json:"shuffle_questions"`
+	IsShared         *bool      `json:"is_shared"`
 }
 
 type CloneExamRequest struct {
-	Title           *string    `json:"title" binding:"omitempty,max=200"`
-	Description     *string    `json:"description" binding:"omitempty,max=2000"`
-	Duration        *int       `json:"duration" binding:"omitempty,gt=0,lte=720"`
-	DurationMinutes *int       `json:"duration_minutes" binding:"omitempty,gt=0,lte=720"`
-	StartTime       *time.Time `json:"start_time"`
-	EndTime         *time.Time `json:"end_time"`
-	ClassroomID     *uint      `json:"classroom_id" binding:"omitempty,gte=0"`
-	AccessPassword  *string    `json:"access_password" binding:"omitempty,max=50"`
+	Title            *string    `json:"title" binding:"omitempty,max=200"`
+	Description      *string    `json:"description" binding:"omitempty,max=2000"`
+	Duration         *int       `json:"duration" binding:"omitempty,gt=0,lte=720"`
+	DurationMinutes  *int       `json:"duration_minutes" binding:"omitempty,gt=0,lte=720"`
+	StartTime        *time.Time `json:"start_time"`
+	EndTime          *time.Time `json:"end_time"`
+	ClassroomID      *uint      `json:"classroom_id" binding:"omitempty,gte=0"`
+	AccessPassword   *string    `json:"access_password" binding:"omitempty,max=50"`
+	ShuffleQuestions *bool      `json:"shuffle_questions"`
+	IsShared         *bool      `json:"is_shared"`
+}
+
+type SetShareRequest struct {
+	IsShared bool `json:"is_shared"`
+}
+
+type TeacherExamsListQuery struct {
+	PaginationQuery
+	Scope string `form:"scope" binding:"omitempty,oneof=mine department MINE DEPARTMENT"`
 }
 
 type QuestionDTO struct {
+	QuestionType  string  `json:"question_type" binding:"omitempty,oneof=single multiple true_false SINGLE MULTIPLE TRUE_FALSE"`
 	Prompt        string  `json:"prompt" binding:"required,max=2000"`
-	OptionA       string  `json:"option_a" binding:"required,max=500"`
-	OptionB       string  `json:"option_b" binding:"required,max=500"`
-	OptionC       string  `json:"option_c" binding:"required,max=500"`
-	OptionD       string  `json:"option_d" binding:"required,max=500"`
-	CorrectOption string  `json:"correct_option" binding:"required,oneof=A B C D a b c d"`
+	OptionA       string  `json:"option_a" binding:"omitempty,max=500"`
+	OptionB       string  `json:"option_b" binding:"omitempty,max=500"`
+	OptionC       string  `json:"option_c" binding:"omitempty,max=500"`
+	OptionD       string  `json:"option_d" binding:"omitempty,max=500"`
+	CorrectOption string  `json:"correct_option" binding:"required,question_choices"`
 	Points        float64 `json:"points" binding:"omitempty,gte=0,lte=100"`
+	Explanation   string  `json:"explanation" binding:"omitempty,max=2000"`
+	MediaURL      string  `json:"media_url" binding:"omitempty,max=500"`
+	MediaType     string  `json:"media_type" binding:"omitempty,oneof=image audio IMAGE AUDIO"`
 }
 
 type AddQuestionsRequest struct {
@@ -57,13 +76,39 @@ type AddQuestionsRequest struct {
 type QuestionBankItemDTO struct {
 	Category      string  `json:"category" binding:"omitempty,max=120"`
 	Difficulty    string  `json:"difficulty" binding:"omitempty,oneof=easy medium hard EASY MEDIUM HARD"`
+	QuestionType  string  `json:"question_type" binding:"omitempty,oneof=single multiple true_false SINGLE MULTIPLE TRUE_FALSE"`
 	Prompt        string  `json:"prompt" binding:"required,max=2000"`
-	OptionA       string  `json:"option_a" binding:"required,max=500"`
-	OptionB       string  `json:"option_b" binding:"required,max=500"`
-	OptionC       string  `json:"option_c" binding:"required,max=500"`
-	OptionD       string  `json:"option_d" binding:"required,max=500"`
-	CorrectOption string  `json:"correct_option" binding:"required,oneof=A B C D a b c d"`
+	OptionA       string  `json:"option_a" binding:"omitempty,max=500"`
+	OptionB       string  `json:"option_b" binding:"omitempty,max=500"`
+	OptionC       string  `json:"option_c" binding:"omitempty,max=500"`
+	OptionD       string  `json:"option_d" binding:"omitempty,max=500"`
+	CorrectOption string  `json:"correct_option" binding:"required,question_choices"`
 	Points        float64 `json:"points" binding:"omitempty,gte=0,lte=100"`
+	Explanation   string  `json:"explanation" binding:"omitempty,max=2000"`
+	MediaURL      string  `json:"media_url" binding:"omitempty,max=500"`
+	MediaType     string  `json:"media_type" binding:"omitempty,oneof=image audio IMAGE AUDIO"`
+	IsShared      *bool   `json:"is_shared"`
+}
+
+type RandomDrawQuestionsRequest struct {
+	Category                string `json:"category" binding:"omitempty,max=120"`
+	EasyCount               int    `json:"easy_count" binding:"omitempty,gte=0,lte=200"`
+	MediumCount             int    `json:"medium_count" binding:"omitempty,gte=0,lte=200"`
+	HardCount               int    `json:"hard_count" binding:"omitempty,gte=0,lte=200"`
+	IncludeDepartmentShared bool   `json:"include_department_shared"`
+}
+
+type RandomDrawShortages struct {
+	Easy   int `json:"easy"`
+	Medium int `json:"medium"`
+	Hard   int `json:"hard"`
+}
+
+type RandomDrawQuestionsResponse struct {
+	Message    string              `json:"message"`
+	Questions  []models.Question   `json:"questions"`
+	AddedCount int                 `json:"added_count"`
+	Shortages  RandomDrawShortages `json:"shortages"`
 }
 
 type BulkCreateQuestionBankRequest struct {
@@ -75,6 +120,7 @@ type QuestionBankListQuery struct {
 	Query      string `form:"q" binding:"omitempty,max=100"`
 	Category   string `form:"category" binding:"omitempty,max=120"`
 	Difficulty string `form:"difficulty" binding:"omitempty,oneof=easy medium hard EASY MEDIUM HARD"`
+	Scope      string `form:"scope" binding:"omitempty,oneof=mine department all MINE DEPARTMENT ALL"`
 }
 
 type TeacherQuestionsListQuery struct {
@@ -102,6 +148,7 @@ type TeacherReusableQuestionItem struct {
 	ExamTitle     string    `json:"exam_title"`
 	ExamStatus    string    `json:"exam_status"`
 	SortOrder     int       `json:"sort_order"`
+	QuestionType  string    `json:"question_type"`
 	Prompt        string    `json:"prompt"`
 	OptionA       string    `json:"option_a"`
 	OptionB       string    `json:"option_b"`
@@ -109,6 +156,9 @@ type TeacherReusableQuestionItem struct {
 	OptionD       string    `json:"option_d"`
 	CorrectOption string    `json:"correct_option"`
 	Points        float64   `json:"points"`
+	Explanation   string    `json:"explanation"`
+	MediaURL      string    `json:"media_url"`
+	MediaType     string    `json:"media_type"`
 	CreatedAt     time.Time `json:"created_at"`
 }
 
@@ -131,6 +181,7 @@ type QuestionBankBulkResponse struct {
 type QuestionBankListResponse struct {
 	Items      []models.QuestionBankItem `json:"items"`
 	Categories []string                  `json:"categories"`
+	Department string                    `json:"department,omitempty"`
 	Pagination PaginationMeta            `json:"pagination"`
 }
 
@@ -195,6 +246,7 @@ type StartExamResponse struct {
 	StartTime        time.Time              `json:"start_time"`
 	EndTime          time.Time              `json:"end_time"`
 	RemainingSeconds int64                  `json:"remaining_seconds"`
+	ShuffleQuestions bool                   `json:"shuffle_questions"`
 	SavedAnswers     []models.AttemptAnswer `json:"saved_answers,omitempty"`
 	AutoSubmitted    bool                   `json:"auto_submitted,omitempty"`
 	Message          string                 `json:"message,omitempty"`
@@ -233,12 +285,29 @@ type ExamResultItem struct {
 	SubmittedAt    *time.Time `json:"submitted_at"`
 }
 
+type QuestionAnalyticsItem struct {
+	QuestionID      uint           `json:"question_id"`
+	SortOrder       int            `json:"sort_order"`
+	QuestionType    string         `json:"question_type"`
+	Prompt          string         `json:"prompt"`
+	CorrectOption   string         `json:"correct_option"`
+	Points          float64        `json:"points"`
+	TotalAttempts   int            `json:"total_attempts"`
+	CorrectCount    int            `json:"correct_count"`
+	WrongCount      int            `json:"wrong_count"`
+	UnansweredCount int            `json:"unanswered_count"`
+	CorrectRate     float64        `json:"correct_rate"`
+	OptionCounts    map[string]int `json:"option_counts"`
+	NeedsReview     bool           `json:"needs_review"`
+}
+
 type ExamResultsResponse struct {
-	Exam        *models.Exam            `json:"exam"`
-	TotalPoints float64                 `json:"total_points"`
-	Statistics  ExamResultsStatistics   `json:"statistics"`
-	Stats       ExamResultsStatsSummary `json:"stats"`
-	Results     []ExamResultItem        `json:"results"`
+	Exam              *models.Exam            `json:"exam"`
+	TotalPoints       float64                 `json:"total_points"`
+	Statistics        ExamResultsStatistics   `json:"statistics"`
+	Stats             ExamResultsStatsSummary `json:"stats"`
+	Results           []ExamResultItem        `json:"results"`
+	QuestionAnalytics []QuestionAnalyticsItem `json:"question_analytics"`
 }
 
 type TeacherAttemptStudentSummary struct {
@@ -308,6 +377,7 @@ type ViolationResponse struct {
 
 type ExamResultAnswerDetail struct {
 	QuestionID    uint     `json:"question_id"`
+	QuestionType  string   `json:"question_type"`
 	Prompt        string   `json:"prompt"`
 	OptionA       string   `json:"option_a"`
 	OptionB       string   `json:"option_b"`
@@ -318,6 +388,9 @@ type ExamResultAnswerDetail struct {
 	IsCorrect     *bool    `json:"is_correct,omitempty"`
 	PointsAwarded *float64 `json:"points_awarded,omitempty"`
 	Points        float64  `json:"points"`
+	Explanation   *string  `json:"explanation,omitempty"`
+	MediaURL      string   `json:"media_url,omitempty"`
+	MediaType     string   `json:"media_type,omitempty"`
 }
 
 type StudentExamResultResponse struct {

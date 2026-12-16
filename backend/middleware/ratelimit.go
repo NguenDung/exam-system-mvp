@@ -93,11 +93,7 @@ func (rl *ipRateLimiter) allow(key string) bool {
 	}
 
 	if len(valid) >= rl.limit {
-		if len(valid) == 0 {
-			delete(rl.history, key)
-		} else {
-			rl.history[key] = valid
-		}
+		rl.history[key] = valid
 		return false
 	}
 

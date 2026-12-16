@@ -1,3 +1,5 @@
+import { normalizeQuestionType } from './questionParser';
+
 const DISPLAY_LABELS = ['A', 'B', 'C', 'D'];
 const ORIGINAL_OPTIONS = ['A', 'B', 'C', 'D'];
 const OPTION_FIELDS = {
@@ -28,9 +30,16 @@ function mulberry32(seed) {
 
 /**
  * Deterministically shuffle options A/B/C/D for a given attempt and question.
- * Returns 4 items in display order, preserving canonical originalKey and field.
+ * True/False questions keep fixed 2-option order (A/B) without shuffling.
  */
-export function getShuffledOptions(attemptId, questionId) {
+export function getShuffledOptions(attemptId, questionId, questionType = 'single') {
+  if (normalizeQuestionType(questionType) === 'true_false') {
+    return [
+      { displayLabel: 'A', originalKey: 'A', field: OPTION_FIELDS.A },
+      { displayLabel: 'B', originalKey: 'B', field: OPTION_FIELDS.B },
+    ];
+  }
+
   const seedInput = `${attemptId ?? '0'}:${questionId ?? '0'}`;
   const rng = mulberry32(fnv1a32(seedInput));
   const keys = [...ORIGINAL_OPTIONS];

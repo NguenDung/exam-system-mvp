@@ -139,6 +139,8 @@ func (h *UserHandler) RevokeSessions(c *gin.Context) {
 // @Param q query string false "Từ khóa tìm kiếm (tên, email, mã SV)"
 // @Param role query string false "Lọc vai trò (teacher | student)"
 // @Param department query string false "Lọc theo khoa/bộ môn"
+// @Param major query string false "Lọc theo chuyên ngành"
+// @Param cohort query string false "Lọc theo khóa (VD: K68)"
 // @Success 200 {object} dto.DirectoryResponse
 // @Failure 400 {object} dto.ErrorResponse
 // @Failure 500 {object} dto.ErrorResponse

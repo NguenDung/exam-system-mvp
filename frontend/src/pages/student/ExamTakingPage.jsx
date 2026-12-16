@@ -6,7 +6,14 @@ import { getServerNowMs } from '../../api/axios';
 import { studentAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 import LanguageToggle from '../../components/LanguageToggle';
+import QuestionMediaView from '../../components/QuestionMediaView';
 import { getShuffledOptions } from '../../utils/examShuffle';
+import {
+  getQuestionTypeMeta,
+  isOptionSelected,
+  normalizeQuestionType,
+  toggleChoiceValue,
+} from '../../utils/questionParser';
 import { readExamFontSize, saveExamFontSize } from '../../utils/userPreferences';
 
 const inFlightStarts = new Map();
@@ -294,9 +301,7 @@ export default function ExamTakingPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
-  const { tr } = useLanguage();
-
-  const resolveMessage = (msg) => (msg && typeof msg === 'object' ? tr(msg.vi, msg.en) : msg);
+  const { lang, tr, resolveMessage } = useLanguage();
 
   const [loading, setLoading] = useState(true);
   const [needsConfirmation, setNeedsConfirmation] = useState(false);
@@ -305,6 +310,7 @@ export default function ExamTakingPage() {
   const [showExamPassword, setShowExamPassword] = useState(false);
   const [confirmError, setConfirmError] = useState('');
   const [attempt, setAttempt] = useState(null);
+  const [shuffleQuestions, setShuffleQuestions] = useState(true);
   const [questions, setQuestions] = useState([]);
   const [answers, setAnswers] = useState({});
   const [flagged, setFlagged] = useState({});
@@ -420,6 +426,7 @@ export default function ExamTakingPage() {
 
       attemptRef.current = data.attempt;
       setAttempt(data.attempt);
+      setShuffleQuestions(data.shuffle_questions !== false);
       setViolationCount(data.attempt?.violation_count || 0);
       const currentlyFullscreen = Boolean(getFullscreenElement());
       setIsFullscreen(currentlyFullscreen);
@@ -468,8 +475,8 @@ export default function ExamTakingPage() {
           if (flagRaw) {
             setFlagged(JSON.parse(flagRaw));
           }
-        } catch (e) {
-          console.warn('Không thể đọc localStorage cache:', e);
+        } catch {
+          // Ignore unavailable or corrupted localStorage cache.
         }
       }
 
@@ -748,22 +755,29 @@ export default function ExamTakingPage() {
     };
   }, [attempt?.id, flushDirtyAnswers, flushPendingViolations]);
 
-  const handleSelectAnswer = (questionId, option) => {
+  const handleSelectAnswer = (questionId, option, questionType = 'single') => {
     const numericId = Number(questionId);
-    const unchanged = answersRef.current[questionId] === option && !dirtyAnswersRef.current.has(numericId);
+    const nextOption = toggleChoiceValue(answersRef.current[questionId], option, questionType);
+    const currentOption = answersRef.current[questionId] || '';
+    const unchanged = currentOption === nextOption && !dirtyAnswersRef.current.has(numericId);
     if (unchanged) return;
 
-    const newAnswers = { ...answersRef.current, [questionId]: option };
+    const newAnswers = { ...answersRef.current };
+    if (nextOption) {
+      newAnswers[questionId] = nextOption;
+    } else {
+      delete newAnswers[questionId];
+    }
     answersRef.current = newAnswers;
     setAnswers(newAnswers);
     if (attempt?.id) {
       try {
         localStorage.setItem(getAnswerCacheKey(attempt.id), JSON.stringify(newAnswers));
-      } catch (e) {
-        console.warn('Không thể ghi localStorage cache:', e);
+      } catch {
+        // Ignore storage quota or private-mode localStorage errors.
       }
     }
-    dirtyAnswersRef.current.set(numericId, option);
+    dirtyAnswersRef.current.set(numericId, nextOption || null);
     setUnsyncedCount(dirtyAnswersRef.current.size);
     scheduleFlush();
   };
@@ -975,14 +989,20 @@ export default function ExamTakingPage() {
         if (localRaw) {
           answersToSubmit = { ...JSON.parse(localRaw), ...answersToSubmit };
         }
-      } catch (e) {
-        console.warn('Lỗi đọc cache khi nộp bài:', e);
+      } catch {
+        // Ignore malformed local cache; submit in-memory answers directly.
       }
     }
 
-    const answersArray = Object.entries(answersToSubmit).map(([qId, opt]) => ({
+    const answersMapForSubmit = { ...answersToSubmit };
+    for (const [qId, opt] of dirtyAnswersRef.current.entries()) {
+      if (opt === null && !(qId in answersMapForSubmit)) {
+        answersMapForSubmit[qId] = null;
+      }
+    }
+    const answersArray = Object.entries(answersMapForSubmit).map(([qId, opt]) => ({
       question_id: parseInt(qId, 10),
-      chosen_option: opt,
+      chosen_option: opt || null,
     }));
     try {
       const { data } = await studentAPI.submitExam(attempt.id, { answers: answersArray });
@@ -1039,7 +1059,7 @@ export default function ExamTakingPage() {
     doSubmit(answersRef.current);
   }, [doSubmit]);
 
-  const answeredCount = Object.keys(answers).length;
+  const answeredCount = Object.values(answers).filter(Boolean).length;
   const totalCount = questions.length;
   const flaggedCount = Object.values(flagged).filter(Boolean).length;
   const currentQuestion = questions[currentIndex];
@@ -1173,9 +1193,14 @@ export default function ExamTakingPage() {
   }
 
   const chosenOption = answers[currentQuestion.id];
+  const currentQType = normalizeQuestionType(currentQuestion.question_type);
+  const currentTypeMeta = getQuestionTypeMeta(currentQType, lang);
   const isCurrentFlagged = !!flagged[currentQuestion.id];
-  const shuffledOptions = getShuffledOptions(attempt?.id, currentQuestion.id);
-  const selectedDisplayLabel = shuffledOptions.find((opt) => opt.originalKey === chosenOption)?.displayLabel;
+  const shuffledOptions = getShuffledOptions(attempt?.id, currentQuestion.id, currentQType);
+  const selectedDisplayLabels = shuffledOptions
+    .filter((opt) => isOptionSelected(chosenOption, opt.originalKey))
+    .map((opt) => opt.displayLabel);
+  const selectedDisplayLabel = selectedDisplayLabels.join(', ');
   const showSyncBanner = !isOnline || saveStatus === 'error' || (unsyncedCount > 0 && saveStatus !== 'saving');
 
   const promptFontClass =
@@ -1274,7 +1299,9 @@ export default function ExamTakingPage() {
                   {tr('Phiên làm bài', 'Attempt')} <span className="font-mono text-sky-200">#{attempt?.id}</span>
                 </div>
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 text-sky-100 border border-white/20 whitespace-nowrap">
-                  {tr('Đảo câu & đáp án', 'Shuffled Q&A')}
+                  {shuffleQuestions
+                    ? tr('Đảo câu & đáp án', 'Shuffled Q&A')
+                    : tr('Thứ tự câu cố định', 'Fixed Question Order')}
                 </span>
                 {SUPPORTS_FULLSCREEN && isFullscreen && (
                   <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-400/20 text-emerald-200 border border-emerald-300/30 whitespace-nowrap">
@@ -1409,10 +1436,15 @@ export default function ExamTakingPage() {
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm">
               {/* Question Header */}
               <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4 mb-4 gap-2 flex-wrap">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2.5 flex-wrap">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded">
                     {tr('Câu', 'Question')} {currentIndex + 1} / {totalCount}
                   </span>
+                  {currentQType !== 'single' && (
+                    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${currentTypeMeta.badgeClass}`}>
+                      {currentTypeMeta.label}
+                    </span>
+                  )}
                   <span className="text-xs text-slate-500 dark:text-slate-400">
                     {tr('Điểm số:', 'Points:')}{' '}
                     <strong className="text-slate-800 dark:text-slate-200">
@@ -1464,28 +1496,60 @@ export default function ExamTakingPage() {
               </div>
 
               {/* Question Prompt */}
-              <div className="py-2 mb-6">
+              <div className="py-2 mb-5 space-y-3">
                 <p className={`text-slate-900 dark:text-slate-100 font-medium leading-relaxed whitespace-pre-wrap ${promptFontClass}`}>
                   {currentQuestion.prompt}
                 </p>
+                {currentQType === 'multiple' && (
+                  <p className="text-xs font-medium text-violet-700 dark:text-violet-300 bg-violet-50/80 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800/70 rounded-lg px-3 py-1.5 inline-flex items-center gap-1.5">
+                    <span>☑</span>
+                    <span>
+                      {tr(
+                        'Câu chọn nhiều đáp án — tích chọn tất cả các phương án đúng (chấm đúng tuyệt đối).',
+                        'Multiple-select question — check all correct options (all-or-nothing grading).'
+                      )}
+                    </span>
+                  </p>
+                )}
+                {currentQuestion.media_url && (
+                  <QuestionMediaView
+                    mediaUrl={currentQuestion.media_url}
+                    mediaType={currentQuestion.media_type}
+                    className="pt-1"
+                  />
+                )}
               </div>
 
               {/* Options List */}
               <div className="space-y-3">
                 {shuffledOptions.map((opt) => {
-                  const isSelected = chosenOption === opt.originalKey;
+                  const isSelected = isOptionSelected(chosenOption, opt.originalKey);
+                  const isMulti = currentQType === 'multiple';
                   return (
                     <button
                       key={opt.originalKey}
-                      onClick={() => handleSelectAnswer(currentQuestion.id, opt.originalKey)}
+                      type="button"
+                      onClick={() => handleSelectAnswer(currentQuestion.id, opt.originalKey, currentQType)}
                       disabled={submitting}
+                      aria-pressed={isSelected}
                       className={`w-full flex items-start gap-3 p-4 rounded-xl border text-left transition-all ${optionFontClass} ${isSelected
                         ? 'border-[#0077C8] dark:border-[#36B3FF] bg-[#EBF5FF] dark:bg-[#0F2A52] text-[#002B5C] dark:text-sky-100 font-semibold shadow-sm'
                         : 'border-slate-200 dark:border-[#1E3557] bg-white dark:bg-[#0D1B33] text-slate-700 dark:text-slate-200 hover:border-[#7CC9FF] dark:hover:border-[#009FE3] hover:bg-[#F7FBFF] dark:hover:bg-[#112442]'
                         }`}
                     >
+                      {isMulti && (
+                        <span
+                          aria-hidden="true"
+                          className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold flex-shrink-0 mt-1 border transition-colors ${isSelected
+                            ? 'bg-[#0055B8] border-[#0055B8] text-white'
+                            : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-transparent'
+                            }`}
+                        >
+                          ✓
+                        </span>
+                      )}
                       <span
-                        className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5 ${isSelected ? 'bg-[#0055B8] text-white shadow-sm' : 'bg-slate-100 dark:bg-[#152B4F] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-[#24436F]'
+                        className={`w-7 h-7 ${isMulti ? 'rounded-md' : 'rounded-lg'} flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5 ${isSelected ? 'bg-[#0055B8] text-white shadow-sm' : 'bg-slate-100 dark:bg-[#152B4F] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-[#24436F]'
                           }`}
                       >
                         {opt.displayLabel}

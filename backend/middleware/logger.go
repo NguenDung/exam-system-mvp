@@ -52,11 +52,6 @@ func RequestIDMiddleware() gin.HandlerFunc {
 	}
 }
 
-// TraceIDMiddleware is an alias for RequestIDMiddleware.
-func TraceIDMiddleware() gin.HandlerFunc {
-	return RequestIDMiddleware()
-}
-
 // LoggerMiddleware records structured HTTP request/response logs with status-based severity
 // (INFO for 2xx/3xx, WARN for 4xx, ERROR for 5xx) to aid debugging and auditing.
 func LoggerMiddleware(log *slog.Logger) gin.HandlerFunc {

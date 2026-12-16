@@ -27,31 +27,41 @@ type JoinClassRequest struct {
 }
 
 type CreateAnnouncementRequest struct {
-	Title         string `json:"title" binding:"required,max=255"`
-	Content       string `json:"content" binding:"required,max=4000"`
-	AttachmentURL string `json:"attachment_url" binding:"omitempty,max=500"`
-	IsPinned      bool   `json:"is_pinned"`
+	Title              string `json:"title" binding:"required,max=255"`
+	Content            string `json:"content" binding:"required,max=4000"`
+	AttachmentURL      string `json:"attachment_url" binding:"omitempty,max=500"`
+	AttachmentFilePath string `json:"attachment_file_path" binding:"omitempty,max=255"`
+	AttachmentFileName string `json:"attachment_file_name" binding:"omitempty,max=255"`
+	AttachmentFileSize int64  `json:"attachment_file_size" binding:"omitempty,gte=0,lte=20971520"`
+	IsPinned           bool   `json:"is_pinned"`
 }
 
 type UpdateAnnouncementRequest struct {
-	Title         *string `json:"title" binding:"omitempty,max=255"`
-	Content       *string `json:"content" binding:"omitempty,max=4000"`
-	AttachmentURL *string `json:"attachment_url" binding:"omitempty,max=500"`
-	IsPinned      *bool   `json:"is_pinned"`
+	Title               *string `json:"title" binding:"omitempty,max=255"`
+	Content             *string `json:"content" binding:"omitempty,max=4000"`
+	AttachmentURL       *string `json:"attachment_url" binding:"omitempty,max=500"`
+	AttachmentFilePath  *string `json:"attachment_file_path" binding:"omitempty,max=255"`
+	AttachmentFileName  *string `json:"attachment_file_name" binding:"omitempty,max=255"`
+	AttachmentFileSize  *int64  `json:"attachment_file_size" binding:"omitempty,gte=0,lte=20971520"`
+	ClearAttachmentFile *bool   `json:"clear_attachment_file"`
+	IsPinned            *bool   `json:"is_pinned"`
 }
 
 type ClassAnnouncementItem struct {
-	ID               uint      `json:"id"`
-	ClassroomID      uint      `json:"classroom_id"`
-	TeacherID        uint      `json:"teacher_id"`
-	TeacherName      string    `json:"teacher_name"`
-	TeacherAvatarURL string    `json:"teacher_avatar_url"`
-	Title            string    `json:"title"`
-	Content          string    `json:"content"`
-	AttachmentURL    string    `json:"attachment_url"`
-	IsPinned         bool      `json:"is_pinned"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID                 uint      `json:"id"`
+	ClassroomID        uint      `json:"classroom_id"`
+	TeacherID          uint      `json:"teacher_id"`
+	TeacherName        string    `json:"teacher_name"`
+	TeacherAvatarURL   string    `json:"teacher_avatar_url"`
+	Title              string    `json:"title"`
+	Content            string    `json:"content"`
+	AttachmentURL      string    `json:"attachment_url"`
+	AttachmentFileName string    `json:"attachment_file_name"`
+	AttachmentFileSize int64     `json:"attachment_file_size"`
+	HasAttachmentFile  bool      `json:"has_attachment_file"`
+	IsPinned           bool      `json:"is_pinned"`
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
 }
 
 type AnnouncementEnvelope struct {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/rand"
 	"strings"
 	"time"
@@ -18,18 +19,12 @@ import (
 )
 
 var (
-	ErrParticipationNotConfirmed = apperror.ErrParticipationNotConfirmed
 	ErrExamCodeRequired          = apperror.ErrExamCodeRequired
 	ErrExamNotFoundOrUnpublished = apperror.ErrExamNotFoundOrUnpublished
-	ErrExamNotPublished          = apperror.ErrExamNotPublished
-	ErrExamNotStarted            = apperror.ErrExamNotStarted
-	ErrExamEnded                 = apperror.ErrExamEnded
 	ErrExamNotEnrolled           = apperror.ErrExamNotEnrolled
 	ErrExamAlreadySubmitted      = apperror.ErrExamAlreadySubmitted
 	ErrExamNotSubmitted          = apperror.ErrExamNotSubmitted
 	ErrSubmissionWindowClosed    = apperror.ErrSubmissionWindowClosed
-	ErrNoAnswersProvided         = apperror.ErrNoAnswersProvided
-	ErrQuestionNotInExam         = apperror.ErrQuestionNotInExam
 	ErrInvalidChosenOption       = apperror.ErrInvalidChosenOption
 )
 
@@ -92,15 +87,11 @@ func NewExamTakingService(
 const autoSubmitBatchLimit = 100
 
 func attemptDeadline(startedAt time.Time, exam models.Exam) time.Time {
-	return attemptDeadlineFromFields(startedAt, exam.Duration, exam.EndTime)
+	return models.AttemptDeadline(startedAt, exam.Duration, exam.EndTime)
 }
 
 func attemptDeadlineFromFields(startedAt time.Time, durationMinutes int, endTime time.Time) time.Time {
-	durationDeadline := startedAt.Add(time.Duration(durationMinutes) * time.Minute)
-	if durationDeadline.Before(endTime) {
-		return durationDeadline
-	}
-	return endTime
+	return models.AttemptDeadline(startedAt, durationMinutes, endTime)
 }
 
 func (s *examTakingService) gradeAttemptInTransaction(ctx context.Context, attemptID uint) error {
@@ -124,7 +115,10 @@ func (s *examTakingService) GetAvailableExams(ctx context.Context, studentID uin
 		}
 	}
 
-	enrolledClasses, _ := s.classRepo.FindEnrolledByStudentID(ctx, studentID)
+	enrolledClasses, err := s.classRepo.FindEnrolledByStudentID(ctx, studentID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to load enrolled classrooms: %w", err)
+	}
 	var classIDs []uint
 	for _, c := range enrolledClasses {
 		classIDs = append(classIDs, c.ID)
@@ -345,17 +339,22 @@ func (s *examTakingService) StartExam(ctx context.Context, studentID, examID uin
 		return nil, err
 	}
 
-	r := rand.New(rand.NewSource(int64(attempt.ID)))
-	r.Shuffle(len(questions), func(i, j int) {
-		questions[i], questions[j] = questions[j], questions[i]
-	})
+	if exam.ShuffleQuestions {
+		r := rand.New(rand.NewSource(int64(attempt.ID)))
+		r.Shuffle(len(questions), func(i, j int) {
+			questions[i], questions[j] = questions[j], questions[i]
+		})
+	}
 
 	safeQuestions := make([]models.QuestionSafe, 0, len(questions))
 	for _, q := range questions {
 		safeQuestions = append(safeQuestions, models.ToQuestionSafe(q))
 	}
 
-	savedAnswers, _ := s.examRepo.GetAttemptAnswers(ctx, attempt.ID)
+	savedAnswers, err := s.examRepo.GetAttemptAnswers(ctx, attempt.ID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load saved answers: %w", err)
+	}
 
 	return &dto.StartExamResponse{
 		Attempt:          *attempt,
@@ -364,6 +363,7 @@ func (s *examTakingService) StartExam(ctx context.Context, studentID, examID uin
 		StartTime:        exam.StartTime,
 		EndTime:          exam.EndTime,
 		RemainingSeconds: remainingSeconds,
+		ShuffleQuestions: exam.ShuffleQuestions,
 		SavedAnswers:     savedAnswers,
 	}, nil
 }
@@ -399,13 +399,13 @@ func (s *examTakingService) SaveAnswers(ctx context.Context, studentID, attemptI
 	answers := make([]models.AttemptAnswer, 0, len(answersInput))
 	for _, a := range answersInput {
 		var optPtr *string
-		if a.ChosenOption != nil && *a.ChosenOption != "" {
-			trimmed := strings.ToUpper(strings.TrimSpace(*a.ChosenOption))
-			if trimmed != "" {
-				if trimmed != "A" && trimmed != "B" && trimmed != "C" && trimmed != "D" {
-					return ErrInvalidChosenOption
-				}
-				optPtr = &trimmed
+		if a.ChosenOption != nil && strings.TrimSpace(*a.ChosenOption) != "" {
+			canon, ok := models.CanonicalizeChoiceInput(*a.ChosenOption)
+			if !ok {
+				return ErrInvalidChosenOption
+			}
+			if canon != "" {
+				optPtr = &canon
 			}
 		}
 		answers = append(answers, models.AttemptAnswer{
@@ -442,22 +442,25 @@ func (s *examTakingService) RecordViolation(ctx context.Context, studentID, atte
 func (s *examTakingService) SubmitExam(ctx context.Context, studentID, attemptID uint, req dto.SubmitExamRequest) (*SubmitExamResult, error) {
 	var finalAnswers []models.AttemptAnswer
 	for _, a := range req.Answers {
-		if a.ChosenOption != nil && *a.ChosenOption != "" {
-			opt := strings.ToUpper(strings.TrimSpace(*a.ChosenOption))
-			if opt == "A" || opt == "B" || opt == "C" || opt == "D" {
+		if a.ChosenOption != nil && strings.TrimSpace(*a.ChosenOption) != "" {
+			canon, ok := models.CanonicalizeChoiceInput(*a.ChosenOption)
+			if !ok {
+				return nil, ErrInvalidChosenOption
+			}
+			if canon != "" {
 				finalAnswers = append(finalAnswers, models.AttemptAnswer{
 					AttemptID:    attemptID,
 					QuestionID:   a.QuestionID,
-					ChosenOption: &opt,
+					ChosenOption: &canon,
 				})
+				continue
 			}
-		} else {
-			finalAnswers = append(finalAnswers, models.AttemptAnswer{
-				AttemptID:    attemptID,
-				QuestionID:   a.QuestionID,
-				ChosenOption: nil,
-			})
 		}
+		finalAnswers = append(finalAnswers, models.AttemptAnswer{
+			AttemptID:    attemptID,
+			QuestionID:   a.QuestionID,
+			ChosenOption: nil,
+		})
 	}
 
 	finalAnswers = dedupAttemptAnswers(finalAnswers)
@@ -471,13 +474,15 @@ func (s *examTakingService) SubmitExam(ctx context.Context, studentID, attemptID
 		if outcome.SubmittedAfterGrace {
 			details += fmt.Sprintf(" [Nộp trễ sau thời gian ân hạn; bỏ qua %d đáp án chưa lưu]", outcome.UnappliedAnswersCount)
 		}
-		_ = s.examRepo.CreateAuditLog(ctx, &models.AuditLog{
+		if err := s.examRepo.CreateAuditLog(ctx, &models.AuditLog{
 			ActorID:   studentID,
 			Action:    "STUDENT_SUBMIT_EXAM",
 			TargetID:  attemptID,
 			Details:   details,
 			CreatedAt: time.Now(),
-		})
+		}); err != nil {
+			slog.WarnContext(ctx, "Failed to write STUDENT_SUBMIT_EXAM audit log", slog.Uint64("attempt_id", uint64(attemptID)), slog.Any("error", err))
+		}
 	}
 
 	return &SubmitExamResult{
@@ -545,13 +550,16 @@ func (s *examTakingService) GetResult(ctx context.Context, studentID, attemptID 
 	for _, q := range questions {
 		ans, has := ansMap[q.ID]
 		detail := dto.ExamResultAnswerDetail{
-			QuestionID: q.ID,
-			Prompt:     q.Prompt,
-			OptionA:    q.OptionA,
-			OptionB:    q.OptionB,
-			OptionC:    q.OptionC,
-			OptionD:    q.OptionD,
-			Points:     q.Points,
+			QuestionID:   q.ID,
+			QuestionType: models.SafeQuestionType(q.QuestionType),
+			Prompt:       q.Prompt,
+			OptionA:      q.OptionA,
+			OptionB:      q.OptionB,
+			OptionC:      q.OptionC,
+			OptionD:      q.OptionD,
+			Points:       q.Points,
+			MediaURL:     q.MediaURL,
+			MediaType:    q.MediaType,
 		}
 		if has {
 			detail.ChosenOption = ans.ChosenOption
@@ -567,6 +575,10 @@ func (s *examTakingService) GetResult(ctx context.Context, studentID, attemptID 
 			}
 			detail.IsCorrect = &isCorrect
 			detail.PointsAwarded = &ptsAwarded
+			if trimmedExp := strings.TrimSpace(q.Explanation); trimmedExp != "" {
+				expVal := trimmedExp
+				detail.Explanation = &expVal
+			}
 		}
 		answers = append(answers, detail)
 	}
@@ -667,7 +679,10 @@ func (s *examTakingService) GetExamSchedule(ctx context.Context, userID uint, ro
 	if role == models.RoleTeacher {
 		exams, err = s.examRepo.ListExamsByTeacher(ctx, userID)
 	} else {
-		enrolledClasses, _ := s.classRepo.FindEnrolledByStudentID(ctx, userID)
+		enrolledClasses, cErr := s.classRepo.FindEnrolledByStudentID(ctx, userID)
+		if cErr != nil {
+			return nil, fmt.Errorf("failed to load enrolled classrooms: %w", cErr)
+		}
 		var classIDs []uint
 		for _, c := range enrolledClasses {
 			classIDs = append(classIDs, c.ID)

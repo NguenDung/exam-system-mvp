@@ -2,10 +2,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { teacherAPI } from '../../api/endpoints';
 import { useLanguage } from '../../contexts/useLanguage';
 import Spinner from '../../components/Spinner';
+import QuestionMediaView from '../../components/QuestionMediaView';
+import {
+  getQuestionTypeMeta,
+  getVisibleOptionLabels,
+  isOptionSelected,
+  normalizeQuestionType,
+} from '../../utils/questionParser';
 
 const PAGE_SIZE = 10;
 const STATUS_KEYS = ['PENDING', 'REPLIED', 'REJECTED', 'RESOLVED'];
-const OPTIONS = ['A', 'B', 'C', 'D'];
 
 function getStatusLabel(status, tr) {
   switch (status) {
@@ -36,7 +42,7 @@ function getStatusBadgeClass(status) {
 }
 
 function AppealDetailModal({ appealId, onClose, onUpdated }) {
-  const { locale, tr } = useLanguage();
+  const { lang, locale, tr } = useLanguage();
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -190,29 +196,63 @@ function AppealDetailModal({ appealId, onClose, onUpdated }) {
             <section>
               <h3 className="mb-3 font-semibold text-slate-900 text-sm">{tr('Bài làm chi tiết của thí sinh', 'Student Answers Breakdown')}</h3>
               <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
-                {detail.answers.map((answer, index) => (
-                  <div key={answer.question_id} className="rounded border border-slate-200 p-3 text-sm">
-                    <p className="font-medium text-slate-900">{tr(`Câu ${index + 1}:`, `Question ${index + 1}:`)} {answer.prompt}</p>
-                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                      {OPTIONS.map((option) => (
-                        <div
-                          key={option}
-                          className={`rounded border p-2 text-xs ${
-                            answer.correct_option === option
-                              ? 'border-emerald-300 bg-emerald-50 text-emerald-900 font-medium'
-                              : answer.chosen_option === option
-                              ? 'border-red-300 bg-red-50 text-red-900 font-medium'
-                              : 'border-slate-200 text-slate-600'
-                          }`}
-                        >
-                          <strong>{option}.</strong> {answer[`option_${option.toLowerCase()}`]}
-                          {answer.chosen_option === option && <span className="ml-1 text-slate-700 font-normal">{tr('(Thí sinh chọn)', '(Student choice)')}</span>}
-                          {answer.correct_option === option && <span className="ml-1 text-emerald-700 font-semibold">{tr('(Đáp án chuẩn)', '(Correct answer)')}</span>}
+                {detail.answers.map((answer, index) => {
+                  const qType = normalizeQuestionType(answer.question_type);
+                  const typeMeta = getQuestionTypeMeta(qType, lang);
+                  const visibleOptions = getVisibleOptionLabels(qType);
+                  return (
+                    <div key={answer.question_id} className="rounded border border-slate-200 dark:border-slate-700 p-3 text-sm">
+                      <div className="flex items-start justify-between gap-2 flex-wrap">
+                        <p className="font-medium text-slate-900 dark:text-slate-100 whitespace-pre-wrap">
+                          {tr(`Câu ${index + 1}:`, `Question ${index + 1}:`)} {answer.prompt}
+                        </p>
+                        {qType !== 'single' && (
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${typeMeta.badgeClass}`}>
+                            {typeMeta.label}
+                          </span>
+                        )}
+                      </div>
+                      {answer.media_url && (
+                        <QuestionMediaView
+                          mediaUrl={answer.media_url}
+                          mediaType={answer.media_type}
+                          compact
+                          className="mt-2"
+                        />
+                      )}
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {visibleOptions.map((option) => {
+                          const isAns = isOptionSelected(answer.correct_option, option);
+                          const isCh = isOptionSelected(answer.chosen_option, option);
+                          return (
+                            <div
+                              key={option}
+                              className={`rounded border p-2 text-xs ${
+                                isAns
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-900 font-medium dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+                                  : isCh
+                                  ? 'border-red-300 bg-red-50 text-red-900 font-medium dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200'
+                                  : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              <strong>{option}.</strong> {answer[`option_${option.toLowerCase()}`]}
+                              {isCh && <span className="ml-1 text-slate-700 dark:text-slate-300 font-normal">{tr('(Thí sinh chọn)', '(Student choice)')}</span>}
+                              {isAns && <span className="ml-1 text-emerald-700 dark:text-emerald-400 font-semibold">{tr('(Đáp án chuẩn)', '(Correct answer)')}</span>}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {answer.explanation && (
+                        <div className="mt-2 rounded-lg border border-sky-200 dark:border-sky-800/70 bg-sky-50/70 dark:bg-sky-950/30 px-2.5 py-1.5 text-xs text-sky-950 dark:text-sky-200">
+                          <span className="font-bold text-sky-800 dark:text-sky-300 mr-1">
+                            {tr('Giải thích:', 'Explanation:')}
+                          </span>
+                          <span className="whitespace-pre-wrap">{answer.explanation}</span>
                         </div>
-                      ))}
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
 

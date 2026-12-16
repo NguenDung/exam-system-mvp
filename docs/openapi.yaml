@@ -1,13 +1,12 @@
 openapi: 3.0.3
 info:
   title: Online Exam System API
-  description: 'REST API hệ thống thi trắc nghiệm trực tuyến đại học (Golang Gin, GORM, PostgreSQL/SQLite). Hỗ trợ đa ngôn
-    ngữ qua header `Accept-Language: vi | en` (mặc định `vi`) và truy vết request qua `X-Trace-ID` / `X-Request-ID`.'
-  version: '1.0'
+  description: REST API cho he thong thi trac nghiem truc tuyen dai hoc (Golang Gin, GORM, PostgreSQL/SQLite).
+  version: 1.6.0
 servers:
 - url: http://localhost:8081
   description: Local Backend Server
-- url: http://localhost:3000
+- url: http://localhost:5173
   description: Docker Nginx Reverse Proxy
 paths:
   /api/auth/login:
@@ -119,12 +118,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/classes/{id}:
     get:
       summary: Xem chi tiết lớp học phần
@@ -160,10 +153,87 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
+  /api/classes/{id}/announcements:
+    get:
+      summary: Danh sách thông báo & tài liệu của lớp học phần
+      tags:
+      - Classrooms
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID lớp học
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
           content:
             application/json:
+              schema:
+                $ref: '#/components/schemas/dto.AnnouncementsListResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+  /api/classes/{id}/announcements/{announcementId}/download:
+    get:
+      summary: Tải tệp tài liệu đính kèm trong thông báo lớp học (kiểm tra quyền thành viên)
+      tags:
+      - Classrooms
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID lớp học
+        schema:
+          type: integer
+      - name: announcementId
+        in: path
+        required: true
+        description: ID thông báo
+        schema:
+          type: integer
+      - name: inline
+        in: query
+        required: false
+        description: 1 để xem trực tiếp trên trình duyệt (PDF/Ảnh)
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '403':
+          description: Forbidden
+          content:
+            application/octet-stream:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/octet-stream:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
   /api/exams/schedule:
@@ -183,10 +253,32 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ExamScheduleResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
+  /api/media/{filename}:
+    get:
+      summary: Tải hoặc phát hình ảnh/âm thanh đính kèm câu hỏi
+      tags:
+      - Media
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: filename
+        in: path
+        required: true
+        description: Tên tệp đã lưu
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
           content:
-            application/json:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Not Found
+          content:
+            application/octet-stream:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
   /api/notifications:
@@ -247,12 +339,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.MessageResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/notifications/read-all:
     patch:
       summary: Đánh dấu toàn bộ thông báo là đã đọc
@@ -270,12 +356,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.MessageResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/notifications/{id}:
     delete:
       summary: Xóa một thông báo
@@ -305,12 +385,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/notifications/{id}/read:
     patch:
       summary: Đánh dấu một thông báo là đã đọc
@@ -336,12 +410,6 @@ paths:
                 $ref: '#/components/schemas/dto.MessageResponse'
         '404':
           description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -416,8 +484,31 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
+  /api/profile/revoke-sessions:
+    post:
+      summary: Đăng xuất tài khoản khỏi toàn bộ thiết bị
+      tags:
+      - Profile & Directory
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.MessageResponse'
         '401':
-          description: Unauthorized (invalid token or revoked session)
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '404':
+          description: Not Found
           content:
             application/json:
               schema:
@@ -470,12 +561,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/student/attempts:
     get:
       summary: Danh sách các lượt thi của sinh viên (có phân trang)
@@ -511,12 +596,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/student/attempts/{attempt_id}/result:
     get:
       summary: Xem kết quả bài thi sau khi nộp
@@ -548,12 +627,6 @@ paths:
                 $ref: '#/components/schemas/dto.ErrorResponse'
         '409':
           description: Conflict
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -606,12 +679,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.AutoSubmittedErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/student/attempts/{attempt_id}/submit:
     post:
       summary: Nộp bài thi chính thức và chấm điểm tự động
@@ -629,7 +696,7 @@ paths:
         schema:
           type: integer
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema:
@@ -660,12 +727,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/student/attempts/{attempt_id}/violation:
     post:
       summary: Ghi nhận vi phạm chuyển tab (tự động thu bài khi đủ 3 lần)
@@ -683,7 +744,7 @@ paths:
         schema:
           type: integer
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema:
@@ -710,12 +771,6 @@ paths:
                 $ref: '#/components/schemas/dto.ErrorResponse'
         '409':
           description: Conflict
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -762,12 +817,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/student/exams/available:
     get:
       summary: Danh sách đề thi khả dụng cho sinh viên (có phân trang)
@@ -799,12 +848,6 @@ paths:
                 $ref: '#/components/schemas/dto.AvailableExamsResponse'
         '400':
           description: Bad Request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -856,12 +899,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/student/exams/{id}/start:
     post:
       summary: Bắt đầu hoặc tiếp tục làm bài thi
@@ -879,7 +916,7 @@ paths:
         schema:
           type: integer
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema:
@@ -918,12 +955,6 @@ paths:
                 $ref: '#/components/schemas/dto.ErrorResponse'
         '428':
           description: Precondition Required
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -975,12 +1006,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/student/history/{submissionId}:
     get:
       summary: Xem chi tiết bài làm trong lịch sử (chỉ hiện đáp án đúng sau khi đóng ca thi)
@@ -1006,12 +1031,6 @@ paths:
                 $ref: '#/components/schemas/dto.StudentHistoryDetailResponse'
         '404':
           description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -1045,12 +1064,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/teacher/appeals/{appealId}/reject:
     patch:
       summary: Giảng viên từ chối đơn phúc khảo
@@ -1068,7 +1081,7 @@ paths:
         schema:
           type: integer
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema:
@@ -1089,12 +1102,6 @@ paths:
                 $ref: '#/components/schemas/dto.ErrorResponse'
         '409':
           description: Conflict
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -1147,12 +1154,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/teacher/appeals/{appealId}/resolve:
     patch:
       summary: Giảng viên chấp thuận đơn phúc khảo
@@ -1170,7 +1171,7 @@ paths:
         schema:
           type: integer
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema:
@@ -1195,13 +1196,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
+  /api/teacher/attempts/{id}:
+    get:
+      summary: Xem chi tiết từng câu hỏi và đáp án bài làm của sinh viên
+      tags:
+      - Teacher Results & Audit
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID lượt thi
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.TeacherAttemptDetailResponse'
+        '403':
+          description: Forbidden
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-  /api/teacher/attempts/{id}:
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
     delete:
       summary: Xóa lượt làm bài để cho phép sinh viên thi lại
       tags:
@@ -1236,8 +1265,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
+        '409':
+          description: Conflict
           content:
             application/json:
               schema:
@@ -1296,8 +1325,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
+        '422':
+          description: Unprocessable Entity
           content:
             application/json:
               schema:
@@ -1337,12 +1366,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/teacher/classes:
     post:
       summary: Giảng viên tạo lớp học phần mới
@@ -1369,12 +1392,6 @@ paths:
                 $ref: '#/components/schemas/dto.ClassEnvelope'
         '400':
           description: Bad Request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -1421,12 +1438,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
     delete:
       summary: Xóa lớp học phần
       tags:
@@ -1461,8 +1472,126 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
+  /api/teacher/classes/{id}/announcements:
+    post:
+      summary: Đăng thông báo lớp học kèm liên kết hoặc tài liệu đính kèm
+      tags:
+      - Classrooms
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID lớp học
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dto.CreateAnnouncementRequest'
+        description: Nội dung thông báo
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.AnnouncementEnvelope'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+  /api/teacher/classes/{id}/announcements/{announcementId}:
+    put:
+      summary: Cập nhật thông báo lớp học
+      tags:
+      - Classrooms
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID lớp học
+        schema:
+          type: integer
+      - name: announcementId
+        in: path
+        required: true
+        description: ID thông báo
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dto.UpdateAnnouncementRequest'
+        description: Nội dung cập nhật
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.AnnouncementEnvelope'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+    delete:
+      summary: Xóa thông báo lớp học và tệp đính kèm (nếu có)
+      tags:
+      - Classrooms
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID lớp học
+        schema:
+          type: integer
+      - name: announcementId
+        in: path
+        required: true
+        description: ID thông báo
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.MessageResponse'
+        '404':
+          description: Not Found
           content:
             application/json:
               schema:
@@ -1492,12 +1621,6 @@ paths:
                 $ref: '#/components/schemas/dto.ClassGradebookResponse'
         '404':
           description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -1550,8 +1673,32 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
+  /api/teacher/classes/{id}/members/approve-all:
+    post:
+      summary: Phê duyệt toàn bộ sinh viên đang chờ tham gia lớp
+      tags:
+      - Classrooms
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID lớp học
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          description: Not Found
           content:
             application/json:
               schema:
@@ -1591,8 +1738,107 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+  /api/teacher/classes/{id}/members/{studentId}/approve:
+    patch:
+      summary: Phê duyệt sinh viên đang chờ tham gia lớp
+      tags:
+      - Classrooms
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID lớp học
+        schema:
+          type: integer
+      - name: studentId
+        in: path
+        required: true
+        description: ID sinh viên
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.MessageResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+  /api/teacher/classes/{id}/members/{studentId}/reject:
+    delete:
+      summary: Từ chối yêu cầu tham gia lớp của sinh viên
+      tags:
+      - Classrooms
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID lớp học
+        schema:
+          type: integer
+      - name: studentId
+        in: path
+        required: true
+        description: ID sinh viên
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.MessageResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+  /api/teacher/classes/{id}/rotate-code:
+    post:
+      summary: Đổi mã tham gia lớp học phần mới
+      tags:
+      - Classrooms
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID lớp học
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ClassEnvelope'
+        '404':
+          description: Not Found
           content:
             application/json:
               schema:
@@ -1619,6 +1865,12 @@ paths:
         description: Số dòng mỗi trang (mặc định 20, tối đa 100)
         schema:
           type: integer
+      - name: scope
+        in: query
+        required: false
+        description: 'Phạm vi: mine (mặc định) hoặc department (mẫu chia sẻ cùng Khoa)'
+        schema:
+          type: string
       responses:
         '200':
           description: OK
@@ -1628,12 +1880,6 @@ paths:
                 $ref: '#/components/schemas/dto.ExamsListResponse'
         '400':
           description: Bad Request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -1667,12 +1913,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/teacher/exams/{id}:
     get:
       summary: Xem chi tiết đề thi và danh sách câu hỏi
@@ -1698,12 +1938,6 @@ paths:
                 $ref: '#/components/schemas/dto.ExamEnvelope'
         '404':
           description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -1761,12 +1995,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
     delete:
       summary: Xóa đề thi và dữ liệu liên quan
       tags:
@@ -1797,60 +2025,6 @@ paths:
                 $ref: '#/components/schemas/dto.ErrorResponse'
         '409':
           description: Conflict
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-  /api/teacher/exams/{id}/clone:
-    post:
-      summary: Tạo bản sao đề thi mới (nháp) kèm toàn bộ câu hỏi từ đề có sẵn
-      tags:
-      - Teacher Exams
-      security:
-      - BearerAuth: []
-      parameters:
-      - $ref: '#/components/parameters/AcceptLanguageHeader'
-      - $ref: '#/components/parameters/TraceIDHeader'
-      - name: id
-        in: path
-        required: true
-        description: ID đề thi gốc
-        schema:
-          type: integer
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/dto.CloneExamRequest'
-        description: Thông tin tùy chỉnh cho bản sao (tùy chọn)
-      responses:
-        '201':
-          description: Created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ExamEnvelope'
-        '400':
-          description: Bad Request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '404':
-          description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -1908,8 +2082,44 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
+  /api/teacher/exams/{id}/clone:
+    post:
+      summary: Tạo bản sao đề thi mới (nháp) kèm toàn bộ câu hỏi từ đề có sẵn
+      tags:
+      - Teacher Exams
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID đề thi gốc
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dto.CloneExamRequest'
+        description: Thông tin tùy chỉnh cho bản sao (tùy chọn)
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ExamEnvelope'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '404':
+          description: Not Found
           content:
             application/json:
               schema:
@@ -1945,12 +2155,6 @@ paths:
                 $ref: '#/components/schemas/dto.ErrorResponse'
         '422':
           description: Unprocessable Entity
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -2003,12 +2207,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/teacher/exams/{id}/questions/bulk:
     post:
       summary: Nhập câu hỏi hàng loạt trong một transaction
@@ -2053,12 +2251,6 @@ paths:
                 $ref: '#/components/schemas/dto.ErrorResponse'
         '409':
           description: Conflict
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -2111,8 +2303,50 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
+  /api/teacher/exams/{id}/questions/random-draw:
+    post:
+      summary: Rút câu hỏi ngẫu nhiên theo ma trận độ khó từ Kho câu hỏi vào đề nháp
+      tags:
+      - Teacher Questions
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID đề thi đích (phải ở trạng thái nháp)
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dto.RandomDrawQuestionsRequest'
+        description: Ma trận rút câu hỏi ngẫu nhiên
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.RandomDrawQuestionsResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '409':
+          description: Conflict
           content:
             application/json:
               schema:
@@ -2134,7 +2368,7 @@ paths:
         schema:
           type: integer
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema:
@@ -2155,12 +2389,6 @@ paths:
                 $ref: '#/components/schemas/dto.ErrorResponse'
         '404':
           description: Not Found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -2194,12 +2422,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/teacher/exams/{id}/results/export:
     get:
       summary: Xuất bảng điểm đề thi ra file CSV UTF-8 BOM
@@ -2220,17 +2442,54 @@ paths:
         '200':
           description: OK
           content:
-            text/csv:
+            application/octet-stream:
               schema:
-                type: file
+                type: string
+                format: binary
         '404':
           description: Not Found
           content:
             text/csv:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
+  /api/teacher/exams/{id}/share:
+    patch:
+      summary: Bật hoặc tắt chia sẻ mẫu đề thi cho giảng viên cùng Khoa
+      tags:
+      - Teacher Exams
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID đề thi
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dto.SetShareRequest'
+        description: Trạng thái chia sẻ
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ExamEnvelope'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '404':
+          description: Not Found
           content:
             application/json:
               schema:
@@ -2248,29 +2507,39 @@ paths:
       - name: page
         in: query
         required: false
+        description: Trang (mặc định 1)
         schema:
           type: integer
       - name: page_size
         in: query
         required: false
+        description: Số dòng mỗi trang (mặc định 20, tối đa 100)
         schema:
           type: integer
       - name: q
         in: query
         required: false
+        description: Từ khóa tìm kiếm
         schema:
           type: string
       - name: category
         in: query
         required: false
+        description: Lọc theo môn học / chủ đề
         schema:
           type: string
       - name: difficulty
         in: query
         required: false
+        description: Lọc theo độ khó (easy|medium|hard)
         schema:
           type: string
-          enum: [easy, medium, hard]
+      - name: scope
+        in: query
+        required: false
+        description: 'Phạm vi: mine (mặc định), department (Kho chung cùng Khoa), all'
+        schema:
+          type: string
       responses:
         '200':
           description: OK
@@ -2278,8 +2547,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.QuestionBankListResponse'
-        '401':
-          description: Unauthorized
+        '400':
+          description: Bad Request
           content:
             application/json:
               schema:
@@ -2299,6 +2568,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/dto.QuestionBankItemDTO'
+        description: Thông tin câu hỏi
       responses:
         '201':
           description: Created
@@ -2328,6 +2598,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/dto.BulkCreateQuestionBankRequest'
+        description: Danh sách câu hỏi
       responses:
         '201':
           description: Created
@@ -2354,6 +2625,7 @@ paths:
       - name: id
         in: path
         required: true
+        description: ID câu hỏi trong ngân hàng
         schema:
           type: integer
       requestBody:
@@ -2362,6 +2634,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/dto.QuestionBankItemDTO'
+        description: Thông tin cập nhật
       responses:
         '200':
           description: OK
@@ -2369,6 +2642,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.QuestionBankItemEnvelope'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -2393,6 +2672,7 @@ paths:
       - name: id
         in: path
         required: true
+        description: ID câu hỏi trong ngân hàng
         schema:
           type: integer
       responses:
@@ -2402,6 +2682,54 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.MessageResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+  /api/teacher/question-bank/{id}/share:
+    patch:
+      summary: Bật hoặc tắt chia sẻ câu hỏi trong Kho cho giảng viên cùng Khoa
+      tags:
+      - Teacher Question Bank
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      - name: id
+        in: path
+        required: true
+        description: ID câu hỏi trong ngân hàng
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/dto.SetShareRequest'
+        description: Trạng thái chia sẻ
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.QuestionBankItemEnvelope'
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -2427,26 +2755,31 @@ paths:
       - name: page
         in: query
         required: false
+        description: Trang (mặc định 1)
         schema:
           type: integer
       - name: page_size
         in: query
         required: false
+        description: Số dòng mỗi trang (mặc định 20, tối đa 100)
         schema:
           type: integer
       - name: q
         in: query
         required: false
+        description: Từ khóa tìm kiếm nội dung câu hỏi hoặc tên/mã đề
         schema:
           type: string
       - name: exam_id
         in: query
         required: false
+        description: Lọc theo ID đề thi nguồn
         schema:
           type: integer
       - name: exclude_exam_id
         in: query
         required: false
+        description: Loại trừ câu hỏi đang thuộc ID đề thi này
         schema:
           type: integer
       responses:
@@ -2456,8 +2789,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.TeacherQuestionsListResponse'
-        '401':
-          description: Unauthorized
+        '400':
+          description: Bad Request
           content:
             application/json:
               schema:
@@ -2516,12 +2849,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/teacher/questions/{question_id}:
     delete:
       summary: Xóa câu hỏi khỏi đề nháp
@@ -2569,12 +2896,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/teacher/students:
     get:
       summary: Danh sách sinh viên (hỗ trợ tìm kiếm ?q= và phân trang)
@@ -2616,12 +2937,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
     post:
       summary: Giảng viên tạo tài khoản sinh viên mới
       tags:
@@ -2653,12 +2968,6 @@ paths:
                 $ref: '#/components/schemas/dto.ErrorResponse'
         '409':
           description: Conflict
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -2717,12 +3026,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
     delete:
       summary: Xóa tài khoản sinh viên
       tags:
@@ -2757,8 +3060,54 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
+  /api/teacher/uploads:
+    post:
+      summary: Tải tệp hình ảnh/âm thanh câu hỏi hoặc tài liệu đính kèm lớp học
+      tags:
+      - Teacher Uploads
+      security:
+      - BearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/AcceptLanguageHeader'
+      - $ref: '#/components/parameters/TraceIDHeader'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Tệp cần tải lên
+                purpose:
+                  type: string
+                  description: 'Mục đích: question_media (mặc định) hoặc class_attachment'
+              required:
+              - file
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '413':
+          description: Request Entity Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/dto.ErrorResponse'
+        '415':
+          description: Unsupported Media Type
           content:
             application/json:
               schema:
@@ -2817,12 +3166,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
   /api/users/directory:
     get:
       summary: Tra cứu danh bạ người dùng toàn hệ thống (có phân trang)
@@ -2863,6 +3206,18 @@ paths:
         description: Lọc theo khoa/bộ môn
         schema:
           type: string
+      - name: major
+        in: query
+        required: false
+        description: Lọc theo chuyên ngành
+        schema:
+          type: string
+      - name: cohort
+        in: query
+        required: false
+        description: 'Lọc theo khóa (VD: K68)'
+        schema:
+          type: string
       responses:
         '200':
           description: OK
@@ -2878,12 +3233,6 @@ paths:
                 $ref: '#/components/schemas/dto.ErrorResponse'
         '500':
           description: Internal Server Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/dto.ErrorResponse'
-        '401':
-          description: Unauthorized (invalid token or revoked session)
           content:
             application/json:
               schema:
@@ -2933,6 +3282,10 @@ components:
     dto.ActionAppealRequest:
       type: object
       properties:
+        new_score:
+          type: number
+          maximum: 10000
+          minimum: 0
         response:
           type: string
           maxLength: 2000
@@ -2965,6 +3318,20 @@ components:
           minItems: 1
           items:
             $ref: '#/components/schemas/dto.QuestionDTO'
+    dto.AnnouncementEnvelope:
+      type: object
+      properties:
+        announcement:
+          $ref: '#/components/schemas/dto.ClassAnnouncementItem'
+        message:
+          type: string
+    dto.AnnouncementsListResponse:
+      type: object
+      properties:
+        announcements:
+          type: array
+          items:
+            $ref: '#/components/schemas/dto.ClassAnnouncementItem'
     dto.AnswerInputDTO:
       type: object
       required:
@@ -2972,7 +3339,6 @@ components:
       properties:
         chosen_option:
           type: string
-          description: A, B, C, D (case-insensitive) or empty string to clear selection
         question_id:
           type: integer
     dto.AppealEnvelope:
@@ -2989,6 +3355,10 @@ components:
           $ref: '#/components/schemas/models.ExamAttempt'
         message:
           type: string
+        submitted_after_grace:
+          type: boolean
+        unapplied_answers_count:
+          type: integer
     dto.AuditLogsResponse:
       type: object
       properties:
@@ -3026,8 +3396,6 @@ components:
           type: integer
         attempt_status:
           type: string
-        score:
-          type: number
         description:
           type: string
         duration:
@@ -3042,6 +3410,10 @@ components:
           type: integer
         question_count:
           type: integer
+        requires_password:
+          type: boolean
+        score:
+          type: number
         start_time:
           type: string
         title:
@@ -3057,6 +3429,48 @@ components:
             $ref: '#/components/schemas/dto.AvailableExamItem'
         pagination:
           $ref: '#/components/schemas/dto.PaginationMeta'
+    dto.BulkCreateQuestionBankRequest:
+      type: object
+      required:
+      - questions
+      properties:
+        questions:
+          type: array
+          maxItems: 500
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/dto.QuestionBankItemDTO'
+    dto.ClassAnnouncementItem:
+      type: object
+      properties:
+        attachment_file_name:
+          type: string
+        attachment_file_size:
+          type: integer
+        attachment_url:
+          type: string
+        classroom_id:
+          type: integer
+        content:
+          type: string
+        created_at:
+          type: string
+        has_attachment_file:
+          type: boolean
+        id:
+          type: integer
+        is_pinned:
+          type: boolean
+        teacher_avatar_url:
+          type: string
+        teacher_id:
+          type: integer
+        teacher_name:
+          type: string
+        title:
+          type: string
+        updated_at:
+          type: string
     dto.ClassDetailClass:
       type: object
       properties:
@@ -3068,17 +3482,29 @@ components:
           type: string
         id:
           type: integer
+        is_enrollment_locked:
+          type: boolean
         name:
           type: string
+        require_approval:
+          type: boolean
         teacher_id:
           type: integer
     dto.ClassDetailResponse:
       type: object
       properties:
+        announcements:
+          type: array
+          items:
+            $ref: '#/components/schemas/dto.ClassAnnouncementItem'
         class:
           $ref: '#/components/schemas/dto.ClassDetailClass'
         exams: {}
         members:
+          type: array
+          items:
+            $ref: '#/components/schemas/dto.MemberInfo'
+        pending_members:
           type: array
           items:
             $ref: '#/components/schemas/dto.MemberInfo'
@@ -3099,11 +3525,15 @@ components:
           type: string
         id:
           type: integer
+        major:
+          type: string
     dto.ClassEnvelope:
       type: object
       properties:
         class:
           $ref: '#/components/schemas/models.Classroom'
+        membership_status:
+          type: string
         message:
           type: string
     dto.ClassGradebookExam:
@@ -3163,6 +3593,8 @@ components:
     dto.ClassListItem:
       type: object
       properties:
+        announcement_count:
+          type: integer
         code:
           type: string
         created_at:
@@ -3173,10 +3605,18 @@ components:
           type: integer
         id:
           type: integer
+        is_enrollment_locked:
+          type: boolean
         member_count:
           type: integer
+        membership_status:
+          type: string
         name:
           type: string
+        pending_member_count:
+          type: integer
+        require_approval:
+          type: boolean
         teacher_id:
           type: integer
         teacher_name:
@@ -3199,6 +3639,8 @@ components:
       properties:
         avatar_url:
           type: string
+        cohort:
+          type: string
         department:
           type: string
         email:
@@ -3207,6 +3649,8 @@ components:
           type: string
         id:
           type: integer
+        major:
+          type: string
         student_code:
           type: string
     dto.ClassesListResponse:
@@ -3218,6 +3662,79 @@ components:
             $ref: '#/components/schemas/dto.ClassListItem'
         pagination:
           $ref: '#/components/schemas/dto.PaginationMeta'
+        pending_classes:
+          type: array
+          items:
+            $ref: '#/components/schemas/dto.ClassListItem'
+    dto.CloneExamRequest:
+      type: object
+      properties:
+        access_password:
+          type: string
+          maxLength: 50
+        classroom_id:
+          type: integer
+          minimum: 0
+        description:
+          type: string
+          maxLength: 2000
+        duration:
+          type: integer
+          maximum: 720
+        duration_minutes:
+          type: integer
+          maximum: 720
+        end_time:
+          type: string
+        is_shared:
+          type: boolean
+        shuffle_questions:
+          type: boolean
+        start_time:
+          type: string
+        title:
+          type: string
+          maxLength: 200
+    dto.CopyQuestionsRequest:
+      type: object
+      properties:
+        bank_item_ids:
+          type: array
+          maxItems: 500
+          items:
+            type: integer
+        question_ids:
+          type: array
+          maxItems: 500
+          items:
+            type: integer
+    dto.CreateAnnouncementRequest:
+      type: object
+      required:
+      - content
+      - title
+      properties:
+        attachment_file_name:
+          type: string
+          maxLength: 255
+        attachment_file_path:
+          type: string
+          maxLength: 255
+        attachment_file_size:
+          type: integer
+          maximum: 20971520
+          minimum: 0
+        attachment_url:
+          type: string
+          maxLength: 500
+        content:
+          type: string
+          maxLength: 4000
+        is_pinned:
+          type: boolean
+        title:
+          type: string
+          maxLength: 255
     dto.CreateAppealRequest:
       type: object
       required:
@@ -3240,9 +3757,13 @@ components:
         description:
           type: string
           maxLength: 1000
+        is_enrollment_locked:
+          type: boolean
         name:
           type: string
           maxLength: 150
+        require_approval:
+          type: boolean
     dto.CreateExamRequest:
       type: object
       required:
@@ -3250,6 +3771,9 @@ components:
       - start_time
       - title
       properties:
+        access_password:
+          type: string
+          maxLength: 50
         classroom_id:
           type: integer
         description:
@@ -3263,6 +3787,10 @@ components:
           maximum: 720
         end_time:
           type: string
+        is_shared:
+          type: boolean
+        shuffle_questions:
+          type: boolean
         start_time:
           type: string
         title:
@@ -3275,14 +3803,26 @@ components:
       - full_name
       - password
       properties:
+        cohort:
+          type: string
+          maxLength: 50
+        department:
+          type: string
+          maxLength: 120
         email:
           type: string
           maxLength: 255
         full_name:
           type: string
           maxLength: 100
+        major:
+          type: string
+          maxLength: 120
         password:
           type: string
+        student_code:
+          type: string
+          maxLength: 50
     dto.DirectoryResponse:
       type: object
       properties:
@@ -3323,8 +3863,14 @@ components:
           type: string
         correct_option:
           type: string
+        explanation:
+          type: string
         is_correct:
           type: boolean
+        media_type:
+          type: string
+        media_url:
+          type: string
         option_a:
           type: string
         option_b:
@@ -3341,6 +3887,8 @@ components:
           type: string
         question_id:
           type: integer
+        question_type:
+          type: string
     dto.ExamResultItem:
       type: object
       properties:
@@ -3379,6 +3927,10 @@ components:
       properties:
         exam:
           $ref: '#/components/schemas/models.Exam'
+        question_analytics:
+          type: array
+          items:
+            $ref: '#/components/schemas/dto.QuestionAnalyticsItem'
         results:
           type: array
           items:
@@ -3387,6 +3939,8 @@ components:
           $ref: '#/components/schemas/dto.ExamResultsStatistics'
         stats:
           $ref: '#/components/schemas/dto.ExamResultsStatsSummary'
+        total_points:
+          type: number
     dto.ExamResultsStatistics:
       type: object
       properties:
@@ -3438,6 +3992,8 @@ components:
           type: integer
         question_count:
           type: integer
+        requires_password:
+          type: boolean
         score:
           type: number
         start_time:
@@ -3489,6 +4045,8 @@ components:
     dto.ExamsListResponse:
       type: object
       properties:
+        department:
+          type: string
         exams:
           type: array
           items:
@@ -3542,14 +4100,14 @@ components:
           type: integer
         attempt_status:
           type: string
-        score:
-          type: number
         exam:
           $ref: '#/components/schemas/models.Exam'
         exam_status:
           type: string
         question_count:
           type: integer
+        score:
+          type: number
         total_points:
           type: number
     dto.MemberInfo:
@@ -3558,6 +4116,8 @@ components:
         avatar_url:
           type: string
         bio:
+          type: string
+        cohort:
           type: string
         department:
           type: string
@@ -3568,6 +4128,10 @@ components:
         id:
           type: integer
         joined_at:
+          type: string
+        major:
+          type: string
+        status:
           type: string
         student_code:
           type: string
@@ -3600,27 +4164,83 @@ components:
           type: integer
         total_pages:
           type: integer
-    dto.QuestionDTO:
+    dto.QuestionAnalyticsItem:
+      type: object
+      properties:
+        correct_count:
+          type: integer
+        correct_option:
+          type: string
+        correct_rate:
+          type: number
+        needs_review:
+          type: boolean
+        option_counts:
+          type: object
+          additionalProperties:
+            type: integer
+        points:
+          type: number
+        prompt:
+          type: string
+        question_id:
+          type: integer
+        question_type:
+          type: string
+        sort_order:
+          type: integer
+        total_attempts:
+          type: integer
+        unanswered_count:
+          type: integer
+        wrong_count:
+          type: integer
+    dto.QuestionBankBulkResponse:
+      type: object
+      properties:
+        count:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/models.QuestionBankItem'
+        message:
+          type: string
+    dto.QuestionBankItemDTO:
       type: object
       required:
       - correct_option
-      - option_a
-      - option_b
-      - option_c
-      - option_d
       - prompt
       properties:
+        category:
+          type: string
+          maxLength: 120
         correct_option:
           type: string
+        difficulty:
+          type: string
           enum:
-          - A
-          - B
-          - C
-          - D
-          - a
-          - b
-          - c
-          - d
+          - easy
+          - medium
+          - hard
+          - EASY
+          - MEDIUM
+          - HARD
+        explanation:
+          type: string
+          maxLength: 2000
+        is_shared:
+          type: boolean
+        media_type:
+          type: string
+          enum:
+          - image
+          - audio
+          - IMAGE
+          - AUDIO
+        media_url:
+          type: string
+          maxLength: 500
         option_a:
           type: string
           maxLength: 500
@@ -3640,6 +4260,86 @@ components:
         prompt:
           type: string
           maxLength: 2000
+        question_type:
+          type: string
+          enum:
+          - single
+          - multiple
+          - true_false
+          - SINGLE
+          - MULTIPLE
+          - TRUE_FALSE
+    dto.QuestionBankItemEnvelope:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/models.QuestionBankItem'
+        message:
+          type: string
+    dto.QuestionBankListResponse:
+      type: object
+      properties:
+        categories:
+          type: array
+          items:
+            type: string
+        department:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/models.QuestionBankItem'
+        pagination:
+          $ref: '#/components/schemas/dto.PaginationMeta'
+    dto.QuestionDTO:
+      type: object
+      required:
+      - correct_option
+      - prompt
+      properties:
+        correct_option:
+          type: string
+        explanation:
+          type: string
+          maxLength: 2000
+        media_type:
+          type: string
+          enum:
+          - image
+          - audio
+          - IMAGE
+          - AUDIO
+        media_url:
+          type: string
+          maxLength: 500
+        option_a:
+          type: string
+          maxLength: 500
+        option_b:
+          type: string
+          maxLength: 500
+        option_c:
+          type: string
+          maxLength: 500
+        option_d:
+          type: string
+          maxLength: 500
+        points:
+          type: number
+          maximum: 100
+          minimum: 0
+        prompt:
+          type: string
+          maxLength: 2000
+        question_type:
+          type: string
+          enum:
+          - single
+          - multiple
+          - true_false
+          - SINGLE
+          - MULTIPLE
+          - TRUE_FALSE
     dto.QuestionEnvelope:
       type: object
       properties:
@@ -3647,148 +4347,6 @@ components:
           type: string
         question:
           $ref: '#/components/schemas/models.Question'
-    dto.CopyQuestionsRequest:
-      type: object
-      properties:
-        question_ids:
-          type: array
-          items:
-            type: integer
-        bank_item_ids:
-          type: array
-          items:
-            type: integer
-    dto.SaveExamQuestionsToBankRequest:
-      type: object
-      properties:
-        question_ids:
-          type: array
-          items:
-            type: integer
-        category:
-          type: string
-          maxLength: 120
-        difficulty:
-          type: string
-          enum: [easy, medium, hard]
-    dto.QuestionBankItemDTO:
-      type: object
-      required:
-      - prompt
-      - option_a
-      - option_b
-      - option_c
-      - option_d
-      - correct_option
-      properties:
-        category:
-          type: string
-          maxLength: 120
-        difficulty:
-          type: string
-          enum: [easy, medium, hard]
-        prompt:
-          type: string
-          maxLength: 2000
-        option_a:
-          type: string
-          maxLength: 500
-        option_b:
-          type: string
-          maxLength: 500
-        option_c:
-          type: string
-          maxLength: 500
-        option_d:
-          type: string
-          maxLength: 500
-        correct_option:
-          type: string
-          enum: [A, B, C, D]
-        points:
-          type: number
-          minimum: 0
-          maximum: 100
-    dto.BulkCreateQuestionBankRequest:
-      type: object
-      required:
-      - questions
-      properties:
-        questions:
-          type: array
-          items:
-            $ref: '#/components/schemas/dto.QuestionBankItemDTO'
-    dto.QuestionBankItemEnvelope:
-      type: object
-      properties:
-        message:
-          type: string
-        item:
-          $ref: '#/components/schemas/models.QuestionBankItem'
-    dto.QuestionBankBulkResponse:
-      type: object
-      properties:
-        message:
-          type: string
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/models.QuestionBankItem'
-        count:
-          type: integer
-    dto.QuestionBankListResponse:
-      type: object
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/models.QuestionBankItem'
-        categories:
-          type: array
-          items:
-            type: string
-        pagination:
-          $ref: '#/components/schemas/dto.PaginationMeta'
-    dto.TeacherReusableQuestionItem:
-      type: object
-      properties:
-        id:
-          type: integer
-        exam_id:
-          type: integer
-        exam_code:
-          type: string
-        exam_title:
-          type: string
-        exam_status:
-          type: string
-        sort_order:
-          type: integer
-        prompt:
-          type: string
-        option_a:
-          type: string
-        option_b:
-          type: string
-        option_c:
-          type: string
-        option_d:
-          type: string
-        correct_option:
-          type: string
-        points:
-          type: number
-        created_at:
-          type: string
-    dto.TeacherQuestionsListResponse:
-      type: object
-      properties:
-        questions:
-          type: array
-          items:
-            $ref: '#/components/schemas/dto.TeacherReusableQuestionItem'
-        pagination:
-          $ref: '#/components/schemas/dto.PaginationMeta'
     dto.QuestionsListResponse:
       type: object
       properties:
@@ -3798,6 +4356,48 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/models.Question'
+    dto.RandomDrawQuestionsRequest:
+      type: object
+      properties:
+        category:
+          type: string
+          maxLength: 120
+        easy_count:
+          type: integer
+          maximum: 200
+          minimum: 0
+        hard_count:
+          type: integer
+          maximum: 200
+          minimum: 0
+        include_department_shared:
+          type: boolean
+        medium_count:
+          type: integer
+          maximum: 200
+          minimum: 0
+    dto.RandomDrawQuestionsResponse:
+      type: object
+      properties:
+        added_count:
+          type: integer
+        message:
+          type: string
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/models.Question'
+        shortages:
+          $ref: '#/components/schemas/dto.RandomDrawShortages'
+    dto.RandomDrawShortages:
+      type: object
+      properties:
+        easy:
+          type: integer
+        hard:
+          type: integer
+        medium:
+          type: integer
     dto.RegisterRequest:
       type: object
       required:
@@ -3846,9 +4446,37 @@ components:
           type: string
         saved_at:
           type: string
+    dto.SaveExamQuestionsToBankRequest:
+      type: object
+      properties:
+        category:
+          type: string
+          maxLength: 120
+        difficulty:
+          type: string
+          enum:
+          - easy
+          - medium
+          - hard
+          - EASY
+          - MEDIUM
+          - HARD
+        question_ids:
+          type: array
+          maxItems: 500
+          items:
+            type: integer
+    dto.SetShareRequest:
+      type: object
+      properties:
+        is_shared:
+          type: boolean
     dto.StartExamRequest:
       type: object
       properties:
+        access_password:
+          type: string
+          maxLength: 100
         confirmed:
           type: boolean
           example: true
@@ -3875,6 +4503,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/models.AttemptAnswer'
+        shuffle_questions:
+          type: boolean
         start_time:
           type: string
     dto.StudentAttemptListItem:
@@ -3969,6 +4599,8 @@ components:
           type: string
         average_score:
           type: number
+        cohort:
+          type: string
         completed_count:
           type: integer
         department:
@@ -3982,6 +4614,8 @@ components:
             $ref: '#/components/schemas/dto.StudentGradeEntry'
         full_name:
           type: string
+        major:
+          type: string
         student_code:
           type: string
         student_id:
@@ -3993,8 +4627,14 @@ components:
           type: string
         correct_option:
           type: string
+        explanation:
+          type: string
         is_correct:
           type: boolean
+        media_type:
+          type: string
+        media_url:
+          type: string
         option_a:
           type: string
         option_b:
@@ -4011,6 +4651,8 @@ components:
           type: string
         question_id:
           type: integer
+        question_type:
+          type: string
         sort_order:
           type: integer
     dto.StudentHistoryDetailResponse:
@@ -4094,6 +4736,8 @@ components:
       properties:
         avatar_url:
           type: string
+        cohort:
+          type: string
         created_at:
           type: string
         department:
@@ -4106,6 +4750,8 @@ components:
           type: string
         id:
           type: integer
+        major:
+          type: string
         student_code:
           type: string
     dto.StudentsListResponse:
@@ -4131,8 +4777,14 @@ components:
           type: string
         correct_option:
           type: string
+        explanation:
+          type: string
         is_correct:
           type: boolean
+        media_type:
+          type: string
+        media_url:
+          type: string
         option_a:
           type: string
         option_b:
@@ -4147,6 +4799,8 @@ components:
           type: string
         question_id:
           type: integer
+        question_type:
+          type: string
         sort_order:
           type: integer
     dto.TeacherAppealDetailResponse:
@@ -4182,6 +4836,10 @@ components:
           type: string
         id:
           type: integer
+        new_score:
+          type: number
+        old_score:
+          type: number
         score:
           type: number
         status:
@@ -4222,40 +4880,125 @@ components:
             $ref: '#/components/schemas/dto.TeacherAppealItem'
         pagination:
           $ref: '#/components/schemas/dto.PaginationMeta'
+    dto.TeacherAttemptDetailResponse:
+      type: object
+      properties:
+        answers:
+          type: array
+          items:
+            $ref: '#/components/schemas/dto.ExamResultAnswerDetail'
+        attempt:
+          $ref: '#/components/schemas/models.ExamAttempt'
+        exam:
+          $ref: '#/components/schemas/models.Exam'
+        student:
+          $ref: '#/components/schemas/dto.TeacherAttemptStudentSummary'
+        total_points:
+          type: number
+    dto.TeacherAttemptStudentSummary:
+      type: object
+      properties:
+        email:
+          type: string
+        full_name:
+          type: string
+        id:
+          type: integer
+        student_code:
+          type: string
+    dto.TeacherQuestionsListResponse:
+      type: object
+      properties:
+        pagination:
+          $ref: '#/components/schemas/dto.PaginationMeta'
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/dto.TeacherReusableQuestionItem'
+    dto.TeacherReusableQuestionItem:
+      type: object
+      properties:
+        correct_option:
+          type: string
+        created_at:
+          type: string
+        exam_code:
+          type: string
+        exam_id:
+          type: integer
+        exam_status:
+          type: string
+        exam_title:
+          type: string
+        explanation:
+          type: string
+        id:
+          type: integer
+        media_type:
+          type: string
+        media_url:
+          type: string
+        option_a:
+          type: string
+        option_b:
+          type: string
+        option_c:
+          type: string
+        option_d:
+          type: string
+        points:
+          type: number
+        prompt:
+          type: string
+        question_type:
+          type: string
+        sort_order:
+          type: integer
+    dto.UpdateAnnouncementRequest:
+      type: object
+      properties:
+        attachment_file_name:
+          type: string
+          maxLength: 255
+        attachment_file_path:
+          type: string
+          maxLength: 255
+        attachment_file_size:
+          type: integer
+          maximum: 20971520
+          minimum: 0
+        attachment_url:
+          type: string
+          maxLength: 500
+        clear_attachment_file:
+          type: boolean
+        content:
+          type: string
+          maxLength: 4000
+        is_pinned:
+          type: boolean
+        title:
+          type: string
+          maxLength: 255
     dto.UpdateClassRequest:
       type: object
       properties:
         description:
           type: string
           maxLength: 1000
+        is_enrollment_locked:
+          type: boolean
         name:
           type: string
           maxLength: 150
-    dto.CloneExamRequest:
-      type: object
-      properties:
-        classroom_id:
-          type: integer
-          minimum: 0
-        description:
-          type: string
-          maxLength: 2000
-        duration:
-          type: integer
-          maximum: 720
-        duration_minutes:
-          type: integer
-          maximum: 720
-        end_time:
-          type: string
-        start_time:
-          type: string
-        title:
-          type: string
-          maxLength: 200
+        require_approval:
+          type: boolean
     dto.UpdateExamRequest:
       type: object
       properties:
+        access_password:
+          type: string
+          maxLength: 50
         classroom_id:
           type: integer
           minimum: 0
@@ -4270,6 +5013,10 @@ components:
           maximum: 720
         end_time:
           type: string
+        is_shared:
+          type: boolean
+        shuffle_questions:
+          type: boolean
         start_time:
           type: string
         status:
@@ -4288,12 +5035,21 @@ components:
         bio:
           type: string
           maxLength: 500
+        cohort:
+          type: string
+          maxLength: 50
+        current_password:
+          type: string
+          maxLength: 128
         department:
           type: string
-          maxLength: 100
+          maxLength: 120
         full_name:
           type: string
           maxLength: 100
+        major:
+          type: string
+          maxLength: 120
         password:
           type: string
         student_code:
@@ -4317,14 +5073,26 @@ components:
     dto.UpdateStudentRequest:
       type: object
       properties:
+        cohort:
+          type: string
+          maxLength: 50
+        department:
+          type: string
+          maxLength: 120
         email:
           type: string
           maxLength: 255
         full_name:
           type: string
           maxLength: 100
+        major:
+          type: string
+          maxLength: 120
         password:
           type: string
+        student_code:
+          type: string
+          maxLength: 50
     dto.UpdateUserRoleRequest:
       type: object
       required:
@@ -4342,6 +5110,8 @@ components:
           type: string
         bio:
           type: string
+        cohort:
+          type: string
         department:
           type: string
         email:
@@ -4352,6 +5122,8 @@ components:
           type: integer
         is_admin:
           type: boolean
+        major:
+          type: string
         role:
           type: string
         student_code:
@@ -4370,6 +5142,8 @@ components:
           type: string
         bio:
           type: string
+        cohort:
+          type: string
         created_at:
           type: string
         department:
@@ -4382,6 +5156,8 @@ components:
           type: integer
         is_admin:
           type: boolean
+        major:
+          type: string
         role:
           type: string
         student_code:
@@ -4436,6 +5212,10 @@ components:
           type: integer
         id:
           type: integer
+        new_score:
+          type: number
+        old_score:
+          type: number
         responded_at:
           type: string
         status:
@@ -4486,9 +5266,40 @@ components:
           type: integer
         target_id:
           type: integer
+    models.ClassAnnouncement:
+      type: object
+      properties:
+        attachment_file_name:
+          type: string
+        attachment_file_size:
+          type: integer
+        attachment_url:
+          type: string
+        classroom_id:
+          type: integer
+        content:
+          type: string
+        created_at:
+          type: string
+        id:
+          type: integer
+        is_pinned:
+          type: boolean
+        teacher:
+          $ref: '#/components/schemas/models.User'
+        teacher_id:
+          type: integer
+        title:
+          type: string
+        updated_at:
+          type: string
     models.Classroom:
       type: object
       properties:
+        announcements:
+          type: array
+          items:
+            $ref: '#/components/schemas/models.ClassAnnouncement'
         code:
           type: string
         created_at:
@@ -4501,12 +5312,16 @@ components:
             $ref: '#/components/schemas/models.Exam'
         id:
           type: integer
+        is_enrollment_locked:
+          type: boolean
         members:
           type: array
           items:
             $ref: '#/components/schemas/models.ClassroomMember'
         name:
           type: string
+        require_approval:
+          type: boolean
         teacher:
           $ref: '#/components/schemas/models.User'
         teacher_id:
@@ -4522,6 +5337,8 @@ components:
           type: integer
         joined_at:
           type: string
+        status:
+          type: string
         student:
           $ref: '#/components/schemas/models.User'
         student_id:
@@ -4529,6 +5346,8 @@ components:
     models.Exam:
       type: object
       properties:
+        access_password:
+          type: string
         attempt_count:
           type: integer
         classroom_id:
@@ -4545,12 +5364,24 @@ components:
           type: string
         id:
           type: integer
+        is_shared:
+          type: boolean
+        owner_department:
+          type: string
+        owner_name:
+          type: string
         published_at:
           type: string
+        question_count:
+          type: integer
         questions:
           type: array
           items:
             $ref: '#/components/schemas/models.Question'
+        requires_password:
+          type: boolean
+        shuffle_questions:
+          type: boolean
         start_time:
           type: string
         status:
@@ -4614,8 +5445,14 @@ components:
           type: string
         exam_id:
           type: integer
+        explanation:
+          type: string
         id:
           type: integer
+        media_type:
+          type: string
+        media_url:
+          type: string
         option_a:
           type: string
         option_b:
@@ -4627,6 +5464,8 @@ components:
         points:
           type: number
         prompt:
+          type: string
+        question_type:
           type: string
         sort_order:
           type: integer
@@ -4643,8 +5482,16 @@ components:
           type: string
         difficulty:
           type: string
+        explanation:
+          type: string
         id:
           type: integer
+        is_shared:
+          type: boolean
+        media_type:
+          type: string
+        media_url:
+          type: string
         option_a:
           type: string
         option_b:
@@ -4653,9 +5500,15 @@ components:
           type: string
         option_d:
           type: string
+        owner_department:
+          type: string
+        owner_name:
+          type: string
         points:
           type: number
         prompt:
+          type: string
+        question_type:
           type: string
         teacher_id:
           type: integer
@@ -4668,6 +5521,10 @@ components:
           type: integer
         id:
           type: integer
+        media_type:
+          type: string
+        media_url:
+          type: string
         option_a:
           type: string
         option_b:
@@ -4680,6 +5537,8 @@ components:
           type: number
         prompt:
           type: string
+        question_type:
+          type: string
         sort_order:
           type: integer
     models.User:
@@ -4688,6 +5547,8 @@ components:
         avatar_url:
           type: string
         bio:
+          type: string
+        cohort:
           type: string
         created_at:
           type: string
@@ -4701,6 +5562,8 @@ components:
           type: integer
         is_admin:
           type: boolean
+        major:
+          type: string
         role:
           type: string
         student_code:

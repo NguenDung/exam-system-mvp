@@ -17,13 +17,11 @@ import (
 )
 
 var (
-	ErrAppealClosed           = apperror.ErrAppealClosed
 	ErrAppealNotFound         = apperror.ErrAppealNotFound
 	ErrSubmissionNotFound     = apperror.ErrSubmissionNotFound
 	ErrAppealContentLength    = apperror.ErrAppealContentLength
 	ErrAppealTitleTooLong     = apperror.ErrAppealTitleTooLong
 	ErrSubmissionNotCompleted = apperror.ErrSubmissionNotCompleted
-	ErrAppealPendingExists    = apperror.ErrAppealPendingExists
 	ErrAppealWindowExpired    = apperror.ErrAppealWindowExpired
 )
 
@@ -90,6 +88,7 @@ func (s *appealService) GetHistoryDetail(ctx context.Context, submissionID, stud
 			answers[i].CorrectOption = nil
 			answers[i].IsCorrect = nil
 			answers[i].PointsAwarded = nil
+			answers[i].Explanation = nil
 		}
 	}
 

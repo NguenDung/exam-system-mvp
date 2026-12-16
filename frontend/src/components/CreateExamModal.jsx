@@ -2,17 +2,10 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { teacherAPI, classroomAPI, fetchAllPages } from '../api/endpoints';
 import { getServerNowMs } from '../api/axios';
 import { useLanguage } from '../contexts/useLanguage';
+import { toLocalDatetimeInputValue } from '../utils/examTime';
 import Spinner from './Spinner';
 
 const DURATION_PRESETS = [15, 30, 45, 60, 90];
-
-function toLocalDatetimeInputValue(isoString) {
-  if (!isoString) return '';
-  const d = new Date(isoString);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 function buildPresetRange(presetKey) {
   const nowMs = getServerNowMs();
@@ -124,6 +117,8 @@ export default function CreateExamModal({
     end_time: initialTimes.end_time,
     classroom_id: defaultClassroomStr,
     access_password: '',
+    shuffle_questions: initialSourceExam ? initialSourceExam.shuffle_questions !== false : true,
+    is_shared: false,
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -135,11 +130,15 @@ export default function CreateExamModal({
     if (!isFromBank) {
       fetchAllPages(teacherAPI.listExams, 'exams')
         .then((list) => {
-          setExistingExams(list);
+          if (initialSourceExam && !list.some((ex) => String(ex.id) === String(initialSourceExam.id))) {
+            setExistingExams([initialSourceExam, ...list]);
+          } else {
+            setExistingExams(list);
+          }
         })
         .catch(() => {});
     }
-  }, [isFromBank, providedClasses]);
+  }, [isFromBank, providedClasses, initialSourceExam]);
 
   const filteredExistingExams = useMemo(() => {
     const q = examSearch.trim().toLowerCase();
@@ -173,6 +172,8 @@ export default function CreateExamModal({
         start_time: prev.start_time,
         end_time: prev.end_time,
         access_password: prev.access_password,
+        shuffle_questions: prev.shuffle_questions,
+        is_shared: prev.is_shared,
       }));
       autoFilledRef.current = null;
       return;
@@ -215,6 +216,8 @@ export default function CreateExamModal({
           ? nextAuto.end_time
           : prev.end_time,
       access_password: prev.access_password,
+      shuffle_questions: src.shuffle_questions !== false,
+      is_shared: prev.is_shared,
     }));
     autoFilledRef.current = nextAuto;
   };
@@ -272,6 +275,8 @@ export default function CreateExamModal({
             end_time: new Date(form.end_time).toISOString(),
             classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : null,
             access_password: form.access_password.trim(),
+            shuffle_questions: Boolean(form.shuffle_questions),
+            is_shared: Boolean(form.is_shared),
           };
           const { data } = await teacherAPI.createExam(payload);
           createdExam = data.exam;
@@ -290,6 +295,8 @@ export default function CreateExamModal({
           end_time: new Date(form.end_time).toISOString(),
           classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : 0,
           access_password: form.access_password.trim(),
+          shuffle_questions: Boolean(form.shuffle_questions),
+          is_shared: Boolean(form.is_shared),
         };
         const { data } = await teacherAPI.cloneExam(parseInt(sourceExamId, 10), clonePayload);
         onCreated(data.exam);
@@ -302,6 +309,8 @@ export default function CreateExamModal({
           end_time: new Date(form.end_time).toISOString(),
           classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : null,
           access_password: form.access_password.trim(),
+          shuffle_questions: Boolean(form.shuffle_questions),
+          is_shared: Boolean(form.is_shared),
         };
         const { data } = await teacherAPI.createExam(payload);
         onCreated(data.exam);
@@ -651,6 +660,46 @@ export default function CreateExamModal({
               )}
             </p>
           </div>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(form.shuffle_questions)}
+              onChange={(e) => setForm((f) => ({ ...f, shuffle_questions: e.target.checked }))}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+            />
+            <span className="text-xs leading-relaxed">
+              <strong className="block text-slate-900 dark:text-slate-100">
+                {tr('Xáo trộn thứ tự câu hỏi theo từng thí sinh', 'Shuffle question order per student')}
+              </strong>
+              <span className="text-slate-500 dark:text-slate-400">
+                {tr(
+                  'Bật để giảm nguy cơ trao đổi bài. Tắt nếu đề có câu hỏi theo trình tự bài đọc/nghe cố định.',
+                  'Enable to reduce answer sharing. Disable if questions follow a fixed reading/listening sequence.'
+                )}
+              </span>
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(form.is_shared)}
+              onChange={(e) => setForm((f) => ({ ...f, is_shared: e.target.checked }))}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+            />
+            <span className="text-xs leading-relaxed">
+              <strong className="block text-slate-900 dark:text-slate-100">
+                {tr('Chia sẻ mẫu đề cho giảng viên cùng Khoa', 'Share exam template with Faculty colleagues')}
+              </strong>
+              <span className="text-slate-500 dark:text-slate-400">
+                {tr(
+                  'Đồng nghiệp cùng Khoa có thể tham khảo và nhân bản sang đề nháp riêng (không xem được mật khẩu phòng thi hay điểm sinh viên).',
+                  'Colleagues in your Faculty can clone this template into their own draft (room password and student results remain private).'
+                )}
+              </span>
+            </span>
+          </label>
 
           <div>
             <label className="label">{tr('Mô tả kỳ thi (tùy chọn)', 'Exam description (optional)')}</label>

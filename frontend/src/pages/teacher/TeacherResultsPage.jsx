@@ -3,8 +3,14 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { getServerNowMs } from '../../api/axios';
 import { teacherAPI } from '../../api/endpoints';
 import { useLanguage } from '../../contexts/useLanguage';
+import { useToast } from '../../hooks/useToast';
+import { getExamLockState, useServerNow } from '../../utils/examTime';
+import { downloadBlob, extractBlobError } from '../../utils/download';
 import Spinner from '../../components/Spinner';
+import ToastBanner from '../../components/ToastBanner';
+import EditScoreModal from '../../components/EditScoreModal';
 import TeacherAttemptDetailModal from '../../components/TeacherAttemptDetailModal';
+import QuestionAnalyticsPanel from '../../components/QuestionAnalyticsPanel';
 import { PageBannerHeader } from '../../components/CmcBrand';
 
 function StatCard({ label, value }) {
@@ -12,107 +18,6 @@ function StatCard({ label, value }) {
     <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 text-center shadow-sm">
       <div className="text-2xl font-bold text-slate-900 dark:text-slate-100">{value}</div>
       <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 uppercase tracking-wide">{label}</div>
-    </div>
-  );
-}
-
-function EditScoreModal({ attempt, maxPoints, onClose, onUpdated }) {
-  const { tr } = useLanguage();
-  const [score, setScore] = useState(attempt.score !== undefined ? attempt.score : 0);
-  const [teacherNote, setTeacherNote] = useState(attempt.teacher_note || '');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const hasMaxCap = typeof maxPoints === 'number' && !Number.isNaN(maxPoints) && maxPoints > 0;
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    const parsedScore = parseFloat(score);
-    if (score === '' || Number.isNaN(parsedScore) || parsedScore < 0) {
-      setError(tr('Điểm số phải là số không âm', 'Score must be a non-negative number'));
-      return;
-    }
-    if (hasMaxCap && parsedScore > maxPoints + 1e-6) {
-      setError(
-        tr(
-          `Điểm số không được vượt quá tổng điểm tối đa của đề thi (${maxPoints.toFixed(2)} điểm)`,
-          `Score cannot exceed the exam maximum (${maxPoints.toFixed(2)} pts)`
-        )
-      );
-      return;
-    }
-    setLoading(true);
-    setError('');
-    try {
-      await teacherAPI.updateAttemptScore(attempt.attempt_id, {
-        score: parsedScore,
-        teacher_note: teacherNote,
-      });
-      onUpdated();
-      onClose();
-    } catch (err) {
-      setError(err.response?.data?.error || tr('Không thể cập nhật điểm số', 'Unable to update score'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-md w-full p-6 space-y-4 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
-        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{tr('Điều chỉnh điểm thi thí sinh', 'Adjust Student Score')}</h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none">&times;</button>
-        </div>
-        <p className="text-xs text-slate-600 dark:text-slate-400">
-          {tr('Thí sinh:', 'Student:')}{' '}
-          <span className="font-semibold text-slate-900 dark:text-slate-100">{attempt.full_name}</span> ({attempt.email})
-        </p>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <div className="flex items-center justify-between">
-              <label className="label">{tr('Điểm số mới *', 'New Score *')}</label>
-              {hasMaxCap && (
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  {tr(`Tối đa: ${maxPoints.toFixed(2)} điểm`, `Max: ${maxPoints.toFixed(2)} pts`)}
-                </span>
-              )}
-            </div>
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              max={hasMaxCap ? maxPoints : 10000}
-              value={score}
-              onChange={(e) => setScore(e.target.value)}
-              className="input"
-              required
-            />
-          </div>
-          <div>
-            <label className="label">{tr('Ghi chú của giảng viên (Lý do sửa điểm)', 'Teacher Note (Reason for adjustment)')}</label>
-            <textarea
-              rows={3}
-              value={teacherNote}
-              onChange={(e) => setTeacherNote(e.target.value)}
-              placeholder={tr('Ví dụ: Đính chính điểm câu 4 sau khi rà soát khiếu nại', 'e.g. Adjusted Q4 score after reviewing grade appeal')}
-              className="input resize-none"
-            />
-          </div>
-          {error && (
-            <div className="rounded bg-red-50 p-3 text-xs text-red-700 border border-red-200">
-              {error}
-            </div>
-          )}
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-            <button type="button" onClick={onClose} disabled={loading} className="btn-secondary">
-              {tr('Hủy', 'Cancel')}
-            </button>
-            <button type="submit" disabled={loading} className="btn-primary">
-              {loading ? <Spinner size="sm" /> : null} {tr('Lưu điểm số', 'Save Score')}
-            </button>
-          </div>
-        </form>
-      </div>
     </div>
   );
 }
@@ -129,15 +34,9 @@ export default function TeacherResultsPage() {
   const [resettingAttempt, setResettingAttempt] = useState(null);
   const [resetLoading, setResetLoading] = useState(false);
   const [resetError, setResetError] = useState('');
-  const [feedbackMsg, setFeedbackMsg] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
+  const { toast, showToast } = useToast(4000);
   const [exportingCSV, setExportingCSV] = useState(false);
-  const [nowMs, setNowMs] = useState(() => getServerNowMs());
-
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(getServerNowMs()), 15000);
-    return () => clearInterval(timer);
-  }, []);
+  const [nowMs, setNowMs] = useServerNow(15000);
 
   const fetchResults = useCallback(async () => {
     setLoadError('');
@@ -150,7 +49,7 @@ export default function TeacherResultsPage() {
     } finally {
       setLoading(false);
     }
-  }, [id, tr]);
+  }, [id, setNowMs, tr]);
 
   useEffect(() => {
     let active = true;
@@ -170,7 +69,7 @@ export default function TeacherResultsPage() {
     setResetError('');
     try {
       await teacherAPI.resetAttempt(resettingAttempt.attempt_id);
-      setFeedbackMsg(
+      showToast(
         tr(
           `Đã xóa lượt thi của thí sinh ${resettingAttempt.full_name}. Sinh viên có thể thi lại.`,
           `Reset attempt for ${resettingAttempt.full_name}. The student can now retake the exam.`
@@ -178,7 +77,6 @@ export default function TeacherResultsPage() {
       );
       setResettingAttempt(null);
       fetchResults();
-      setTimeout(() => setFeedbackMsg(''), 4000);
     } catch (err) {
       setResetError(err.response?.data?.error || tr('Không thể xóa lượt thi', 'Unable to reset attempt'));
     } finally {
@@ -190,29 +88,18 @@ export default function TeacherResultsPage() {
     setExportingCSV(true);
     try {
       const response = await teacherAPI.exportResultsCSV(id);
-      const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' });
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', `${isEn ? 'results' : 'bang-diem'}-${exam.exam_code || id}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-      setFeedbackMsg(tr('Đã tải xuống bảng điểm CSV', 'Downloaded results CSV'));
-      setTimeout(() => setFeedbackMsg(''), 4000);
+      downloadBlob(
+        response.data,
+        `${isEn ? 'results' : 'bang-diem'}-${exam.exam_code || id}.csv`,
+        'text/csv;charset=utf-8;'
+      );
+      showToast(tr('Đã tải xuống bảng điểm CSV', 'Downloaded results CSV'));
     } catch (err) {
-      let message = tr('Lỗi khi xuất bảng điểm CSV', 'Failed to export results CSV');
-      if (err.response?.data instanceof Blob) {
-        try {
-          const parsed = JSON.parse(await err.response.data.text());
-          if (parsed?.error) message = parsed.error;
-        } catch { }
-      } else if (err.response?.data?.error) {
-        message = err.response.data.error;
-      }
-      setErrorMsg(message);
-      setTimeout(() => setErrorMsg(''), 5000);
+      const message = await extractBlobError(
+        err,
+        tr('Lỗi khi xuất bảng điểm CSV', 'Failed to export results CSV')
+      );
+      showToast(message, 'error');
     } finally {
       setExportingCSV(false);
     }
@@ -234,14 +121,12 @@ export default function TeacherResultsPage() {
 
   const { exam, statistics: stats, results } = data;
   const totalExamPoints = Number(data.total_points || 0);
-  const isExamEnded =
-    exam?.status === 'published' &&
-    Boolean(exam?.end_time) &&
-    nowMs > new Date(exam.end_time).getTime();
+  const { isEnded: isExamEnded } = getExamLockState(exam, nowMs);
   const completedCount = data.stats?.completed ?? results.filter((r) => r.status === 'completed').length;
 
   return (
     <div className="space-y-5">
+      <ToastBanner toast={toast} />
       <div>
         <button
           type="button"
@@ -278,18 +163,6 @@ export default function TeacherResultsPage() {
           </>
         }
       />
-
-      {feedbackMsg && (
-        <div className="mb-4 rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">
-          {feedbackMsg}
-        </div>
-      )}
-
-      {errorMsg && (
-        <div className="mb-4 rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">
-          {errorMsg}
-        </div>
-      )}
 
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
@@ -412,6 +285,14 @@ export default function TeacherResultsPage() {
         )}
       </div>
 
+      {/* Per-question Item Analysis */}
+      {data.question_analytics?.length > 0 && (
+        <QuestionAnalyticsPanel
+          analytics={data.question_analytics}
+          completedCount={completedCount}
+        />
+      )}
+
       {/* Modal: View Student Attempt Detail */}
       {viewingAttemptId && (
         <TeacherAttemptDetailModal
@@ -427,9 +308,8 @@ export default function TeacherResultsPage() {
           maxPoints={totalExamPoints}
           onClose={() => setEditingAttempt(null)}
           onUpdated={() => {
-            setFeedbackMsg(tr('Đã cập nhật điểm thi thành công', 'Score updated successfully'));
+            showToast(tr('Đã cập nhật điểm thi thành công', 'Score updated successfully'));
             fetchResults();
-            setTimeout(() => setFeedbackMsg(''), 4000);
           }}
         />
       )}

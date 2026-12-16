@@ -4,66 +4,75 @@ B. Tầng Mạng (Internet)
 C. Tầng Giao vận (Transport)
 D. Tầng Ứng dụng (Application)
 Đáp án: D
+Giải thích: HTTP/HTTPS là giao thức ở tầng Ứng dụng phục vụ truyền tải nội dung Web.
 Điểm: 1
 Chủ đề: Mạng máy tính
 Độ khó: Dễ
 
 ---
 
-Câu: Trong Git, lệnh nào dùng để gộp lịch sử một nhánh khác vào nhánh hiện tại mà giữ nguyên lịch sử chung?
-A. git merge
-B. git rm
-C. git init
-D. git clean
+Câu: Những phương thức HTTP nào sau đây có tính lũy đẳng (Idempotent)? (Chọn nhiều đáp án)
+Loại: Nhiều đáp án
+A. GET
+B. POST
+C. PUT
+D. DELETE
+Đáp án: A, C, D
+Giải thích: Gọi lặp lại GET, PUT hoặc DELETE không làm thay đổi trạng thái sau lần đầu, còn POST có thể tạo nhiều bản ghi.
+Điểm: 1.5
+Chủ đề: Lập trình Web
+Độ khó: Trung bình
+
+---
+
+Câu: Đúng hay Sai — Trong Golang, lệnh `go fn()` khởi chạy một goroutine thực thi đồng thời nhẹ hơn luồng hệ điều hành (OS thread).
+Loại: Đúng/Sai
+A. Đúng
+B. Sai
 Đáp án: A
+Giải thích: Goroutine được Go runtime lập lịch trên các OS thread với kích thước stack ban đầu chỉ khoảng vài KB.
 Điểm: 1
-Chủ đề: Công nghệ phần mềm
+Chủ đề: Lập trình Backend
 Độ khó: Dễ
 
 ---
 
-Câu: Trong Golang, từ khóa nào dùng để khởi chạy một goroutine thực thi đồng thời?
-A. async
-B. thread
-C. go
-D. spawn
+Câu: Quan sát sơ đồ mô hình OSI dưới đây, tầng nào chịu trách nhiệm định tuyến gói tin IP giữa các mạng khác nhau?
+Ảnh: /brand/q-osi-diagram.png
+A. Tầng 2 — Data Link
+B. Tầng 3 — Network
+C. Tầng 4 — Transport
+D. Tầng 6 — Presentation
+Đáp án: B
+Giải thích: Tầng 3 (Network) xử lý địa chỉ logic IP và định tuyến gói tin qua Router.
+Điểm: 1.5
+Chủ đề: Mạng máy tính
+Độ khó: Trung bình
+
+---
+
+Câu: [Listening] Nghe đoạn âm thanh tín hiệu mẫu và cho biết chuỗi âm thanh gồm bao nhiêu nốt tăng dần?
+Âm thanh: /brand/q-listening-sample.wav
+A. 2 nốt
+B. 3 nốt
+C. 4 nốt (hợp âm C-E-G-C)
+D. 6 nốt
 Đáp án: C
+Giải thích: Tệp âm thanh mẫu phát 4 nốt chuông tăng dần theo hợp âm Đô trưởng (C5-E5-G5-C6).
 Điểm: 1.5
-Chủ đề: Lập trình Backend
+Chủ đề: Mạng máy tính
 Độ khó: Trung bình
 
 ---
 
-Câu: Trong Gin Framework, phương thức nào dùng để dừng chuỗi middleware tiếp theo xử lý request?
-A. c.Stop()
-B. c.Abort()
-C. c.Exit()
-D. c.Cancel()
-Đáp án: B
-Điểm: 1.5
-Chủ đề: Lập trình Backend
-Độ khó: Trung bình
-
----
-
-Câu: Khi nhiều thí sinh cùng bấm "Nộp bài" đồng thời, cơ chế nào ở PostgreSQL giúp tránh chấm trùng (double-submit)?
-A. Chạy truy vấn SELECT không có WHERE
-B. Khóa dòng bài làm bằng SELECT ... FOR UPDATE trong transaction và kiểm tra trạng thái
-C. Xóa toàn bộ bảng rồi tạo lại
-D. Tắt kết nối pooling
-Đáp án: B
+Câu: Khi nhiều thí sinh cùng bấm "Nộp bài" đồng thời, những cơ chế nào giúp chống chấm trùng (double-submit)? (Chọn nhiều đáp án)
+Loại: Nhiều đáp án
+A. Khóa dòng bài làm bằng SELECT ... FOR UPDATE trong transaction
+B. Kiểm tra trạng thái attempt.status == "completed" trước khi chấm
+C. Tắt hoàn toàn kết nối pooling của PostgreSQL
+D. Lưu log ra console
+Đáp án: A, B
+Giải thích: Kết hợp khóa bi quan FOR UPDATE và kiểm tra trạng thái trong cùng transaction đảm bảo tính bất biến khi có nhiều request đồng thời.
 Điểm: 2
 Chủ đề: Cơ sở dữ liệu
 Độ khó: Khó
-
----
-
-Câu: Docker Compose ánh xạ cổng "${FRONTEND_PORT:-5173}:80" có ý nghĩa gì?
-A. Mở cố định cổng 80 trên máy thật
-B. Mặc định dùng cổng 5173 trên máy thật nếu không đặt biến FRONTEND_PORT, chuyển tiếp vào cổng 80 của container
-C. Tắt toàn bộ mạng nội bộ Docker
-D. Chạy đồng thời 5173 container frontend
-Đáp án: B
-Điểm: 1.5
-Chủ đề: DevOps & Docker
-Độ khó: Trung bình

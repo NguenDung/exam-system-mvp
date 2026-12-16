@@ -28,11 +28,21 @@ export const classroomAPI = {
   rejectMember: (id, studentId) => api.delete(`/teacher/classes/${id}/members/${studentId}/reject`),
   removeMember: (id, studentId) => api.delete(`/teacher/classes/${id}/members/${studentId}`),
   getGradebook: (id) => api.get(`/teacher/classes/${id}/gradebook`),
-  listAnnouncements: (id) => api.get(`/classes/${id}/announcements`),
   createAnnouncement: (id, data) => api.post(`/teacher/classes/${id}/announcements`, data),
   updateAnnouncement: (id, announcementId, data) => api.put(`/teacher/classes/${id}/announcements/${announcementId}`, data),
   deleteAnnouncement: (id, announcementId) => api.delete(`/teacher/classes/${id}/announcements/${announcementId}`),
+  downloadAnnouncementAttachment: (id, announcementId) =>
+    api.get(`/classes/${id}/announcements/${announcementId}/download`, { responseType: 'blob', timeout: 60000 }),
   join: (code) => api.post('/student/classes/join', { code }),
+};
+
+export const uploadAPI = {
+  uploadFile: (file, purpose = 'question_media') => {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('purpose', purpose);
+    return api.post('/teacher/uploads', formData, { timeout: 60000 });
+  },
 };
 
 export const teacherAPI = {
@@ -45,6 +55,7 @@ export const teacherAPI = {
   addQuestions: (id, data) => api.post(`/teacher/exams/${id}/questions`, data),
   bulkAddQuestions: (id, data) => api.post(`/teacher/exams/${id}/questions/bulk`, data),
   copyQuestionsToExam: (id, data) => api.post(`/teacher/exams/${id}/questions/copy`, data),
+  randomDrawQuestions: (id, data) => api.post(`/teacher/exams/${id}/questions/random-draw`, data),
   saveExamQuestionsToBank: (id, data = {}) => api.post(`/teacher/exams/${id}/questions/save-to-bank`, data),
   listReusableQuestions: (params) => api.get('/teacher/questions', { params }),
   updateQuestion: (questionId, data) => api.put(`/teacher/questions/${questionId}`, data),
@@ -54,7 +65,9 @@ export const teacherAPI = {
   bulkCreateQuestionBankItems: (data) => api.post('/teacher/question-bank/bulk', data),
   updateQuestionBankItem: (itemId, data) => api.put(`/teacher/question-bank/${itemId}`, data),
   deleteQuestionBankItem: (itemId) => api.delete(`/teacher/question-bank/${itemId}`),
+  setQuestionBankItemShared: (itemId, isShared) => api.patch(`/teacher/question-bank/${itemId}/share`, { is_shared: isShared }),
   publishExam: (id) => api.patch(`/teacher/exams/${id}/publish`),
+  setExamShared: (id, isShared) => api.patch(`/teacher/exams/${id}/share`, { is_shared: isShared }),
   getResults: (id) => api.get(`/teacher/exams/${id}/results`),
   getAttemptDetail: (attemptId) => api.get(`/teacher/attempts/${attemptId}`),
   updateAttemptScore: (attemptId, data) => api.patch(`/teacher/attempts/${attemptId}/score`, data),

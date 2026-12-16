@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"math/big"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -69,4 +70,24 @@ func GenerateExamCode() string {
 		}
 	}
 	return string(buf)
+}
+
+// SameDepartment compares two faculty/department names case-insensitively after trimming whitespace.
+// Empty department strings never match.
+func SameDepartment(a, b string) bool {
+	ta := strings.TrimSpace(a)
+	tb := strings.TrimSpace(b)
+	return ta != "" && strings.EqualFold(ta, tb)
+}
+
+// TruncateRunes trims surrounding whitespace and caps the string to at most max Unicode runes.
+func TruncateRunes(s string, max int) string {
+	trimmed := strings.TrimSpace(s)
+	if max <= 0 {
+		return ""
+	}
+	if runes := []rune(trimmed); len(runes) > max {
+		return string(runes[:max])
+	}
+	return trimmed
 }

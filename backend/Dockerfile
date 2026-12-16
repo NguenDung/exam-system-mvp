@@ -18,7 +18,7 @@ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
 WORKDIR /app
 COPY --from=builder /app/exam-server ./exam-server
-RUN mkdir -p /app/logs && chown -R appuser:appgroup /app
+RUN mkdir -p /app/logs /app/uploads/media /app/uploads/class_files && chown -R appuser:appgroup /app
 
 USER appuser
 

@@ -20,7 +20,7 @@ import (
 )
 
 // @title Online Exam System API
-// @version 1.0
+// @version 1.6
 // @description REST API cho he thong thi trac nghiem truc tuyen dai hoc (Golang Gin, GORM, PostgreSQL/SQLite).
 // @BasePath /
 // @securityDefinitions.apikey BearerAuth

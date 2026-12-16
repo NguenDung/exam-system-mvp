@@ -15,7 +15,8 @@ import (
 //	notblank          - string must contain a non-whitespace character
 //	password          - see IsValidPassword
 //	optional_password - "" (no-op on update) or IsValidPassword (rejects whitespace-only)
-//	optional_choice   - "" (clear selection) or A/B/C/D (case-insensitive)
+//	optional_choice   - "" (clear selection) or choice list A/B/C/D (e.g. "A" or "A,C", case-insensitive)
+//	question_choices  - required non-empty choice list A/B/C/D (e.g. "A" or "A,C")
 //	avatar_url        - see IsValidAvatar
 func init() {
 	if v, ok := binding.Validator.Engine().(*playground.Validate); ok {
@@ -49,16 +50,61 @@ func register(v *playground.Validate) {
 		if s == "" {
 			return true
 		}
-		switch strings.ToUpper(s) {
-		case "A", "B", "C", "D":
-			return true
-		default:
+		return isValidChoiceList(s)
+	})
+	_ = v.RegisterValidation("question_choices", func(fl playground.FieldLevel) bool {
+		if fl.Field().Kind() != reflect.String {
 			return false
 		}
+		s := strings.TrimSpace(fl.Field().String())
+		if s == "" {
+			return false
+		}
+		return isValidChoiceList(s)
 	})
 	_ = v.RegisterValidation("avatar_url", func(fl playground.FieldLevel) bool {
 		return fl.Field().Kind() == reflect.String && IsValidAvatar(fl.Field().String())
 	})
+}
+
+func isValidChoiceList(s string) bool {
+	if len(s) > 16 {
+		return false
+	}
+	parts := strings.FieldsFunc(s, func(r rune) bool {
+		return r == ',' || r == ';' || r == ' ' || r == '\t'
+	})
+	if len(parts) == 0 || len(parts) > 4 {
+		return false
+	}
+	seen := [4]bool{}
+	for _, p := range parts {
+		switch strings.ToUpper(strings.TrimSpace(p)) {
+		case "A":
+			if seen[0] {
+				return false
+			}
+			seen[0] = true
+		case "B":
+			if seen[1] {
+				return false
+			}
+			seen[1] = true
+		case "C":
+			if seen[2] {
+				return false
+			}
+			seen[2] = true
+		case "D":
+			if seen[3] {
+				return false
+			}
+			seen[3] = true
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 const embeddedStructMarker = "\x00embedded"

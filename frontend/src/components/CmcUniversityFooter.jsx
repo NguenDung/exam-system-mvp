@@ -7,6 +7,7 @@ import { getSupportQuickSuggestions, resolveSupportReply } from '../utils/cmcSup
 import { CmcLogoMark, CmcFullLogo } from './CmcBrand';
 import CmcConstellationCanvas from './CmcConstellationCanvas';
 import LanguageToggle from './LanguageToggle';
+import DonateModal from './DonateModal';
 
 function SocialBrandIcon({ id }) {
   if (id === 'facebook') {
@@ -455,6 +456,7 @@ export function CmcUniversityFooter({ variant = 'full' }) {
   } = getCmcUniversityData(lang);
   const [hanoiCampusId, setHanoiCampusId] = useState('van-phuc-1');
   const [mapModalOpen, setMapModalOpen] = useState(false);
+  const [donateOpen, setDonateOpen] = useState(false);
 
   const hanoiCampuses = campuses.filter((c) => c.id !== 'tan-thuan');
   const hcmcCampus = campuses.find((c) => c.id === 'tan-thuan') || campuses[campuses.length - 1];
@@ -543,6 +545,13 @@ export function CmcUniversityFooter({ variant = 'full' }) {
                     <span>{tr('Bản đồ 5 cơ sở', '5-Campus Map')}</span>
                     <span>&#8599;</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setDonateOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400/95 hover:bg-amber-300 text-slate-950 font-bold text-xs shadow transition-colors whitespace-nowrap"
+                  >
+                    <span>☕ {tr('Ủng hộ tác giả', 'Support Dev')}</span>
+                  </button>
                 </div>
               </div>
 
@@ -565,6 +574,7 @@ export function CmcUniversityFooter({ variant = 'full' }) {
           onClose={() => setMapModalOpen(false)}
           initialCampusId={hanoiCampusId}
         />
+        <DonateModal open={donateOpen} onClose={() => setDonateOpen(false)} />
       </>
     );
   }
@@ -672,14 +682,23 @@ export function CmcUniversityFooter({ variant = 'full' }) {
             {/* Official White CMC University Logo */}
             <div className="flex items-center justify-between gap-4 flex-wrap">
               <CmcFullLogo white className="h-11 sm:h-12" />
-              <button
-                type="button"
-                onClick={() => setMapModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00C4B4] hover:bg-[#00A89A] text-[#041C2C] font-bold text-xs shadow transition-colors"
-              >
-                <span>{tr('Phóng to Bản đồ 5 cơ sở', 'Expand 5-Campus Map')}</span>
-                <span>&#8599;</span>
-              </button>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setDonateOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400/95 hover:bg-amber-300 text-slate-950 font-bold text-xs shadow transition-colors"
+                >
+                  <span>☕ {tr('Mời tác giả ly cà phê', 'Buy Dev a Coffee')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMapModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00C4B4] hover:bg-[#00A89A] text-[#041C2C] font-bold text-xs shadow transition-colors"
+                >
+                  <span>{tr('Phóng to Bản đồ 5 cơ sở', 'Expand 5-Campus Map')}</span>
+                  <span>&#8599;</span>
+                </button>
+              </div>
             </div>
 
             {/* 3 Columns: Địa chỉ | Tuyển sinh | Đào tạo (exact match to cmcu.edu.vn) */}
@@ -848,6 +867,7 @@ export function CmcUniversityFooter({ variant = 'full' }) {
         onClose={() => setMapModalOpen(false)}
         initialCampusId={hanoiCampusId}
       />
+      <DonateModal open={donateOpen} onClose={() => setDonateOpen(false)} />
     </>
   );
 }

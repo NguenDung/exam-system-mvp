@@ -1,53 +1,113 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { teacherAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
-import { getServerNowMs } from '../../api/axios';
 import { useLanguage } from '../../contexts/useLanguage';
+import { useToast } from '../../hooks/useToast';
+import { getExamLockState, useServerNow } from '../../utils/examTime';
+import { downloadBlob, extractBlobError } from '../../utils/download';
 import Spinner from '../../components/Spinner';
+import ToastBanner from '../../components/ToastBanner';
+import EditExamModal from '../../components/EditExamModal';
+import EditScoreModal from '../../components/EditScoreModal';
 import PaginationBar from '../../components/PaginationBar';
 import ReuseQuestionsModal from '../../components/ReuseQuestionsModal';
 import CreateExamModal from '../../components/CreateExamModal';
 import BulkQuestionImportModal from '../../components/BulkQuestionImportModal';
 import TeacherAttemptDetailModal from '../../components/TeacherAttemptDetailModal';
+import QuestionMediaView from '../../components/QuestionMediaView';
+import QuestionMediaUploader from '../../components/QuestionMediaUploader';
+import QuestionAnalyticsPanel from '../../components/QuestionAnalyticsPanel';
+import RandomDrawModal from '../../components/RandomDrawModal';
 import ExamAppealsTab from './ExamAppealsTab';
-import { OPTION_LABELS, formatQuestionsAsJSON } from '../../utils/questionParser';
+import {
+  formatQuestionsAsJSON,
+  getQuestionTypeOptions,
+  getQuestionTypeMeta,
+  getVisibleOptionLabels,
+  isOptionSelected,
+  normalizeQuestionType,
+  toggleChoiceValue,
+} from '../../utils/questionParser';
 
 const VALID_TABS = new Set(['info', 'questions', 'scores', 'appeals']);
 
-function toLocalDatetimeInputValue(isoString) {
-  if (!isoString) return '';
-  const d = new Date(isoString);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 const EMPTY_QUESTION = {
+  question_type: 'single',
   prompt: '',
   option_a: '',
   option_b: '',
   option_c: '',
   option_d: '',
   correct_option: 'A',
+  explanation: '',
+  media_url: '',
+  media_type: '',
   points: 1,
 };
 
 function QuestionForm({ onSave, onCancel, saving }) {
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
+  const questionTypeOptions = getQuestionTypeOptions(lang);
   const [q, setQ] = useState(EMPTY_QUESTION);
   const set = (k) => (e) => setQ((p) => ({ ...p, [k]: e.target.value }));
 
+  const handleTypeChange = (nextType) => {
+    setQ((prev) => {
+      const next = { ...prev, question_type: nextType };
+      if (nextType === 'true_false') {
+        if (!prev.option_a.trim()) next.option_a = tr('Đúng', 'True');
+        if (!prev.option_b.trim()) next.option_b = tr('Sai', 'False');
+        next.option_c = '';
+        next.option_d = '';
+        const first = prev.correct_option?.split(',')[0]?.trim();
+        next.correct_option = first === 'B' ? 'B' : 'A';
+      } else if (nextType === 'single') {
+        const first = prev.correct_option?.split(',')[0]?.trim();
+        next.correct_option = ['A', 'B', 'C', 'D'].includes(first) ? first : 'A';
+      }
+      return next;
+    });
+  };
+
+  const handleToggleCorrect = (opt) => {
+    setQ((prev) => {
+      const nextVal = toggleChoiceValue(prev.correct_option, opt, prev.question_type);
+      return { ...prev, correct_option: nextVal || opt };
+    });
+  };
+
+  const visibleOpts = getVisibleOptionLabels(q.question_type);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const ok = await onSave({ ...q, points: parseFloat(q.points) || 1 });
+    const ok = await onSave({
+      ...q,
+      explanation: q.explanation.trim(),
+      points: parseFloat(q.points) || 1,
+    });
     if (ok) {
       setQ(EMPTY_QUESTION);
     }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="bg-slate-50 border border-slate-300 rounded-lg p-5 space-y-4">
-      <h4 className="font-semibold text-slate-900">{tr('Thêm câu hỏi mới', 'Add New Question')}</h4>
+    <form onSubmit={handleSubmit} className="bg-slate-50 dark:bg-slate-900/90 border border-slate-300 dark:border-slate-700 rounded-xl p-5 space-y-4">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <h4 className="font-semibold text-slate-900 dark:text-slate-100">{tr('Thêm câu hỏi mới', 'Add New Question')}</h4>
+        <div className="w-56">
+          <select
+            value={q.question_type}
+            onChange={(e) => handleTypeChange(e.target.value)}
+            className="input text-xs py-1.5"
+            aria-label={tr('Loại câu hỏi', 'Question Type')}
+          >
+            {questionTypeOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
       <div>
         <label className="label">{tr('Nội dung câu hỏi *', 'Question Prompt *')}</label>
         <textarea
@@ -59,44 +119,58 @@ function QuestionForm({ onSave, onCancel, saving }) {
           required
         />
       </div>
+
+      <QuestionMediaUploader
+        mediaUrl={q.media_url}
+        mediaType={q.media_type}
+        onChange={({ media_url, media_type }) => setQ((p) => ({ ...p, media_url, media_type }))}
+        disabled={saving}
+      />
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {['a', 'b', 'c', 'd'].map((opt) => (
-          <div key={opt}>
-            <label className="label">{tr(`Đáp án ${opt.toUpperCase()} *`, `Option ${opt.toUpperCase()} *`)}</label>
-            <input
-              value={q[`option_${opt}`]}
-              onChange={set(`option_${opt}`)}
-              className="input"
-              placeholder={tr(`Nội dung đáp án ${opt.toUpperCase()}`, `Option ${opt.toUpperCase()} text`)}
-              required
-            />
-          </div>
-        ))}
+        {visibleOpts.map((opt) => {
+          const key = `option_${opt.toLowerCase()}`;
+          return (
+            <div key={opt}>
+              <label className="label">{tr(`Đáp án ${opt} *`, `Option ${opt} *`)}</label>
+              <input
+                value={q[key]}
+                onChange={set(key)}
+                className="input"
+                placeholder={tr(`Nội dung đáp án ${opt}`, `Option ${opt} text`)}
+                required
+              />
+            </div>
+          );
+        })}
       </div>
+
       <div className="flex gap-4 items-end flex-wrap">
         <div>
-          <label className="label">{tr('Đáp án đúng *', 'Correct Answer *')}</label>
+          <label className="label">
+            {q.question_type === 'multiple'
+              ? tr('Các đáp án đúng * (chọn 1+)', 'Correct Answers * (select 1+)')
+              : tr('Đáp án đúng *', 'Correct Answer *')}
+          </label>
           <div className="flex gap-2">
-            {OPTION_LABELS.map((opt) => (
-              <label
-                key={opt}
-                className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded border text-sm font-semibold transition-all ${
-                  q.correct_option === opt
-                    ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="correct_option"
-                  value={opt}
-                  checked={q.correct_option === opt}
-                  onChange={set('correct_option')}
-                  className="sr-only"
-                />
-                {opt}
-              </label>
-            ))}
+            {visibleOpts.map((opt) => {
+              const selected = isOptionSelected(q.correct_option, opt);
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => handleToggleCorrect(opt)}
+                  className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded border text-sm font-semibold transition-all ${
+                    selected
+                      ? 'border-indigo-600 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-500'
+                      : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600'
+                  }`}
+                >
+                  {q.question_type === 'multiple' && <span className="text-xs">{selected ? '☑' : '☐'}</span>}
+                  {opt}
+                </button>
+              );
+            })}
           </div>
         </div>
         <div className="w-28">
@@ -119,28 +193,72 @@ function QuestionForm({ onSave, onCancel, saving }) {
           </button>
         </div>
       </div>
+
+      <div>
+        <label className="label">{tr('Giải thích đáp án (tùy chọn — chỉ hiện sau khi kết thúc kỳ thi)', 'Answer Explanation (optional — shown only after exam closes)')}</label>
+        <textarea
+          value={q.explanation}
+          onChange={set('explanation')}
+          className="input resize-none"
+          rows={2}
+          placeholder={tr('Giải thích ngắn gọn giúp sinh viên ôn tập sau khi kết thúc ca thi...', 'Brief explanation to help students review after the exam closes...')}
+        />
+      </div>
     </form>
   );
 }
 
 function EditQuestionModal({ question, onSave, onCancel, saving }) {
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
+  const questionTypeOptions = getQuestionTypeOptions(lang);
   const [form, setForm] = useState({
+    question_type: normalizeQuestionType(question.question_type),
     prompt: question.prompt || '',
     option_a: question.option_a || '',
     option_b: question.option_b || '',
     option_c: question.option_c || '',
     option_d: question.option_d || '',
     correct_option: question.correct_option || 'A',
+    explanation: question.explanation || '',
+    media_url: question.media_url || '',
+    media_type: question.media_type || '',
     points: question.points || 1,
   });
 
   const set = (k) => (e) => setForm((p) => ({ ...p, [k]: e.target.value }));
 
+  const handleTypeChange = (nextType) => {
+    setForm((prev) => {
+      const next = { ...prev, question_type: nextType };
+      if (nextType === 'true_false') {
+        if (!prev.option_a.trim()) next.option_a = tr('Đúng', 'True');
+        if (!prev.option_b.trim()) next.option_b = tr('Sai', 'False');
+        next.option_c = '';
+        next.option_d = '';
+        const first = prev.correct_option?.split(',')[0]?.trim();
+        next.correct_option = first === 'B' ? 'B' : 'A';
+      } else if (nextType === 'single') {
+        const first = prev.correct_option?.split(',')[0]?.trim();
+        next.correct_option = ['A', 'B', 'C', 'D'].includes(first) ? first : 'A';
+      }
+      return next;
+    });
+  };
+
+  const handleToggleCorrect = (opt) => {
+    setForm((prev) => {
+      const nextVal = toggleChoiceValue(prev.correct_option, opt, prev.question_type);
+      return { ...prev, correct_option: nextVal || opt };
+    });
+  };
+
+  const visibleOpts = getVisibleOptionLabels(form.question_type);
+
   const handleSubmit = (e) => {
     e.preventDefault();
     onSave(question.id, {
       ...form,
+      explanation: form.explanation.trim(),
       points: parseFloat(form.points) || 1,
     });
   };
@@ -152,57 +270,21 @@ function EditQuestionModal({ question, onSave, onCancel, saving }) {
           <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
             {tr(`Chỉnh sửa câu hỏi #${question.id}`, `Edit Question #${question.id}`)}
           </h3>
-          <button onClick={onCancel} className="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
+          <button type="button" onClick={onCancel} className="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="label">{tr('Nội dung câu hỏi *', 'Question Prompt *')}</label>
-            <textarea
-              value={form.prompt}
-              onChange={set('prompt')}
-              className="input resize-none"
-              rows={3}
-              required
-            />
-          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {['a', 'b', 'c', 'd'].map((opt) => (
-              <div key={opt}>
-                <label className="label">{tr(`Đáp án ${opt.toUpperCase()} *`, `Option ${opt.toUpperCase()} *`)}</label>
-                <input
-                  value={form[`option_${opt}`]}
-                  onChange={set(`option_${opt}`)}
-                  className="input"
-                  required
-                />
-              </div>
-            ))}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
             <div>
-              <label className="label">{tr('Đáp án đúng *', 'Correct Answer *')}</label>
-              <div className="flex gap-2">
-                {OPTION_LABELS.map((opt) => (
-                  <label
-                    key={opt}
-                    className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded border text-sm font-semibold transition-all ${
-                      form.correct_option === opt
-                        ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                        : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="modal_correct_option"
-                      value={opt}
-                      checked={form.correct_option === opt}
-                      onChange={set('correct_option')}
-                      className="sr-only"
-                    />
-                    {opt}
-                  </label>
+              <label className="label">{tr('Loại câu hỏi', 'Question Type')}</label>
+              <select
+                value={form.question_type}
+                onChange={(e) => handleTypeChange(e.target.value)}
+                className="input"
+              >
+                {questionTypeOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
                 ))}
-              </div>
+              </select>
             </div>
             <div>
               <label className="label">{tr('Điểm số', 'Points')}</label>
@@ -217,7 +299,82 @@ function EditQuestionModal({ question, onSave, onCancel, saving }) {
               />
             </div>
           </div>
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+
+          <div>
+            <label className="label">{tr('Nội dung câu hỏi *', 'Question Prompt *')}</label>
+            <textarea
+              value={form.prompt}
+              onChange={set('prompt')}
+              className="input resize-none"
+              rows={3}
+              required
+            />
+          </div>
+
+          <QuestionMediaUploader
+            mediaUrl={form.media_url}
+            mediaType={form.media_type}
+            onChange={({ media_url, media_type }) => setForm((p) => ({ ...p, media_url, media_type }))}
+            disabled={saving}
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {visibleOpts.map((opt) => {
+              const key = `option_${opt.toLowerCase()}`;
+              return (
+                <div key={opt}>
+                  <label className="label">{tr(`Đáp án ${opt} *`, `Option ${opt} *`)}</label>
+                  <input
+                    value={form[key]}
+                    onChange={set(key)}
+                    className="input"
+                    required
+                  />
+                </div>
+              );
+            })}
+          </div>
+
+          <div>
+            <label className="label">
+              {form.question_type === 'multiple'
+                ? tr('Các đáp án đúng * (chọn 1+)', 'Correct Answers * (select 1+)')
+                : tr('Đáp án đúng *', 'Correct Answer *')}
+            </label>
+            <div className="flex gap-2">
+              {visibleOpts.map((opt) => {
+                const selected = isOptionSelected(form.correct_option, opt);
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => handleToggleCorrect(opt)}
+                    className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded border text-sm font-semibold transition-all ${
+                      selected
+                        ? 'border-indigo-600 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-500'
+                        : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400'
+                    }`}
+                  >
+                    {form.question_type === 'multiple' && <span className="text-xs">{selected ? '☑' : '☐'}</span>}
+                    {opt}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <label className="label">{tr('Giải thích đáp án (tùy chọn)', 'Answer Explanation (optional)')}</label>
+            <textarea
+              value={form.explanation}
+              onChange={set('explanation')}
+              className="input resize-none"
+              rows={2}
+              placeholder={tr('Giải thích đáp án sau khi kết thúc kỳ thi...', 'Answer explanation shown after exam closes...')}
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
             <button type="button" onClick={onCancel} className="btn-secondary">
               {tr('Hủy', 'Cancel')}
             </button>
@@ -232,8 +389,11 @@ function EditQuestionModal({ question, onSave, onCancel, saving }) {
 }
 
 function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savingToBank }) {
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
   const [confirming, setConfirming] = useState(false);
+  const typeMeta = getQuestionTypeMeta(q.question_type, lang);
+  const visibleOpts = getVisibleOptionLabels(q);
+
   return (
     <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-5">
       <div className="flex items-start gap-3 flex-wrap sm:flex-nowrap">
@@ -241,33 +401,56 @@ function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savin
           {index + 1}
         </span>
         <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap mb-2">
+            <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${typeMeta.badgeClass}`}>
+              {typeMeta.label}
+            </span>
+            {q.media_url && (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800">
+                {q.media_type === 'audio' ? tr('Có âm thanh', 'Has Audio') : tr('Có hình ảnh', 'Has Image')}
+              </span>
+            )}
+          </div>
           <p className="font-medium text-slate-900 dark:text-slate-100 mb-3 whitespace-pre-wrap">{q.prompt}</p>
+          {q.media_url && (
+            <div className="mb-3">
+              <QuestionMediaView mediaUrl={q.media_url} mediaType={q.media_type} compact />
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {OPTION_LABELS.map((opt) => (
-              <div
-                key={opt}
-                className={`flex items-center gap-2 px-3 py-2 rounded border text-xs sm:text-sm ${
-                  q.correct_option === opt
-                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-300'
-                }`}
-              >
-                <span
-                  className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold flex-shrink-0 ${
-                    q.correct_option === opt ? 'bg-emerald-600 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+            {visibleOpts.map((opt) => {
+              const isCorrect = isOptionSelected(q.correct_option, opt);
+              return (
+                <div
+                  key={opt}
+                  className={`flex items-center gap-2 px-3 py-2 rounded border text-xs sm:text-sm ${
+                    isCorrect
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-300'
                   }`}
                 >
-                  {opt}
-                </span>
-                <span className="truncate">{q[`option_${opt.toLowerCase()}`]}</span>
-                {q.correct_option === opt && (
-                  <span className="ml-auto text-xs text-emerald-700 dark:text-emerald-300 font-medium flex-shrink-0">
-                    {tr('Đáp án đúng', 'Correct answer')}
+                  <span
+                    className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold flex-shrink-0 ${
+                      isCorrect ? 'bg-emerald-600 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    {opt}
                   </span>
-                )}
-              </div>
-            ))}
+                  <span className="truncate">{q[`option_${opt.toLowerCase()}`]}</span>
+                  {isCorrect && (
+                    <span className="ml-auto text-xs text-emerald-700 dark:text-emerald-300 font-medium flex-shrink-0">
+                      {tr('Đáp án đúng', 'Correct')}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
+          {q.explanation && (
+            <div className="mt-2.5 px-3 py-2 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200">
+              <strong>{tr('Giải thích đáp án:', 'Explanation:')}</strong> {q.explanation}
+            </div>
+          )}
           <div className="flex items-center gap-4 mt-3 text-xs text-slate-500">
             <span>{tr('Trọng số:', 'Weight:')} <strong>{tr(`${q.points} điểm`, `${q.points} pts`)}</strong></span>
           </div>
@@ -314,107 +497,6 @@ function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savin
             </>
           )}
         </div>
-      </div>
-    </div>
-  );
-}
-
-function EditScoreModal({ attempt, maxPoints, onClose, onUpdated }) {
-  const { tr } = useLanguage();
-  const [score, setScore] = useState(attempt.score !== undefined ? attempt.score : 0);
-  const [teacherNote, setTeacherNote] = useState(attempt.teacher_note || '');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const hasMaxCap = typeof maxPoints === 'number' && !Number.isNaN(maxPoints) && maxPoints > 0;
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    const parsedScore = parseFloat(score);
-    if (score === '' || Number.isNaN(parsedScore) || parsedScore < 0) {
-      setError(tr('Điểm số phải là số không âm', 'Score must be a non-negative number'));
-      return;
-    }
-    if (hasMaxCap && parsedScore > maxPoints + 1e-6) {
-      setError(
-        tr(
-          `Điểm số không được vượt quá tổng điểm tối đa của đề thi (${maxPoints.toFixed(2)} điểm)`,
-          `Score cannot exceed the exam maximum (${maxPoints.toFixed(2)} pts)`
-        )
-      );
-      return;
-    }
-    setLoading(true);
-    setError('');
-    try {
-      await teacherAPI.updateAttemptScore(attempt.attempt_id, {
-        score: parsedScore,
-        teacher_note: teacherNote,
-      });
-      onUpdated();
-      onClose();
-    } catch (err) {
-      setError(err.response?.data?.error || tr('Không thể cập nhật điểm số', 'Unable to update score'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-md w-full p-6 space-y-4 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
-        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{tr('Điều chỉnh điểm thi thí sinh', 'Adjust Student Score')}</h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
-        </div>
-        <p className="text-xs text-slate-600 dark:text-slate-400">
-          {tr('Thí sinh:', 'Student:')}{' '}
-          <span className="font-semibold text-slate-900 dark:text-slate-100">{attempt.full_name}</span> ({attempt.email})
-        </p>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <div className="flex items-center justify-between">
-              <label className="label">{tr('Điểm số mới *', 'New Score *')}</label>
-              {hasMaxCap && (
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  {tr(`Tối đa: ${maxPoints.toFixed(2)} điểm`, `Max: ${maxPoints.toFixed(2)} pts`)}
-                </span>
-              )}
-            </div>
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              max={hasMaxCap ? maxPoints : 10000}
-              value={score}
-              onChange={(e) => setScore(e.target.value)}
-              className="input"
-              required
-            />
-          </div>
-          <div>
-            <label className="label">{tr('Ghi chú của giảng viên (Lý do sửa điểm)', 'Teacher Note (Reason for adjustment)')}</label>
-            <textarea
-              rows={3}
-              value={teacherNote}
-              onChange={(e) => setTeacherNote(e.target.value)}
-              placeholder={tr('Ví dụ: Đính chính điểm sau khi phúc khảo', 'e.g. Adjusted score after grade appeal review')}
-              className="input resize-none"
-            />
-          </div>
-          {error && (
-            <div className="rounded bg-red-50 p-3 text-xs text-red-700 border border-red-200">
-              {error}
-            </div>
-          )}
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-            <button type="button" onClick={onClose} disabled={loading} className="btn-secondary">
-              {tr('Hủy', 'Cancel')}
-            </button>
-            <button type="submit" disabled={loading} className="btn-primary">
-              {loading ? <Spinner size="sm" /> : null} {tr('Lưu điểm số', 'Save Score')}
-            </button>
-          </div>
-        </form>
       </div>
     </div>
   );
@@ -494,6 +576,7 @@ function AuditLogModal({ onClose }) {
                       RESET_ATTEMPT: { label: tr('Cho thi lại', 'Reset Attempt'), cls: 'bg-amber-100 text-amber-800' },
                       CLONE_EXAM: { label: tr('Sao chép đề', 'Clone Exam'), cls: 'bg-indigo-100 text-indigo-800' },
                       COPY_QUESTIONS: { label: tr('Chép câu hỏi', 'Copy Questions'), cls: 'bg-cyan-100 text-cyan-800' },
+                      RANDOM_DRAW_QUESTIONS: { label: tr('Rút ngẫu nhiên', 'Random Draw'), cls: 'bg-violet-100 text-violet-800' },
                       DELETE_EXAM: { label: tr('Xóa đề thi', 'Delete Exam'), cls: 'bg-rose-100 text-rose-800' },
                       STUDENT_SUBMIT_EXAM: { label: tr('SV nộp bài', 'Student Submit'), cls: 'bg-emerald-100 text-emerald-800' },
                       EXAM_VIOLATION: { label: tr('Vi phạm phòng thi', 'Exam Violation'), cls: 'bg-amber-100 text-amber-800' },
@@ -538,261 +621,6 @@ function AuditLogModal({ onClose }) {
   );
 }
 
-function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
-  const { tr } = useLanguage();
-  const [nowMs, setNowMs] = useState(() => getServerNowMs());
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(getServerNowMs()), 5000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const hasAttempts = Number(exam.attempt_count || 0) > 0;
-  const isEnded =
-    exam.status === 'published' &&
-    Boolean(exam.end_time) &&
-    nowMs > new Date(exam.end_time).getTime();
-  const isLiveNow =
-    exam.status === 'published' &&
-    Boolean(exam.start_time) &&
-    Boolean(exam.end_time) &&
-    nowMs >= new Date(exam.start_time).getTime() &&
-    nowMs <= new Date(exam.end_time).getTime();
-  const isEditLocked = hasAttempts || isLiveNow || isEnded;
-  const lockReasonText = isEnded
-    ? tr(
-        'Đề thi đã kết thúc: toàn bộ thông tin đề thi đã bị khóa vĩnh viễn để bảo toàn kết quả và quyền xem lại bài thi của sinh viên. Hãy dùng nút "Dùng lại đề này" để tái sử dụng cho kỳ thi mới.',
-        'Exam has ended: all settings are permanently locked to preserve results and student review records. Click "Reuse this exam" to create a new session.'
-      )
-    : hasAttempts
-      ? tr(
-          'Đề thi đã có sinh viên làm bài: toàn bộ thông tin đề thi (kể cả tiêu đề, mô tả, thời gian, thời lượng, lớp học và trạng thái) đã bị khóa hoàn toàn. Hãy dùng nút "Dùng lại đề này" để tạo ca thi mới.',
-          'Students have already attempted this exam: all settings (title, description, schedule, duration, class, and status) are locked. Click "Reuse this exam" to create a new session.'
-        )
-      : tr(
-          'Kỳ thi đang diễn ra: toàn bộ thông tin đề thi đã bị khóa hoàn toàn để đảm bảo công bằng cho thí sinh. Hãy dùng nút "Dùng lại đề này" nếu cần tạo đề mới.',
-          'Exam is currently live: all settings are locked for fairness. Click "Reuse this exam" if you need to create a new exam.'
-        );
-
-  const [form, setForm] = useState({
-    title: exam.title || '',
-    description: exam.description || '',
-    duration: exam.duration || 30,
-    start_time: toLocalDatetimeInputValue(exam.start_time),
-    end_time: toLocalDatetimeInputValue(exam.end_time),
-    is_published: exam.status === 'published',
-    classroom_id: exam.classroom_id || '',
-    access_password: exam.access_password || '',
-  });
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
-    setForm((f) => ({ ...f, [name]: type === 'checkbox' ? checked : value }));
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (isEditLocked) {
-      setError(lockReasonText);
-      return;
-    }
-    if (form.start_time && form.end_time && new Date(form.end_time) <= new Date(form.start_time)) {
-      setError(tr('Thời gian kết thúc phải sau thời gian bắt đầu', 'End time must be after start time'));
-      return;
-    }
-    setLoading(true);
-    setError('');
-    try {
-      const payload = {
-        title: form.title,
-        description: form.description,
-      };
-
-      const parsedDuration = parseInt(form.duration, 10);
-      if (parsedDuration !== exam.duration) {
-        payload.duration = parsedDuration;
-      }
-
-      const initStart = toLocalDatetimeInputValue(exam.start_time);
-      if (form.start_time && form.start_time !== initStart) {
-        payload.start_time = new Date(form.start_time).toISOString();
-      }
-
-      const initEnd = toLocalDatetimeInputValue(exam.end_time);
-      if (form.end_time && form.end_time !== initEnd) {
-        payload.end_time = new Date(form.end_time).toISOString();
-      }
-
-      const nextStatus = form.is_published ? 'published' : 'draft';
-      if (nextStatus !== exam.status) {
-        payload.status = nextStatus;
-      }
-
-      const nextClassId = form.classroom_id ? parseInt(form.classroom_id, 10) : 0;
-      const prevClassId = exam.classroom_id || 0;
-      if (nextClassId !== prevClassId) {
-        payload.classroom_id = nextClassId;
-      }
-
-      const nextPwd = form.access_password.trim();
-      const prevPwd = (exam.access_password || '').trim();
-      if (nextPwd !== prevPwd) {
-        payload.access_password = nextPwd;
-      }
-
-      const { data } = await teacherAPI.updateExam(exam.id, payload);
-      onUpdated(data.exam);
-      onClose();
-    } catch (err) {
-      setError(err.response?.data?.error || tr('Cập nhật đề thi không thành công', 'Failed to update exam'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-lg border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
-        <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-slate-800">
-          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            {tr(`Thiết lập thông tin đề thi #${exam.id}`, `Exam Settings #${exam.id}`)}
-          </h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
-        </div>
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          {isEditLocked && (
-            <div className="rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-900 dark:text-rose-200 leading-relaxed">
-              {lockReasonText}
-            </div>
-          )}
-          <div>
-            <label className="label">{tr('Tên đề thi / môn thi *', 'Exam / Course Title *')}</label>
-            <input
-              name="title"
-              value={form.title}
-              onChange={handleChange}
-              disabled={isEditLocked}
-              className="input disabled:opacity-60 disabled:cursor-not-allowed"
-              required
-            />
-          </div>
-          <div>
-            <label className="label">{tr('Mô tả đề thi', 'Exam Description')}</label>
-            <textarea
-              name="description"
-              rows={2}
-              value={form.description}
-              onChange={handleChange}
-              disabled={isEditLocked}
-              className="input resize-none disabled:opacity-60 disabled:cursor-not-allowed"
-            />
-          </div>
-          <div>
-            <label className="label">{tr('Gán cho Lớp học (tùy chọn)', 'Assign to Class (optional)')}</label>
-            <select
-              name="classroom_id"
-              value={form.classroom_id || ''}
-              onChange={handleChange}
-              disabled={isEditLocked}
-              className="input disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              <option value="">{tr('Công khai cho tất cả sinh viên', 'Public for all students')}</option>
-              {(classes || []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.code})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="label">{tr('Thời lượng làm bài (phút) *', 'Duration (minutes) *')}</label>
-            <input
-              name="duration"
-              type="number"
-              min="1"
-              max="720"
-              value={form.duration}
-              onChange={handleChange}
-              disabled={isEditLocked}
-              className="input disabled:opacity-60 disabled:cursor-not-allowed"
-              required
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="label">{tr('Thời gian bắt đầu *', 'Start Time *')}</label>
-              <input
-                name="start_time"
-                type="datetime-local"
-                value={form.start_time}
-                onChange={handleChange}
-                disabled={isEditLocked}
-                className="input disabled:opacity-60 disabled:cursor-not-allowed"
-                required
-              />
-            </div>
-            <div>
-              <label className="label">{tr('Thời gian kết thúc *', 'End Time *')}</label>
-              <input
-                name="end_time"
-                type="datetime-local"
-                value={form.end_time}
-                onChange={handleChange}
-                disabled={isEditLocked}
-                className="input disabled:opacity-60 disabled:cursor-not-allowed"
-                required
-              />
-            </div>
-          </div>
-          <div>
-            <label className="label">{tr('Mật khẩu phòng thi (tùy chọn)', 'Exam Room Password (optional)')}</label>
-            <input
-              name="access_password"
-              type="text"
-              maxLength={50}
-              value={form.access_password}
-              onChange={handleChange}
-              disabled={isEditLocked}
-              placeholder={tr('Để trống nếu không đặt / muốn gỡ mật khẩu', 'Leave empty for no password')}
-              className="input font-mono disabled:opacity-60 disabled:cursor-not-allowed"
-            />
-          </div>
-          <div className="flex items-center gap-2 pt-1">
-            <input
-              id="is_published"
-              name="is_published"
-              type="checkbox"
-              checked={form.is_published}
-              onChange={handleChange}
-              disabled={isEditLocked}
-              className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900 disabled:opacity-60 disabled:cursor-not-allowed"
-            />
-            <label htmlFor="is_published" className="text-sm font-medium text-slate-700 dark:text-slate-300">
-              {tr('Xuất bản đề thi (Cho phép sinh viên thi)', 'Publish exam (allow students to take it)')}
-            </label>
-          </div>
-          {error && <p className="text-red-600 text-sm">{error}</p>}
-          <div className="flex justify-end gap-3 pt-2">
-            <button type="button" onClick={onClose} className="btn-secondary">{tr('Đóng', 'Close')}</button>
-            {isEditLocked ? (
-              onRequestClone ? (
-                <button type="button" onClick={onRequestClone} className="btn-primary">
-                  {tr('Dùng lại đề này', 'Reuse this exam')}
-                </button>
-              ) : null
-            ) : (
-              <button type="submit" disabled={loading} className="btn-primary">
-                {loading ? <Spinner size="sm" /> : null} {tr('Lưu thay đổi', 'Save Changes')}
-              </button>
-            )}
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
 export default function TeacherExamDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -808,7 +636,7 @@ export default function TeacherExamDetailPage() {
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
-  const [toast, setToast] = useState(null);
+  const { toast, showToast } = useToast(3000);
   const [scoreData, setScoreData] = useState(null);
   const [scoreLoading, setScoreLoading] = useState(false);
   const [scoreError, setScoreError] = useState('');
@@ -823,6 +651,7 @@ export default function TeacherExamDetailPage() {
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [bulkImporting, setBulkImporting] = useState(false);
   const [showReuseModal, setShowReuseModal] = useState(false);
+  const [showRandomDrawModal, setShowRandomDrawModal] = useState(false);
   const [savingToBankId, setSavingToBankId] = useState(null);
   const [editingAttempt, setEditingAttempt] = useState(null);
   const [viewingAttemptId, setViewingAttemptId] = useState(null);
@@ -833,14 +662,10 @@ export default function TeacherExamDetailPage() {
   const [deleteExamLoading, setDeleteExamLoading] = useState(false);
   const [showPublishModal, setShowPublishModal] = useState(false);
   const [showQuestionToolsMenu, setShowQuestionToolsMenu] = useState(false);
+  const [togglingShare, setTogglingShare] = useState(false);
   const [showAuditModal, setShowAuditModal] = useState(false);
   const [exportingCSV, setExportingCSV] = useState(false);
-  const [nowMs, setNowMs] = useState(() => getServerNowMs());
-
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(getServerNowMs()), 5000);
-    return () => clearInterval(timer);
-  }, []);
+  const [nowMs] = useServerNow(5000);
 
   useEffect(() => {
     if (!showQuestionToolsMenu) return undefined;
@@ -848,11 +673,6 @@ export default function TeacherExamDetailPage() {
     document.addEventListener('click', handleOutside);
     return () => document.removeEventListener('click', handleOutside);
   }, [showQuestionToolsMenu]);
-
-  const showToast = (msg, type = 'success') => {
-    setToast({ msg, type });
-    setTimeout(() => setToast(null), 3000);
-  };
 
   const fetchData = useCallback(async () => {
     setLoadError('');
@@ -995,14 +815,39 @@ export default function TeacherExamDetailPage() {
   const handlePublish = async () => {
     setPublishing(true);
     try {
-      await teacherAPI.publishExam(id);
+      const { data } = await teacherAPI.publishExam(id);
       setShowPublishModal(false);
-      showToast(tr('Đề thi đã được xuất bản thành công', 'Exam published successfully'));
+      showToast(
+        data?.message ||
+          tr(
+            'Xuất bản đề thi thành công — các câu hỏi mới đã tự động lưu vào Kho câu hỏi',
+            'Exam published — new questions were automatically saved to your Question Bank'
+          )
+      );
       fetchData();
     } catch (err) {
       showToast(err.response?.data?.error || tr('Xuất bản không thành công', 'Failed to publish exam'), 'error');
     } finally {
       setPublishing(false);
+    }
+  };
+
+  const handleToggleExamShare = async () => {
+    if (!exam || togglingShare) return;
+    setTogglingShare(true);
+    try {
+      const { data } = await teacherAPI.setExamShared(exam.id, !exam.is_shared);
+      setExam((prev) => (prev ? { ...prev, is_shared: data.exam.is_shared } : prev));
+      showToast(
+        data?.message ||
+          (data.exam.is_shared
+            ? tr('Đã bật chia sẻ mẫu đề cho giảng viên cùng Khoa', 'Exam template shared with Faculty colleagues')
+            : tr('Đã tắt chia sẻ mẫu đề', 'Exam sharing disabled'))
+      );
+    } catch (err) {
+      showToast(err.response?.data?.error || tr('Không thể cập nhật trạng thái chia sẻ', 'Unable to update sharing status'), 'error');
+    } finally {
+      setTogglingShare(false);
     }
   };
 
@@ -1045,26 +890,10 @@ export default function TeacherExamDetailPage() {
     setExportingCSV(true);
     try {
       const response = await teacherAPI.exportResultsCSV(id);
-      const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' });
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', `${isEn ? 'results' : 'bang-diem'}-${exam.exam_code || id}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
+      downloadBlob(response.data, `${isEn ? 'results' : 'bang-diem'}-${exam.exam_code || id}.csv`, 'text/csv;charset=utf-8;');
       showToast(tr('Đã tải xuống bảng điểm CSV thành công', 'Downloaded results CSV successfully'));
     } catch (err) {
-      let message = tr('Lỗi khi xuất bảng điểm CSV', 'Failed to export results CSV');
-      if (err.response?.data instanceof Blob) {
-        try {
-          const parsed = JSON.parse(await err.response.data.text());
-          if (parsed?.error) message = parsed.error;
-        } catch {}
-      } else if (err.response?.data?.error) {
-        message = err.response.data.error;
-      }
+      const message = await extractBlobError(err, tr('Lỗi khi xuất bảng điểm CSV', 'Failed to export results CSV'));
       showToast(message, 'error');
     } finally {
       setExportingCSV(false);
@@ -1085,20 +914,7 @@ export default function TeacherExamDetailPage() {
   }
   if (!exam) return null;
 
-  const isDraft = exam.status === 'draft';
-  const hasAttempts = Number(exam.attempt_count || 0) > 0;
-  const isEnded =
-    exam.status === 'published' &&
-    Boolean(exam.end_time) &&
-    nowMs > new Date(exam.end_time).getTime();
-  const isLiveNow =
-    exam.status === 'published' &&
-    Boolean(exam.start_time) &&
-    Boolean(exam.end_time) &&
-    nowMs >= new Date(exam.start_time).getTime() &&
-    nowMs <= new Date(exam.end_time).getTime();
-  const isEditLocked = hasAttempts || isLiveNow || isEnded;
-  const isDeleteLocked = hasAttempts || isLiveNow;
+  const { isDraft, hasAttempts, isEnded, isLiveNow, isEditLocked, isDeleteLocked } = getExamLockState(exam, nowMs);
   const editLockTooltip = isEnded
     ? tr('Đề thi đã kết thúc, không thể chỉnh sửa. Hãy dùng Dùng lại đề này.', 'Exam has ended and cannot be edited. Use "Reuse this exam" instead.')
     : hasAttempts
@@ -1141,16 +957,7 @@ export default function TeacherExamDetailPage() {
 
   return (
     <div>
-      {/* Toast */}
-      {toast && (
-        <div
-          className={`fixed top-4 right-4 z-[60] px-4 py-2.5 rounded-md shadow-lg text-white text-sm font-medium transition-all ${
-            toast.type === 'error' ? 'bg-red-700' : 'bg-emerald-700'
-          }`}
-        >
-          {toast.msg}
-        </div>
-      )}
+      <ToastBanner toast={toast} />
 
       {/* Top Breadcrumb + Full-Width CMC Exam Header Card */}
       <div className="mb-3">
@@ -1228,6 +1035,23 @@ export default function TeacherExamDetailPage() {
               title={tr('Chép toàn bộ câu hỏi sang một bản nháp mới cho lớp hoặc ca thi khác', 'Copy all questions into a new draft for another class or session')}
             >
               {tr('Dùng lại đề này', 'Reuse Exam')}
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleExamShare}
+              disabled={togglingShare}
+              title={
+                exam.is_shared
+                  ? tr('Đang chia sẻ mẫu đề này cho giảng viên cùng Khoa — bấm để tắt', 'Shared with Faculty colleagues — click to disable')
+                  : tr('Chia sẻ mẫu đề này cho giảng viên cùng Khoa tham khảo & nhân bản', 'Share template with colleagues in your Faculty')
+              }
+              className={`btn-sm rounded-lg border font-semibold transition-colors disabled:opacity-60 ${
+                exam.is_shared
+                  ? 'border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100 dark:border-teal-700 dark:bg-teal-950/50 dark:text-teal-300'
+                  : 'btn-secondary'
+              }`}
+            >
+              {exam.is_shared ? tr('Đang chia sẻ Khoa', 'Shared w/ Faculty') : tr('Chia sẻ cùng Khoa', 'Share w/ Faculty')}
             </button>
             <span title={editLockTooltip} className="inline-flex">
               <button
@@ -1454,6 +1278,14 @@ export default function TeacherExamDetailPage() {
                   )}
                 </dd>
               </div>
+              <div>
+                <dt className="text-slate-500">{tr('Trộn thứ tự câu hỏi', 'Question Shuffling')}</dt>
+                <dd className="font-medium">
+                  {exam.shuffle_questions !== false
+                    ? tr('Bật (mỗi thí sinh nhận thứ tự câu khác nhau)', 'Enabled (per-student shuffled order)')
+                    : tr('Tắt (giữ nguyên thứ tự câu như khi soạn)', 'Disabled (fixed question order)')}
+                </dd>
+              </div>
               {exam.description && (
                 <div className="sm:col-span-2"><dt className="text-slate-500">{tr('Mô tả kỳ thi', 'Exam Description')}</dt><dd className="text-slate-800 whitespace-pre-wrap">{exam.description}</dd></div>
               )}
@@ -1512,6 +1344,13 @@ export default function TeacherExamDetailPage() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => setShowRandomDrawModal(true)}
+                    className="btn-secondary btn-sm text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-800 hover:bg-violet-50 dark:hover:bg-violet-950/40"
+                  >
+                    {tr('Rút ngẫu nhiên từ Kho', 'Random Draw')}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setShowBulkModal(true)}
                     className="btn-secondary btn-sm"
                   >
@@ -1543,7 +1382,7 @@ export default function TeacherExamDetailPage() {
                     ⋯
                   </button>
                   {showQuestionToolsMenu && (
-                    <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-lg py-1.5 z-30 text-xs">
+                    <div className="absolute right-0 mt-1.5 w-56 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl py-1.5 z-50 text-xs">
                       {isDraft && (
                         <button
                           type="button"
@@ -1921,6 +1760,14 @@ export default function TeacherExamDetailPage() {
                 </div>
               )}
             </section>
+
+            {/* Item Analysis (Per-question accuracy & option distribution) */}
+            {!scoreLoading && !scoreError && scoreData?.question_analytics?.length > 0 && (
+              <QuestionAnalyticsPanel
+                analytics={scoreData.question_analytics}
+                completedCount={completedResults.length}
+              />
+            )}
           </div>
         );
       })()}
@@ -1983,6 +1830,12 @@ export default function TeacherExamDetailPage() {
                 </span>
               </div>
             </div>
+            <p className="text-xs text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded p-2.5">
+              {tr(
+                'Tự động lưu Kho: Toàn bộ câu hỏi mới trong đề này sẽ tự động được lưu vào Kho câu hỏi cá nhân ngay khi xuất bản để tái sử dụng cho các kỳ thi sau.',
+                'Auto-save to Bank: All new questions in this exam will automatically be saved to your personal Question Bank when published.'
+              )}
+            </p>
             <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded p-2.5">
               {tr(
                 'Lưu ý: Sau khi xuất bản, câu hỏi sẽ được khóa cố định để đảm bảo công bằng. Nếu sau này muốn sửa đổi cho ca khác, bạn chỉ cần bấm "Dùng lại đề này".',
@@ -2018,6 +1871,7 @@ export default function TeacherExamDetailPage() {
           classes={classes}
           onClose={() => setShowEditExamModal(false)}
           onUpdated={(updated) => {
+            setShowEditExamModal(false);
             setExam(updated);
             showToast(tr('Đã cập nhật thông tin đề thi', 'Exam details updated'));
           }}
@@ -2092,6 +1946,24 @@ export default function TeacherExamDetailPage() {
           onImport={handleBulkImport}
           onClose={() => setShowBulkModal(false)}
           importing={bulkImporting}
+        />
+      )}
+
+      {/* Modal: Random Draw from Question Bank */}
+      {showRandomDrawModal && (
+        <RandomDrawModal
+          examId={id}
+          onClose={() => setShowRandomDrawModal(false)}
+          onDrawn={(addedQuestions, shortageText) => {
+            setQuestions((prev) => [...prev, ...addedQuestions]);
+            setShowRandomDrawModal(false);
+            showToast(
+              tr(
+                `Đã rút ngẫu nhiên ${addedQuestions.length} câu hỏi từ Kho vào đề${shortageText}.`,
+                `Randomly drew ${addedQuestions.length} question(s) from Bank${shortageText}.`
+              )
+            );
+          }}
         />
       )}
 

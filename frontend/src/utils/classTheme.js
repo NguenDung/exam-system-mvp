@@ -28,54 +28,7 @@ export function getTimeGreeting(lang = 'vi') {
   return 'Chào buổi tối';
 }
 
-export const CMC_SHOWCASE_SLIDES = [
-  {
-    id: 'student-exam',
-    image: '/brand/cmc-student-hero.jpg',
-    position: 'object-right-top',
-    tag: 'KHẢO THÍ THÔNG MINH',
-    tagEn: 'SMART ASSESSMENT',
-    title: 'Phòng thi số chuẩn hiện đại & minh bạch',
-    titleEn: 'Modern & Transparent Digital Exam Room',
-    subtitle: 'Tự động lưu bài làm, đồng bộ đồng hồ máy chủ và chấm điểm tức thì.',
-    subtitleEn: 'Automatic answer sync, server-verified countdown, and instant grading.',
-  },
-  {
-    id: 'ai-university',
-    image: '/brand/cmc-ai-banner.jpg',
-    position: 'object-center',
-    tag: 'AI UNIVERSITY',
-    tagEn: 'AI UNIVERSITY',
-    title: 'Hệ sinh thái Đại học Số tiên phong',
-    titleEn: 'Pioneering Digital & AI University Ecosystem',
-    subtitle: 'Chuẩn đào tạo công nghệ số của Tập đoàn Công nghệ CMC.',
-    subtitleEn: 'Digital technology education standards by CMC Technology Group.',
-    minimalCaption: true,
-  },
-  {
-    id: 'digital-campus',
-    image: '/brand/cmc-teacher-hero.jpg',
-    position: 'object-right',
-    tag: 'CUNI DIGITAL CAMPUS',
-    tagEn: 'CUNI DIGITAL CAMPUS',
-    title: 'Quản trị đề thi & lớp học phần toàn diện',
-    titleEn: 'Comprehensive Exam & Course Management',
-    subtitle: 'Kho câu hỏi tái sử dụng linh hoạt, giám sát trọn vẹn mọi ca thi.',
-    subtitleEn: 'Reusable question bank and complete oversight of every exam session.',
-  },
-];
-
-export function getCmcShowcaseSlides(lang = 'vi') {
-  if (lang !== 'en') return CMC_SHOWCASE_SLIDES;
-  return CMC_SHOWCASE_SLIDES.map((s) => ({
-    ...s,
-    tag: s.tagEn || s.tag,
-    title: s.titleEn || s.title,
-    subtitle: s.subtitleEn || s.subtitle,
-  }));
-}
-
-export const CMC_PROFILE_COVERS = [
+const CMC_PROFILE_COVERS = [
   {
     id: 'ai',
     label: 'AI University',

@@ -22,7 +22,157 @@ const (
 
 	MemberStatusApproved = "approved"
 	MemberStatusPending  = "pending"
+
+	QuestionTypeSingle    = "single"
+	QuestionTypeMultiple  = "multiple"
+	QuestionTypeTrueFalse = "true_false"
+
+	MediaTypeImage = "image"
+	MediaTypeAudio = "audio"
 )
+
+// NormalizeQuestionType returns canonical question type ('single' | 'multiple' | 'true_false').
+func NormalizeQuestionType(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", QuestionTypeSingle:
+		return QuestionTypeSingle, true
+	case QuestionTypeMultiple:
+		return QuestionTypeMultiple, true
+	case QuestionTypeTrueFalse:
+		return QuestionTypeTrueFalse, true
+	default:
+		return "", false
+	}
+}
+
+// SafeQuestionType returns a valid canonical question type, defaulting unknown/empty to 'single'.
+func SafeQuestionType(raw string) string {
+	if norm, ok := NormalizeQuestionType(raw); ok {
+		return norm
+	}
+	return QuestionTypeSingle
+}
+
+// IsSafeStoredFilename validates a generated flat filename (<hex>.<ext>) with no path separators.
+func IsSafeStoredFilename(name string) bool {
+	if name == "" || len(name) > 120 {
+		return false
+	}
+	if strings.Contains(name, "..") || strings.ContainsAny(name, `/\`) {
+		return false
+	}
+	for _, r := range name {
+		ok := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == '_'
+		if !ok {
+			return false
+		}
+	}
+	return strings.Contains(name, ".")
+}
+
+// CanonicalizeChoiceInput normalizes an option string ("A", "c, a", "") into a sorted,
+// deduplicated comma-separated subset of {A, B, C, D}. Empty input returns ("", true).
+func CanonicalizeChoiceInput(raw string) (string, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", true
+	}
+	parts := strings.FieldsFunc(s, func(r rune) bool {
+		return r == ',' || r == ';' || r == ' ' || r == '\t'
+	})
+	if len(parts) == 0 {
+		return "", true
+	}
+	seen := [4]bool{}
+	for _, p := range parts {
+		switch strings.ToUpper(strings.TrimSpace(p)) {
+		case "A":
+			seen[0] = true
+		case "B":
+			seen[1] = true
+		case "C":
+			seen[2] = true
+		case "D":
+			seen[3] = true
+		default:
+			return "", false
+		}
+	}
+	labels := [4]string{"A", "B", "C", "D"}
+	out := make([]string, 0, 4)
+	for i, ok := range seen {
+		if ok {
+			out = append(out, labels[i])
+		}
+	}
+	if len(out) == 0 {
+		return "", false
+	}
+	return strings.Join(out, ","), true
+}
+
+// NormalizeOptionSelection validates and canonicalizes a non-empty option selection
+// according to questionType ('single', 'multiple', or 'true_false').
+func NormalizeOptionSelection(qType, raw string) (string, bool) {
+	normType, ok := NormalizeQuestionType(qType)
+	if !ok {
+		return "", false
+	}
+	canon, ok := CanonicalizeChoiceInput(raw)
+	if !ok || canon == "" {
+		return "", false
+	}
+	tokens := strings.Split(canon, ",")
+	switch normType {
+	case QuestionTypeSingle:
+		if len(tokens) != 1 {
+			return "", false
+		}
+		return canon, true
+	case QuestionTypeTrueFalse:
+		if len(tokens) != 1 || (tokens[0] != "A" && tokens[0] != "B") {
+			return "", false
+		}
+		return canon, true
+	case QuestionTypeMultiple:
+		return canon, true
+	default:
+		return "", false
+	}
+}
+
+// ValidateMediaFields validates optional media_url and media_type pairs for questions.
+func ValidateMediaFields(rawURL, rawType string) (string, string, bool) {
+	u := strings.TrimSpace(rawURL)
+	t := strings.ToLower(strings.TrimSpace(rawType))
+	if u == "" {
+		return "", "", true
+	}
+	if len(u) > 500 || strings.Contains(u, "..") || strings.ContainsAny(u, " \t\r\n") {
+		return "", "", false
+	}
+	lower := strings.ToLower(u)
+	validScheme := strings.HasPrefix(lower, "/api/media/") ||
+		strings.HasPrefix(lower, "/brand/") ||
+		strings.HasPrefix(lower, "http://") ||
+		strings.HasPrefix(lower, "https://")
+	if !validScheme {
+		return "", "", false
+	}
+	if t == "" {
+		switch {
+		case strings.HasSuffix(lower, ".mp3") || strings.HasSuffix(lower, ".wav") ||
+			strings.HasSuffix(lower, ".ogg") || strings.HasSuffix(lower, ".m4a"):
+			t = MediaTypeAudio
+		default:
+			t = MediaTypeImage
+		}
+	}
+	if t != MediaTypeImage && t != MediaTypeAudio {
+		return "", "", false
+	}
+	return u, t, true
+}
 
 type User struct {
 	ID                 uint           `gorm:"primaryKey;autoIncrement" json:"id"`
@@ -60,10 +210,15 @@ type Exam struct {
 	EndTime     time.Time      `json:"end_time"`
 	PublishedAt      *time.Time     `json:"published_at"`
 	Status           string         `gorm:"not null;default:'draft';size:20" json:"status"`
+	ShuffleQuestions bool           `gorm:"not null;default:true" json:"shuffle_questions"`
+	IsShared         bool           `gorm:"not null;default:false;index" json:"is_shared"`
 	AccessPassword   string         `gorm:"size:100;default:''" json:"-"`
 	RequiresPassword bool           `gorm:"-" json:"requires_password"`
 	RoomPassword     string         `gorm:"-" json:"access_password,omitempty"`
 	AttemptCount     int64          `gorm:"-" json:"attempt_count"`
+	QuestionCount    int64          `gorm:"-" json:"question_count,omitempty"`
+	OwnerName        string         `gorm:"-" json:"owner_name,omitempty"`
+	OwnerDepartment  string         `gorm:"-" json:"owner_department,omitempty"`
 	CreatedAt        time.Time      `json:"created_at"`
 	UpdatedAt        time.Time      `json:"updated_at"`
 	DeletedAt        gorm.DeletedAt `gorm:"index" json:"-"`
@@ -96,16 +251,29 @@ func (e *Exam) AfterFind(_ *gorm.DB) error {
 	return nil
 }
 
+// AttemptDeadline returns the earlier of (startedAt + durationMinutes) and the exam's hard endTime.
+func AttemptDeadline(startedAt time.Time, durationMinutes int, endTime time.Time) time.Time {
+	durationDeadline := startedAt.Add(time.Duration(durationMinutes) * time.Minute)
+	if durationDeadline.Before(endTime) {
+		return durationDeadline
+	}
+	return endTime
+}
+
 type Question struct {
 	ID            uint      `gorm:"primaryKey;autoIncrement" json:"id"`
 	ExamID        uint      `gorm:"not null;index" json:"exam_id"`
 	SortOrder     int       `gorm:"not null;default:0" json:"sort_order"`
+	QuestionType  string    `gorm:"not null;default:'single';size:20" json:"question_type"`
 	Prompt        string    `gorm:"not null;type:text" json:"prompt"`
 	OptionA       string    `gorm:"not null;type:text" json:"option_a"`
 	OptionB       string    `gorm:"not null;type:text" json:"option_b"`
-	OptionC       string    `gorm:"not null;type:text" json:"option_c"`
-	OptionD       string    `gorm:"not null;type:text" json:"option_d"`
-	CorrectOption string    `gorm:"not null;size:1" json:"correct_option"`
+	OptionC       string    `gorm:"not null;default:'';type:text" json:"option_c"`
+	OptionD       string    `gorm:"not null;default:'';type:text" json:"option_d"`
+	CorrectOption string    `gorm:"not null;size:10" json:"correct_option"`
+	Explanation   string    `gorm:"type:text;default:''" json:"explanation"`
+	MediaURL      string    `gorm:"size:500;default:''" json:"media_url"`
+	MediaType     string    `gorm:"size:20;default:''" json:"media_type"`
 	Points        float64   `gorm:"not null;default:1.0;type:decimal(5,2)" json:"points"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
@@ -116,42 +284,59 @@ type QuestionBankItem struct {
 	TeacherID     uint      `gorm:"not null;index" json:"teacher_id"`
 	Category      string    `gorm:"size:120;index;default:''" json:"category"`
 	Difficulty    string    `gorm:"size:20;not null;default:'medium';index;check:chk_question_bank_difficulty,difficulty IN ('easy','medium','hard')" json:"difficulty"`
+	QuestionType  string    `gorm:"not null;default:'single';size:20" json:"question_type"`
 	Prompt        string    `gorm:"not null;type:text" json:"prompt"`
 	OptionA       string    `gorm:"not null;type:text" json:"option_a"`
 	OptionB       string    `gorm:"not null;type:text" json:"option_b"`
-	OptionC       string    `gorm:"not null;type:text" json:"option_c"`
-	OptionD       string    `gorm:"not null;type:text" json:"option_d"`
-	CorrectOption string    `gorm:"not null;size:1" json:"correct_option"`
-	Points        float64   `gorm:"not null;default:1.0;type:decimal(5,2)" json:"points"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	OptionC       string    `gorm:"not null;default:'';type:text" json:"option_c"`
+	OptionD       string    `gorm:"not null;default:'';type:text" json:"option_d"`
+	CorrectOption string    `gorm:"not null;size:10" json:"correct_option"`
+	Explanation   string    `gorm:"type:text;default:''" json:"explanation"`
+	MediaURL        string    `gorm:"size:500;default:''" json:"media_url"`
+	MediaType       string    `gorm:"size:20;default:''" json:"media_type"`
+	Points          float64   `gorm:"not null;default:1.0;type:decimal(5,2)" json:"points"`
+	IsShared        bool      `gorm:"not null;default:false;index" json:"is_shared"`
+	OwnerName       string    `gorm:"-" json:"owner_name,omitempty"`
+	OwnerDepartment string    `gorm:"-" json:"owner_department,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 
 	Teacher User `gorm:"foreignKey:TeacherID" json:"-"`
 }
 
 type QuestionSafe struct {
-	ID        uint    `json:"id"`
-	ExamID    uint    `json:"exam_id"`
-	SortOrder int     `json:"sort_order"`
-	Prompt    string  `json:"prompt"`
-	OptionA   string  `json:"option_a"`
-	OptionB   string  `json:"option_b"`
-	OptionC   string  `json:"option_c"`
-	OptionD   string  `json:"option_d"`
-	Points    float64 `json:"points"`
+	ID           uint    `json:"id"`
+	ExamID       uint    `json:"exam_id"`
+	SortOrder    int     `json:"sort_order"`
+	QuestionType string  `json:"question_type"`
+	Prompt       string  `json:"prompt"`
+	OptionA      string  `json:"option_a"`
+	OptionB      string  `json:"option_b"`
+	OptionC      string  `json:"option_c"`
+	OptionD      string  `json:"option_d"`
+	MediaURL     string  `json:"media_url,omitempty"`
+	MediaType    string  `json:"media_type,omitempty"`
+	Points       float64 `json:"points"`
 }
 
 func ToQuestionSafe(q Question) QuestionSafe {
+	qType := q.QuestionType
+	if qType == "" {
+		qType = QuestionTypeSingle
+	}
 	return QuestionSafe{
-		ID:        q.ID,
-		ExamID:    q.ExamID,
-		SortOrder: q.SortOrder,
-		Prompt:    q.Prompt,
-		OptionA:   q.OptionA,
-		OptionB:   q.OptionB,
-		OptionC:   q.OptionC,
-		OptionD:   q.OptionD,
-		Points:    q.Points,
+		ID:           q.ID,
+		ExamID:       q.ExamID,
+		SortOrder:    q.SortOrder,
+		QuestionType: qType,
+		Prompt:       q.Prompt,
+		OptionA:      q.OptionA,
+		OptionB:      q.OptionB,
+		OptionC:      q.OptionC,
+		OptionD:      q.OptionD,
+		MediaURL:     q.MediaURL,
+		MediaType:    q.MediaType,
+		Points:       q.Points,
 	}
 }
 
@@ -201,7 +386,7 @@ type AttemptAnswer struct {
 	ID            uint      `gorm:"primaryKey;autoIncrement" json:"id"`
 	AttemptID     uint      `gorm:"not null;index" json:"attempt_id"`
 	QuestionID    uint      `gorm:"not null;index" json:"question_id"`
-	ChosenOption  *string   `gorm:"size:1" json:"chosen_option"`
+	ChosenOption  *string   `gorm:"size:10" json:"chosen_option"`
 	IsCorrect     bool      `gorm:"not null;default:false" json:"is_correct"`
 	PointsAwarded float64   `gorm:"not null;default:0;type:decimal(5,2)" json:"points_awarded"`
 	UpdatedAt     time.Time `json:"updated_at"`
@@ -267,8 +452,11 @@ type ClassAnnouncement struct {
 	TeacherID     uint      `gorm:"not null;index" json:"teacher_id"`
 	Title         string    `gorm:"not null;size:255" json:"title"`
 	Content       string    `gorm:"not null;type:text" json:"content"`
-	AttachmentURL string    `gorm:"size:500;default:''" json:"attachment_url"`
-	IsPinned      bool      `gorm:"not null;default:false;index" json:"is_pinned"`
+	AttachmentURL      string    `gorm:"size:500;default:''" json:"attachment_url"`
+	AttachmentFilePath string    `gorm:"size:255;default:''" json:"-"`
+	AttachmentFileName string    `gorm:"size:255;default:''" json:"attachment_file_name"`
+	AttachmentFileSize int64     `gorm:"not null;default:0" json:"attachment_file_size"`
+	IsPinned           bool      `gorm:"not null;default:false;index" json:"is_pinned"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
 

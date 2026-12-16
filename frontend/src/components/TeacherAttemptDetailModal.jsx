@@ -2,12 +2,18 @@ import { useState, useEffect, useMemo } from 'react';
 import { teacherAPI } from '../api/endpoints';
 import { useLanguage } from '../contexts/useLanguage';
 import Spinner from './Spinner';
+import QuestionMediaView from './QuestionMediaView';
+import {
+  getQuestionTypeMeta,
+  getVisibleOptionLabels,
+  isOptionSelected,
+  normalizeQuestionType,
+} from '../utils/questionParser';
 
-const OPTIONS = ['A', 'B', 'C', 'D'];
 const OPTION_FIELDS = { A: 'option_a', B: 'option_b', C: 'option_c', D: 'option_d' };
 
 export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
-  const { locale, tr } = useLanguage();
+  const { lang, locale, tr } = useLanguage();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -227,6 +233,9 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
                     const isCorrect = isCompleted
                       ? Boolean(a.is_correct)
                       : Boolean(a.chosen_option && a.correct_option && a.chosen_option === a.correct_option);
+                    const qType = normalizeQuestionType(a.question_type);
+                    const typeMeta = getQuestionTypeMeta(qType, lang);
+                    const visibleOptions = getVisibleOptionLabels(qType);
 
                     return (
                       <div
@@ -247,9 +256,16 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
                             <p className="font-medium text-slate-900 dark:text-slate-100 text-sm whitespace-pre-wrap">
                               {a.prompt}
                             </p>
-                            <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-                              {tr(`Trọng số: ${a.points} điểm`, `Weight: ${a.points} pts`)}
-                            </p>
+                            <div className="flex items-center gap-2 flex-wrap mt-1">
+                              <span className="text-xs text-slate-400 dark:text-slate-500">
+                                {tr(`Trọng số: ${a.points} điểm`, `Weight: ${a.points} pts`)}
+                              </span>
+                              {qType !== 'single' && (
+                                <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${typeMeta.badgeClass}`}>
+                                  {typeMeta.label}
+                                </span>
+                              )}
+                            </div>
                           </div>
                           {isCompleted ? (
                             <span
@@ -268,11 +284,20 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
                           )}
                         </div>
 
+                        {a.media_url && (
+                          <QuestionMediaView
+                            mediaUrl={a.media_url}
+                            mediaType={a.media_type}
+                            compact
+                            className="mb-3"
+                          />
+                        )}
+
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                          {OPTIONS.map((opt) => {
+                          {visibleOptions.map((opt) => {
                             const field = OPTION_FIELDS[opt];
-                            const isChosen = a.chosen_option === opt;
-                            const isAnswer = a.correct_option === opt;
+                            const isChosen = isOptionSelected(a.chosen_option, opt);
+                            const isAnswer = isOptionSelected(a.correct_option, opt);
 
                             let cls = 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200';
                             if (isAnswer) {
@@ -310,6 +335,14 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
                             );
                           })}
                         </div>
+                        {a.explanation && (
+                          <div className="mt-2.5 rounded-lg border border-sky-200 dark:border-sky-800/70 bg-sky-50/70 dark:bg-sky-950/30 px-3 py-2 text-xs text-sky-950 dark:text-sky-200 leading-relaxed">
+                            <span className="font-bold text-sky-800 dark:text-sky-300 mr-1.5">
+                              {tr('Giải thích đáp án:', 'Explanation:')}
+                            </span>
+                            <span className="whitespace-pre-wrap">{a.explanation}</span>
+                          </div>
+                        )}
                         {isUnanswered && (
                           <p className="text-xs text-slate-400 dark:text-slate-500 mt-2 italic">
                             {tr('Sinh viên chưa chọn đáp án cho câu này.', 'The student did not select an answer for this question.')}

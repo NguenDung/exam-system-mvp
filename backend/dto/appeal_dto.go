@@ -74,6 +74,7 @@ type StudentHistoryExamSummary struct {
 type StudentHistoryAnswerDetail struct {
 	QuestionID    uint     `json:"question_id"`
 	SortOrder     int      `json:"sort_order"`
+	QuestionType  string   `json:"question_type"`
 	Prompt        string   `json:"prompt"`
 	OptionA       string   `json:"option_a"`
 	OptionB       string   `json:"option_b"`
@@ -84,6 +85,9 @@ type StudentHistoryAnswerDetail struct {
 	IsCorrect     *bool    `json:"is_correct,omitempty"`
 	Points        float64  `json:"points"`
 	PointsAwarded *float64 `json:"points_awarded,omitempty"`
+	Explanation   *string  `json:"explanation,omitempty"`
+	MediaURL      string   `json:"media_url,omitempty"`
+	MediaType     string   `json:"media_type,omitempty"`
 }
 
 type StudentHistoryDetailResponse struct {
@@ -115,6 +119,7 @@ type TeacherAppealSubmissionSummary struct {
 type TeacherAppealAnswerDetail struct {
 	QuestionID    uint    `json:"question_id"`
 	SortOrder     int     `json:"sort_order"`
+	QuestionType  string  `json:"question_type"`
 	Prompt        string  `json:"prompt"`
 	OptionA       string  `json:"option_a"`
 	OptionB       string  `json:"option_b"`
@@ -124,6 +129,9 @@ type TeacherAppealAnswerDetail struct {
 	CorrectOption string  `json:"correct_option"`
 	IsCorrect     bool    `json:"is_correct"`
 	Points        float64 `json:"points"`
+	Explanation   string  `json:"explanation,omitempty"`
+	MediaURL      string  `json:"media_url,omitempty"`
+	MediaType     string  `json:"media_type,omitempty"`
 }
 
 type TeacherAppealDetailResponse struct {

@@ -2,11 +2,27 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import { useLanguage } from '../contexts/useLanguage';
-import { classroomAPI, directoryAPI } from '../api/endpoints';
+import { classroomAPI, directoryAPI, uploadAPI } from '../api/endpoints';
 import { getServerNowMs } from '../api/axios';
 import CreateExamModal from '../components/CreateExamModal';
 import { CmcBannerPattern } from '../components/CmcBrand';
 import { getClassBannerGradient } from '../utils/classTheme';
+import { extractYouTubeId, formatFileSize } from '../utils/questionParser';
+import { downloadBlob, extractBlobError } from '../utils/download';
+
+const MAX_CLASS_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+const CLASS_ATTACHMENT_ACCEPT = '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.zip,.jpg,.jpeg,.png,.webp,.gif';
+const EMPTY_ANN_FORM = {
+  title: '',
+  content: '',
+  attachment_url: '',
+  attachment_file_path: '',
+  attachment_file_name: '',
+  attachment_file_size: 0,
+  has_existing_file: false,
+  clear_attachment_file: false,
+  is_pinned: false,
+};
 
 export default function ClassDetailPage() {
   const { id } = useParams();
@@ -69,9 +85,12 @@ export default function ClassDetailPage() {
   // Announcements Composer / Edit state
   const [showAnnouncementForm, setShowAnnouncementForm] = useState(false);
   const [editingAnnouncement, setEditingAnnouncement] = useState(null);
-  const [annForm, setAnnForm] = useState({ title: '', content: '', attachment_url: '', is_pinned: false });
+  const [annForm, setAnnForm] = useState(EMPTY_ANN_FORM);
   const [savingAnnouncement, setSavingAnnouncement] = useState(false);
+  const [uploadingAnnFile, setUploadingAnnFile] = useState(false);
+  const [downloadingAnnId, setDownloadingAnnId] = useState(null);
   const [annError, setAnnError] = useState('');
+  const annFileInputRef = useRef(null);
 
   // Gradebook State
   const [gradebookState, setGradebookState] = useState({ classId: null, data: null, error: '' });
@@ -220,18 +239,11 @@ export default function ClassDetailPage() {
       csvContent += row.join(',') + '\r\n';
     });
 
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute(
-      'download',
-      `${tr('so-diem', 'gradebook')}-${gradebookData.class_code || tr('lop', 'class')}-${new Date().toISOString().slice(0, 10)}.csv`
+    downloadBlob(
+      csvContent,
+      `${tr('so-diem', 'gradebook')}-${gradebookData.class_code || tr('lop', 'class')}-${new Date().toISOString().slice(0, 10)}.csv`,
+      'text/csv;charset=utf-8;'
     );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   };
 
   const handleCopyCode = () => {
@@ -366,7 +378,7 @@ export default function ClassDetailPage() {
 
   const openNewAnnouncement = () => {
     setEditingAnnouncement(null);
-    setAnnForm({ title: '', content: '', attachment_url: '', is_pinned: false });
+    setAnnForm(EMPTY_ANN_FORM);
     setAnnError('');
     setShowAnnouncementForm(true);
   };
@@ -377,10 +389,86 @@ export default function ClassDetailPage() {
       title: ann.title || '',
       content: ann.content || '',
       attachment_url: ann.attachment_url || '',
+      attachment_file_path: '',
+      attachment_file_name: ann.has_attachment_file ? ann.attachment_file_name || '' : '',
+      attachment_file_size: ann.has_attachment_file ? ann.attachment_file_size || 0 : 0,
+      has_existing_file: Boolean(ann.has_attachment_file),
+      clear_attachment_file: false,
       is_pinned: Boolean(ann.is_pinned),
     });
     setAnnError('');
     setShowAnnouncementForm(true);
+  };
+
+  const handleAnnFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (annFileInputRef.current) {
+      annFileInputRef.current.value = '';
+    }
+    if (!file) return;
+    if (file.size > MAX_CLASS_ATTACHMENT_BYTES) {
+      setAnnError(
+        tr(
+          'Tệp đính kèm vượt quá giới hạn 20 MB. Với video dài hoặc tài liệu lớn, hãy dán link Google Drive / YouTube.',
+          'File exceeds the 20 MB limit. For large videos or books, paste a Google Drive / YouTube link instead.'
+        )
+      );
+      return;
+    }
+    setUploadingAnnFile(true);
+    setAnnError('');
+    try {
+      const { data } = await uploadAPI.uploadFile(file, 'class_attachment');
+      setAnnForm((prev) => ({
+        ...prev,
+        attachment_file_path: data.file_path || '',
+        attachment_file_name: data.file_name || file.name,
+        attachment_file_size: Number(data.file_size || file.size || 0),
+        has_existing_file: false,
+        clear_attachment_file: false,
+      }));
+    } catch (err) {
+      setAnnError(
+        err.response?.data?.error ||
+          tr('Tải tệp đính kèm thất bại. Vui lòng kiểm tra định dạng hỗ trợ.', 'Failed to upload attachment. Please check the supported file types.')
+      );
+    } finally {
+      setUploadingAnnFile(false);
+    }
+  };
+
+  const handleRemoveAnnFile = () => {
+    setAnnForm((prev) => ({
+      ...prev,
+      attachment_file_path: '',
+      attachment_file_name: '',
+      attachment_file_size: 0,
+      has_existing_file: false,
+      clear_attachment_file: Boolean(editingAnnouncement?.has_attachment_file),
+    }));
+  };
+
+  const handleDownloadAnnouncementAttachment = async (ann) => {
+    if (downloadingAnnId) return;
+    setDownloadingAnnId(ann.id);
+    setError('');
+    try {
+      const res = await classroomAPI.downloadAnnouncementAttachment(id, ann.id);
+      downloadBlob(
+        res.data,
+        ann.attachment_file_name || `tai-lieu-lop-${ann.id}`,
+        res.headers?.['content-type'] || 'application/octet-stream'
+      );
+    } catch (err) {
+      setError(
+        await extractBlobError(
+          err,
+          tr('Không thể tải xuống tài liệu đính kèm này.', 'Unable to download this attachment.')
+        )
+      );
+    } finally {
+      setDownloadingAnnId(null);
+    }
   };
 
   const handleSaveAnnouncement = async (e) => {
@@ -400,6 +488,14 @@ export default function ClassDetailPage() {
         attachment_url: annForm.attachment_url.trim(),
         is_pinned: Boolean(annForm.is_pinned),
       };
+      if (annForm.attachment_file_path) {
+        payload.attachment_file_path = annForm.attachment_file_path;
+        payload.attachment_file_name = annForm.attachment_file_name;
+        payload.attachment_file_size = annForm.attachment_file_size;
+      } else if (editingAnnouncement && annForm.clear_attachment_file) {
+        payload.clear_attachment_file = true;
+      }
+
       if (editingAnnouncement) {
         await classroomAPI.updateAnnouncement(id, editingAnnouncement.id, payload);
         setSuccess(tr('Đã cập nhật thông báo lớp học.', 'Class announcement updated.'));
@@ -414,7 +510,7 @@ export default function ClassDetailPage() {
       }
       setShowAnnouncementForm(false);
       setEditingAnnouncement(null);
-      setAnnForm({ title: '', content: '', attachment_url: '', is_pinned: false });
+      setAnnForm(EMPTY_ANN_FORM);
       await fetchClassDetail();
     } catch (err) {
       setAnnError(err.response?.data?.error || tr('Không thể lưu thông báo lớp học.', 'Failed to save class announcement.'));
@@ -890,28 +986,91 @@ export default function ClassDetailPage() {
                   className="input resize-y"
                 />
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
                 <div>
-                  <label className="label">{tr('Liên kết tài liệu ôn tập (tùy chọn)', 'Reference / Material URL (optional)')}</label>
+                  <label className="label">
+                    {tr('Liên kết Google Drive / YouTube bài giảng (tùy chọn)', 'Google Drive / YouTube Lecture URL (optional)')}
+                  </label>
                   <input
                     type="url"
                     maxLength={500}
                     value={annForm.attachment_url}
                     onChange={(e) => setAnnForm({ ...annForm, attachment_url: e.target.value })}
-                    placeholder="https://..."
+                    placeholder={tr('https://drive.google.com/... hoặc https://www.youtube.com/watch?v=...', 'https://drive.google.com/... or https://www.youtube.com/watch?v=...')}
                     className="input"
                   />
+                  <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
+                    {tr('Link YouTube sẽ tự động hiển thị khung phát video ngay trong thông báo.', 'YouTube links automatically render an inline video preview.')}
+                  </p>
                 </div>
-                <label className="flex items-center gap-2 cursor-pointer pt-4 sm:pt-5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+
+                <div>
+                  <label className="label">
+                    {tr('Đính kèm tệp tài liệu (tùy chọn · tối đa 20 MB)', 'Attach Material File (optional · max 20 MB)')}
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={annForm.is_pinned}
-                    onChange={(e) => setAnnForm({ ...annForm, is_pinned: e.target.checked })}
-                    className="rounded border-slate-300 text-[#0055B8] focus:ring-[#0055B8]"
+                    ref={annFileInputRef}
+                    type="file"
+                    accept={CLASS_ATTACHMENT_ACCEPT}
+                    onChange={handleAnnFileChange}
+                    className="hidden"
                   />
-                  <span>{tr('Ghim thông báo quan trọng lên đầu lớp', 'Pin important announcement to top')}</span>
-                </label>
+                  {annForm.attachment_file_name ? (
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-2">
+                      <div className="min-w-0 flex items-center gap-2 text-xs text-emerald-900 dark:text-emerald-200">
+                        <svg className="w-4 h-4 flex-shrink-0 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M18.375 12.739l-7.693 7.693a4.5 4.5 0 01-6.364-6.364l10.94-10.94A3 3 0 1119.5 7.372L8.552 18.32m.009-.01l-.01.01m5.699-9.941l-7.81 7.81a1.5 1.5 0 002.112 2.13" />
+                        </svg>
+                        <div className="min-w-0">
+                          <div className="font-semibold truncate">{annForm.attachment_file_name}</div>
+                          {annForm.attachment_file_size > 0 && (
+                            <div className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80">
+                              {formatFileSize(annForm.attachment_file_size)}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRemoveAnnFile}
+                        disabled={uploadingAnnFile || savingAnnouncement}
+                        className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline flex-shrink-0"
+                      >
+                        {tr('Gỡ tệp', 'Remove')}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={uploadingAnnFile || savingAnnouncement}
+                      onClick={() => annFileInputRef.current?.click()}
+                      className="w-full flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 hover:border-[#0077C8] hover:bg-[#F0F8FF]/60 dark:hover:bg-[#0F264A]/40 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors disabled:opacity-50"
+                    >
+                      <svg className="w-4 h-4 text-[#0055B8] dark:text-[#56C8FF]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+                      </svg>
+                      <span>
+                        {uploadingAnnFile
+                          ? tr('Đang tải tệp lên...', 'Uploading file...')
+                          : tr('Chọn tệp PDF, DOCX, PPTX, XLSX, ZIP, Ảnh...', 'Upload PDF, DOCX, PPTX, XLSX, ZIP, Image...')}
+                      </span>
+                    </button>
+                  )}
+                  <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
+                    {tr('Chỉ giảng viên và sinh viên đã được duyệt vào lớp mới có quyền tải tệp.', 'Only the instructor and approved class members can download this file.')}
+                  </p>
+                </div>
               </div>
+
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={annForm.is_pinned}
+                  onChange={(e) => setAnnForm({ ...annForm, is_pinned: e.target.checked })}
+                  className="rounded border-slate-300 text-[#0055B8] focus:ring-[#0055B8]"
+                />
+                <span>{tr('Ghim thông báo quan trọng lên đầu lớp', 'Pin important announcement to top')}</span>
+              </label>
               <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-[#182A46] flex-wrap">
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   {editingAnnouncement
@@ -930,7 +1089,7 @@ export default function ClassDetailPage() {
                   >
                     {tr('Hủy', 'Cancel')}
                   </button>
-                  <button type="submit" disabled={savingAnnouncement} className="btn-primary btn-sm">
+                  <button type="submit" disabled={savingAnnouncement || uploadingAnnFile} className="btn-primary btn-sm">
                     {savingAnnouncement
                       ? tr('Đang lưu...', 'Saving...')
                       : editingAnnouncement
@@ -957,6 +1116,8 @@ export default function ClassDetailPage() {
             <div className="space-y-3.5">
               {announcements.map((ann) => {
                 const authorInit = (ann.teacher_name || teacher?.full_name || 'G').charAt(0).toUpperCase();
+                const youtubeId = extractYouTubeId(ann.attachment_url);
+                const isDownloadingThis = downloadingAnnId === ann.id;
                 return (
                   <article
                     key={ann.id}
@@ -1034,17 +1195,61 @@ export default function ClassDetailPage() {
                       </p>
                     </div>
 
-                    {ann.attachment_url && (
-                      <div className="pt-1">
-                        <a
-                          href={ann.attachment_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#F0F8FF] hover:bg-[#E1F0FF] dark:bg-[#0F264A] dark:hover:bg-[#163464] text-[#0055B8] dark:text-[#7CC9FF] border border-[#CBE6FF] dark:border-[#1E3F73] transition-colors max-w-full"
-                        >
-                          <span className="truncate">{ann.attachment_url}</span>
-                          <span className="flex-shrink-0">&nearr;</span>
-                        </a>
+                    {(ann.has_attachment_file || ann.attachment_url) && (
+                      <div className="pt-1 space-y-3">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          {ann.has_attachment_file && (
+                            <button
+                              type="button"
+                              disabled={Boolean(downloadingAnnId)}
+                              onClick={() => handleDownloadAnnouncementAttachment(ann)}
+                              className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/70 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800/80 transition-colors max-w-full disabled:opacity-60"
+                            >
+                              <svg className="w-4 h-4 flex-shrink-0 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m.75 12l3 3m0 0l3-3m-3 3v-6m-1.5-9H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+                              </svg>
+                              <span className="truncate max-w-[260px] sm:max-w-sm">
+                                {ann.attachment_file_name || tr('Tài liệu đính kèm', 'Attached Document')}
+                              </span>
+                              {ann.attachment_file_size > 0 && (
+                                <span className="text-[11px] font-normal text-emerald-700/80 dark:text-emerald-300/80 flex-shrink-0">
+                                  ({formatFileSize(ann.attachment_file_size)})
+                                </span>
+                              )}
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold flex-shrink-0">
+                                {isDownloadingThis ? tr('Đang tải...', 'Downloading...') : tr('Tải về', 'Download')}
+                              </span>
+                            </button>
+                          )}
+
+                          {ann.attachment_url && (
+                            <a
+                              href={ann.attachment_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-[#F0F8FF] hover:bg-[#E1F0FF] dark:bg-[#0F264A] dark:hover:bg-[#163464] text-[#0055B8] dark:text-[#7CC9FF] border border-[#CBE6FF] dark:border-[#1E3F73] transition-colors max-w-full"
+                            >
+                              <span className="truncate max-w-[280px] sm:max-w-md">{ann.attachment_url}</span>
+                              <span className="flex-shrink-0">&nearr;</span>
+                            </a>
+                          )}
+                        </div>
+
+                        {youtubeId && (
+                          <div className="max-w-xl rounded-xl overflow-hidden border border-slate-200 dark:border-[#1E3557] bg-black shadow-sm">
+                            <div className="relative w-full aspect-video">
+                              <iframe
+                                src={`https://www.youtube-nocookie.com/embed/${youtubeId}`}
+                                title={ann.title || tr('Video bài giảng YouTube', 'YouTube Lecture Video')}
+                                loading="lazy"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                allowFullScreen
+                                referrerPolicy="strict-origin-when-cross-origin"
+                                className="absolute inset-0 w-full h-full border-0"
+                              />
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                   </article>

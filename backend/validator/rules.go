@@ -84,7 +84,7 @@ func IsValidAvatar(raw string) bool {
 	if strings.HasPrefix(s, "/brand/") {
 		return isValidBrandAssetPath(s)
 	}
-	return isValidHTTPURL(s)
+	return IsValidHTTPURL(s)
 }
 
 func isValidBrandAssetPath(s string) bool {
@@ -109,7 +109,8 @@ func isValidBrandAssetPath(s string) bool {
 		strings.HasSuffix(lower, ".gif")
 }
 
-func isValidHTTPURL(s string) bool {
+// IsValidHTTPURL validates an http/https URL with a non-empty host, no userinfo, and no whitespace/control chars.
+func IsValidHTTPURL(s string) bool {
 	if len(s) > MaxAvatarURLLen {
 		return false
 	}

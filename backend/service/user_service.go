@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -146,13 +147,15 @@ func (s *userService) RevokeAllSessions(ctx context.Context, userID uint) error 
 		return fmt.Errorf("failed to revoke user sessions: %w", err)
 	}
 
-	_ = s.userRepo.CreateAuditLog(ctx, &models.AuditLog{
+	if err := s.userRepo.CreateAuditLog(ctx, &models.AuditLog{
 		ActorID:   userID,
 		Action:    "REVOKE_ALL_SESSIONS",
 		TargetID:  userID,
 		Details:   fmt.Sprintf("User %s revoked all active sessions", user.Email),
 		CreatedAt: time.Now(),
-	})
+	}); err != nil {
+		slog.WarnContext(ctx, "Failed to write REVOKE_ALL_SESSIONS audit log", slog.Uint64("user_id", uint64(userID)), slog.Any("error", err))
+	}
 
 	return nil
 }
@@ -234,13 +237,15 @@ func (s *userService) UpdateUserRole(ctx context.Context, actorID uint, actorIsA
 		return nil, apperror.ErrDatabase.Wrap(err)
 	}
 
-	_ = s.userRepo.CreateAuditLog(ctx, &models.AuditLog{
+	if err := s.userRepo.CreateAuditLog(ctx, &models.AuditLog{
 		ActorID:   actorID,
 		Action:    "UPDATE_USER_ROLE",
 		TargetID:  targetID,
 		Details:   fmt.Sprintf("Changed role of %s from %s to %s", targetUser.Email, oldRole, newRole),
 		CreatedAt: time.Now(),
-	})
+	}); err != nil {
+		slog.WarnContext(ctx, "Failed to write UPDATE_USER_ROLE audit log", slog.Uint64("target_id", uint64(targetID)), slog.Any("error", err))
+	}
 
 	if s.notifSvc != nil {
 		roleLabel := "Sinh viên"

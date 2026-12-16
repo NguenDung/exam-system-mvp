@@ -304,21 +304,25 @@ func (r *gormAppealRepository) GetTeacherAppealDetail(ctx context.Context, appea
 		return nil, err
 	}
 
-	var maxScore float64
-	_ = db.Model(&models.Question{}).Where("exam_id = ?", exam.ID).
-		Select("COALESCE(SUM(points), 0)").Scan(&maxScore)
-
 	answers := make([]dto.TeacherAppealAnswerDetail, 0)
-	_ = db.Table("questions q").
+	if err := db.Table("questions q").
 		Select(`
-			q.id AS question_id, q.sort_order, q.prompt,
+			q.id AS question_id, q.sort_order, q.question_type, q.prompt,
 			q.option_a, q.option_b, q.option_c, q.option_d,
-			aa.chosen_option, q.correct_option, COALESCE(aa.is_correct, false) AS is_correct, q.points
+			aa.chosen_option, q.correct_option, COALESCE(aa.is_correct, false) AS is_correct, q.points,
+			q.explanation, q.media_url, q.media_type
 		`).
 		Joins("LEFT JOIN attempt_answers aa ON aa.question_id = q.id AND aa.attempt_id = ?", attempt.ID).
 		Where("q.exam_id = ?", exam.ID).
 		Order("q.sort_order ASC, q.id ASC").
-		Scan(&answers)
+		Scan(&answers).Error; err != nil {
+		return nil, err
+	}
+	var maxScore float64
+	for i := range answers {
+		answers[i].QuestionType = models.SafeQuestionType(answers[i].QuestionType)
+		maxScore += answers[i].Points
+	}
 
 	return &dto.TeacherAppealDetailResponse{
 		Appeal:  appeal,
@@ -438,6 +442,7 @@ func (r *gormAppealRepository) GetSubmissionDetail(ctx context.Context, submissi
 	type historyAnswerRow struct {
 		QuestionID    uint
 		SortOrder     int
+		QuestionType  string
 		Prompt        string
 		OptionA       string
 		OptionB       string
@@ -448,15 +453,19 @@ func (r *gormAppealRepository) GetSubmissionDetail(ctx context.Context, submissi
 		IsCorrect     bool
 		Points        float64
 		PointsAwarded float64
+		Explanation   string
+		MediaURL      string
+		MediaType     string
 	}
 
 	var answers []historyAnswerRow
 	err := db.Table("questions q").
 		Select(`
-			q.id AS question_id, q.sort_order, q.prompt,
+			q.id AS question_id, q.sort_order, q.question_type, q.prompt,
 			q.option_a, q.option_b, q.option_c, q.option_d,
 			aa.chosen_option, q.correct_option, COALESCE(aa.is_correct, false) AS is_correct,
-			q.points, COALESCE(aa.points_awarded, 0) AS points_awarded
+			q.points, COALESCE(aa.points_awarded, 0) AS points_awarded,
+			q.explanation, q.media_url, q.media_type
 		`).
 		Joins("LEFT JOIN attempt_answers aa ON aa.question_id = q.id AND aa.attempt_id = ?", attempt.ID).
 		Where("q.exam_id = ?", exam.ID).
@@ -467,21 +476,30 @@ func (r *gormAppealRepository) GetSubmissionDetail(ctx context.Context, submissi
 	}
 
 	var maxScore float64
-	_ = db.Model(&models.Question{}).Where("exam_id = ?", exam.ID).
-		Select("COALESCE(SUM(points), 0)").Scan(&maxScore)
+	for _, a := range answers {
+		maxScore += a.Points
+	}
 
 	var appeals []models.Appeal
-	_ = db.Where("submission_id = ? AND student_id = ?", attempt.ID, studentID).
-		Order("created_at DESC, id DESC").Find(&appeals)
+	if err := db.Where("submission_id = ? AND student_id = ?", attempt.ID, studentID).
+		Order("created_at DESC, id DESC").Find(&appeals).Error; err != nil {
+		return nil, nil, nil, nil, 0, err
+	}
 
 	ansList := make([]dto.StudentHistoryAnswerDetail, 0, len(answers))
 	for _, a := range answers {
 		cOpt := a.CorrectOption
 		isCorrect := a.IsCorrect
 		ptsAwarded := a.PointsAwarded
+		var expPtr *string
+		if trimmedExp := strings.TrimSpace(a.Explanation); trimmedExp != "" {
+			expVal := trimmedExp
+			expPtr = &expVal
+		}
 		ansList = append(ansList, dto.StudentHistoryAnswerDetail{
 			QuestionID:    a.QuestionID,
 			SortOrder:     a.SortOrder,
+			QuestionType:  models.SafeQuestionType(a.QuestionType),
 			Prompt:        a.Prompt,
 			OptionA:       a.OptionA,
 			OptionB:       a.OptionB,
@@ -492,6 +510,9 @@ func (r *gormAppealRepository) GetSubmissionDetail(ctx context.Context, submissi
 			IsCorrect:     &isCorrect,
 			Points:        a.Points,
 			PointsAwarded: &ptsAwarded,
+			Explanation:   expPtr,
+			MediaURL:      a.MediaURL,
+			MediaType:     a.MediaType,
 		})
 	}
 

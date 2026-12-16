@@ -13,6 +13,7 @@ import (
 )
 
 func TestNewServer_HealthAndWorkerLifecycle(t *testing.T) {
+	t.Setenv("UPLOAD_DIR", t.TempDir())
 	gin.SetMode(gin.TestMode)
 
 	cfg := config.LoadFromEnv()

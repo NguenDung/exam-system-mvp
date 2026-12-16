@@ -49,7 +49,7 @@ Hệ thống được tổ chức theo kiến trúc phân tầng (Layered Archit
 │                        PERSISTENCE / DATABASE LAYER                    │
 │  - PostgreSQL 15 (Môi trường vận hành thực tế / Docker)                │
 │  - SQLite 3 WAL Mode & busy_timeout=5000 (Môi trường kiểm thử tự động)  │
-│  - 11 bảng quan hệ (3NF) + 4 chỉ mục Unique (3 Composite) + Foreign Keys │
+│  - 12 bảng quan hệ (3NF) + 10 chỉ mục (4 Unique + 6 Composite) + FK      │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -66,21 +66,21 @@ Hệ thống được tổ chức theo kiến trúc phân tầng (Layered Archit
    - Môi trường kiểm thử dùng SQLite in-memory: cấu hình chế độ `WAL (Write-Ahead Logging)` và `busy_timeout=5000` (`PRAGMA journal_mode=WAL;` và `PRAGMA busy_timeout=5000;`) giúp các tiến trình đọc/ghi song song không bị lỗi `database is locked`.
 
 3. **Frontend - React 19, Vite & TailwindCSS (`CUni Exam` Portal)**:
-   - Giao diện cổng khảo thí **CUni Exam** (Trường Đại học CMC) sử dụng hệ chữ **`Be Vietnam Pro`** cho văn bản tiếng Việt và **`JetBrains Mono`** cho đồng hồ đếm ngược, mã đề thi và mã lớp học.
-   - Tích hợp nền hiệu ứng mạng chòm sao **`CmcConstellationCanvas`** (60fps HTML5 Canvas tại trang đăng nhập và footer), hỗ trợ chuyển đổi tức thời **Dark / Light Mode** (`ThemeContext`) với cấu hình lưu trong `localStorage`.
-   - Tại phòng thi (`ExamTakingPage.jsx`), tiện ích **`frontend/src/utils/examShuffle.js`** xáo trộn thứ tự lựa chọn **A/B/C/D** theo seed `attempt.ID` kết hợp `question.id` và ánh xạ ngược về lựa chọn gốc trước khi gửi API; đồng thời tích hợp hàng đợi ngoại tuyến `localStorage` và **banner cảnh báo mất kết nối / tự động đồng bộ lại** khi có mạng trở lại.
+   - Giao diện cổng khảo thí **CUni Exam** (Trường Đại học CMC) dùng chung shell `PortalLayout`, hệ chữ **`Be Vietnam Pro`** kết hợp **`JetBrains Mono`** cho đồng hồ đếm ngược và mã định danh; hỗ trợ song ngữ **Tiếng Việt / English** (`LanguageContext`), chuyển đổi **Dark / Light Mode** (`ThemeContext`), nền chòm sao **`CmcConstellationCanvas`**, bản đồ 5 cơ sở, trợ lý CMCU và modal **Donate VietQR**.
+   - Tại phòng thi (`ExamTakingPage.jsx`), hỗ trợ đủ **5 kiểu câu hỏi** (`single`, `multiple`, `true_false`, hình ảnh phóng to Lightbox, âm thanh Listening), bắt buộc toàn màn hình (Fullscreen), khóa copy/chuột phải, xáo trộn thứ tự lựa chọn **A/B/C/D** theo seed (`examShuffle.js`, giữ cố định cho câu Đúng/Sai) kèm hàng đợi ngoại tuyến `localStorage` và banner đồng bộ lại khi có mạng.
    - Axios Interceptor (`frontend/src/api/axios.js`) tự động gắn `Bearer` JWT token, đồng bộ lệch đồng hồ server (`X-Server-Time`), gửi header `Accept-Language`, đính kèm `trace_id` khi gặp lỗi `5xx` và xử lý thu hồi phiên (`401 AUTH_SESSION_REVOKED`).
 
-4. **DevOps, CI/CD & Production Hardening**:
+4. **DevOps, Observability & Production Hardening**:
    - **GitHub Actions CI (`.github/workflows/ci.yml`)**: Tự động chạy kiểm tra tĩnh và kiểm thử Backend (`go vet`, `go test`) cùng lint/build Frontend (`npm run lint`, `npm run build`).
-   - **Production Docker Compose (`docker-compose.prod.yml` & `.env.example`)**: Tách biệt cấu hình triển khai production với ràng buộc biến môi trường bắt buộc (`JWT_SECRET` >= 32 ký tự, thông số PostgreSQL, `TRUSTED_PROXIES`, `CORS_ALLOW_ORIGINS`), healthcheck và log rotation.
-   - **Sao lưu dữ liệu & Smoke Test (`scripts/`)**: Cung cấp script sao lưu PostgreSQL (`scripts/backup-postgres.ps1` cho Windows PowerShell và `scripts/backup-postgres.sh` cho Linux/macOS) cùng kịch bản kiểm thử E2E Smoke (`scripts/e2e-smoke.mjs`).
+   - **Silent Rotating JSON Logging**: Mặc định chạy `LOG_TO_STDOUT=false` giữ CLI sạch và ghi toàn bộ log JSON kèm `trace_id` xoay vòng (10 MB × 5 bản) vào `backend/logs/app.log`.
+   - **Production Docker Compose (`docker-compose.prod.yml` & `.env.example`)**: Tách biệt cấu hình production, tự động cưỡng chế `RESET_DEMO_DATA_ON_START=false` & `SEED_DEMO_DATASET=false`, yêu cầu `JWT_SECRET` ≥ 32 ký tự, `TRUSTED_PROXIES`, `CORS_ALLOW_ORIGINS`, giới hạn CPU/RAM và đóng cổng PostgreSQL ra ngoài host.
+   - **Sao lưu dữ liệu & Smoke Test (`scripts/`)**: Cung cấp script sao lưu PostgreSQL (`scripts/backup-postgres.ps1` / `.sh`) cùng kịch bản kiểm thử E2E Smoke (`scripts/e2e-smoke.mjs`).
 
 ---
 
 ### 1.3. Sơ đồ thực thể liên kết (Mermaid ERD Diagram)
 
-Hệ thống gồm **11 bảng quan hệ chuẩn hóa 3NF**, bảo đảm toàn vẹn dữ liệu qua khóa ngoại và các chỉ mục duy nhất:
+Hệ thống gồm **12 bảng quan hệ chuẩn hóa 3NF**, bảo đảm toàn vẹn dữ liệu qua khóa ngoại và 10 chỉ mục (4 Unique + 6 Composite):
 
 ```mermaid
 erDiagram
@@ -93,7 +93,9 @@ erDiagram
     users ||--o{ notifications : "receives"
     users ||--o{ classrooms : "teacher owns"
     users ||--o{ classroom_members : "student enrolls"
+    users ||--o{ class_announcements : "teacher posts"
     classrooms ||--o{ classroom_members : "contains (CASCADE)"
+    classrooms ||--o{ class_announcements : "has (CASCADE)"
     classrooms ||--o{ exams : "assigned to (nullable)"
     exams ||--o{ questions : "contains (CASCADE)"
     exams ||--o{ exam_attempts : "has"
@@ -111,7 +113,9 @@ erDiagram
         boolean is_admin "Quyền quản trị gốc"
         text avatar_url "URL ảnh hoặc chuỗi Base64 Data URI"
         text bio "Giới thiệu bản thân"
-        varchar department "Khoa hoặc bộ môn"
+        varchar department "Khoa / Viện (khóa chia sẻ cùng Khoa)"
+        varchar major "Chuyên ngành đào tạo"
+        varchar cohort "Khóa học (VD: K68)"
         varchar student_code "Mã số sinh viên hoặc giảng viên"
         varchar active_session_id "ID phiên đăng nhập duy nhất"
         bigint token_version "Phiên bản token thu hồi phiên cũ"
@@ -127,6 +131,8 @@ erDiagram
         varchar code UK "Mã lớp tham gia 6 ký tự viết hoa"
         text description "Mô tả lớp học phần"
         bigint teacher_id FK "Khóa ngoại trỏ về users.id"
+        boolean is_enrollment_locked "Khóa tự ghi danh bằng mã"
+        boolean require_approval "Bật xét duyệt thành viên mới"
         timestamp created_at "Ngày tạo"
         timestamp updated_at "Ngày cập nhật"
         timestamp deleted_at "Hỗ trợ soft delete"
@@ -136,7 +142,23 @@ erDiagram
         bigint id PK "Khóa chính"
         bigint classroom_id FK "Khóa ngoại trỏ về classrooms.id (CASCADE)"
         bigint student_id FK "Khóa ngoại trỏ về users.id"
+        varchar status "approved hoặc pending"
         timestamp joined_at "Thời điểm tham gia"
+    }
+
+    class_announcements {
+        bigint id PK "Khóa chính"
+        bigint classroom_id FK "Khóa ngoại trỏ về classrooms.id (CASCADE)"
+        bigint teacher_id FK "Khóa ngoại trỏ về users.id"
+        varchar title "Tiêu đề thông báo"
+        text content "Nội dung thông báo"
+        varchar attachment_url "Liên kết tài liệu hoặc video YouTube"
+        varchar attachment_file_path "Tên tệp lưu an toàn trên server"
+        varchar attachment_file_name "Tên tệp gốc hiển thị cho người dùng"
+        bigint attachment_file_size "Dung lượng tệp (bytes)"
+        boolean is_pinned "Ghim lên đầu bảng tin lớp"
+        timestamp created_at "Thời điểm đăng"
+        timestamp updated_at "Thời điểm sửa"
     }
 
     exams {
@@ -151,6 +173,9 @@ erDiagram
         timestamp end_time "Thời điểm đóng đề"
         timestamp published_at "Thời điểm xuất bản đề"
         varchar status "Trạng thái: draft hoặc published"
+        boolean shuffle_questions "Bật/tắt trộn câu hỏi theo seed"
+        boolean is_shared "Chia sẻ mẫu đề cho GV cùng Khoa"
+        varchar access_password "Mật khẩu phòng thi (ẩn với SV & GV khác)"
         timestamp created_at "Ngày tạo"
         timestamp updated_at "Ngày cập nhật"
         timestamp deleted_at "Soft delete"
@@ -160,12 +185,16 @@ erDiagram
         bigint id PK "Khóa chính"
         bigint exam_id FK "Khóa ngoại trỏ về exams.id (CASCADE)"
         int sort_order "Thứ tự sắp xếp mặc định"
+        varchar question_type "single, multiple hoặc true_false"
         text prompt "Nội dung câu hỏi"
         text option_a "Phương án A"
         text option_b "Phương án B"
         text option_c "Phương án C"
         text option_d "Phương án D"
-        varchar correct_option "Đáp án đúng (A, B, C, D)"
+        varchar correct_option "Đáp án đúng chuẩn hóa (VD: A hoặc A,C)"
+        text explanation "Giải thích đáp án (chỉ hiện sau end_time)"
+        varchar media_url "Đường dẫn ảnh hoặc âm thanh đính kèm"
+        varchar media_type "image hoặc audio"
         decimal points "Trọng số điểm (mặc định 1.00)"
         timestamp created_at "Ngày tạo"
         timestamp updated_at "Ngày cập nhật"
@@ -176,13 +205,18 @@ erDiagram
         bigint teacher_id FK "Khóa ngoại trỏ về users.id"
         varchar category "Chủ đề phân loại câu hỏi"
         varchar difficulty "Độ khó: easy, medium hoặc hard"
+        varchar question_type "single, multiple hoặc true_false"
         text prompt "Nội dung câu hỏi"
         text option_a "Phương án A"
         text option_b "Phương án B"
         text option_c "Phương án C"
         text option_d "Phương án D"
-        varchar correct_option "Đáp án đúng (A, B, C, D)"
+        varchar correct_option "Đáp án đúng chuẩn hóa (VD: A hoặc A,C)"
+        text explanation "Giải thích đáp án"
+        varchar media_url "Đường dẫn ảnh hoặc âm thanh đính kèm"
+        varchar media_type "image hoặc audio"
         decimal points "Trọng số điểm (mặc định 1.00)"
+        boolean is_shared "Chia sẻ câu hỏi cho GV cùng Khoa"
         timestamp created_at "Ngày tạo"
         timestamp updated_at "Ngày cập nhật"
     }
@@ -206,7 +240,7 @@ erDiagram
         bigint id PK "Khóa chính"
         bigint attempt_id FK "Khóa ngoại trỏ về exam_attempts.id (CASCADE)"
         bigint question_id FK "Khóa ngoại trỏ về questions.id"
-        varchar chosen_option "Phương án đã chọn: A, B, C, D hoặc NULL"
+        varchar chosen_option "Phương án đã chọn (A, A,C hoặc NULL)"
         boolean is_correct "Đánh dấu đúng hay sai"
         decimal points_awarded "Điểm đạt được cho câu hỏi"
         timestamp updated_at "Thời điểm lưu đáp án"
@@ -222,6 +256,8 @@ erDiagram
         text content "Nội dung giải trình phúc khảo"
         varchar status "Trạng thái: PENDING, REPLIED, REJECTED, RESOLVED"
         text teacher_response "Phản hồi của giảng viên"
+        decimal old_score "Điểm trước phúc khảo (nullable)"
+        decimal new_score "Điểm mới sau phúc khảo (nullable)"
         timestamp responded_at "Thời điểm gửi phản hồi"
         timestamp created_at "Thời điểm gửi đơn"
         timestamp updated_at "Thời điểm cập nhật đơn"
@@ -249,21 +285,22 @@ erDiagram
 
 ---
 
-### 1.4. Chi tiết các bảng dữ liệu và thiết lập kỹ thuật
+### 1.4. Chi tiết 12 bảng dữ liệu và thiết lập kỹ thuật
 
 | STT | Tên bảng | Mục đích lưu trữ và ràng buộc |
 | :--- | :--- | :--- |
-| 1 | `users` | Quản lý tài khoản. Phân quyền qua cột `role` (`teacher` hoặc `student`) và cờ `is_admin`. Cột `email` có ràng buộc `UNIQUE` và được chuẩn hóa chữ thường. Lưu `active_session_id` và `token_version` phục vụ Single Active Session; mật khẩu băm Bcrypt. Mở rộng hồ sơ: `avatar_url`, `bio`, `department`, `student_code`, `created_by_teacher_id`. |
-| 2 | `classrooms` | Quản lý lớp học phần do Giảng viên sở hữu (`teacher_id`). Cột `code` là mã định danh tham gia 6 ký tự viết hoa duy nhất. Hỗ trợ soft delete qua `deleted_at`. |
-| 3 | `classroom_members` | Lưu trữ danh sách sinh viên ghi danh trong lớp học phần (`classroom_id`, `student_id`). Ràng buộc `ON DELETE CASCADE` theo `classroom_id`. |
-| 4 | `exams` | Lưu thông tin ca thi do Giảng viên tạo (`teacher_id`). Hỗ trợ trường `classroom_id` (nullable) để phân bổ đề cho lớp học phần cụ thể. Khung giờ mở đề kiểm soát qua `start_time`, `end_time`, `published_at`. |
-| 5 | `questions` | Câu hỏi trắc nghiệm gắn trực tiếp với từng đề thi (`exam_id`). Gồm 4 phương án lựa chọn (`option_a` đến `option_d`), đáp án đúng `correct_option` và trọng số điểm `points`. Ràng buộc `ON DELETE CASCADE` dọn dẹp câu hỏi khi đề thi bị xóa. |
-| 6 | `question_bank_items` | Ngân hàng câu hỏi độc lập theo từng giảng viên (`teacher_id`), phân loại qua `category` và `difficulty` (`easy`, `medium`, `hard`) phục vụ tái sử dụng nhiều kỳ thi. |
-| 7 | `exam_attempts` | Đại diện cho một lượt làm bài của sinh viên cho một đề thi. Cột `status` chuyển từ `in_progress` sang `completed` khi nộp bài hoặc bị thu bài. Cột `violation_count` đếm số lần sinh viên rời màn hình. ID của bản ghi được dùng làm seed xáo trộn câu hỏi và đáp án. |
-| 8 | `attempt_answers` | Lưu phương án sinh viên đã chọn cho từng câu hỏi (`chosen_option`). Cột `is_correct` và `points_awarded` được cập nhật khi hệ thống chấm điểm. Ràng buộc `ON DELETE CASCADE` theo `attempt_id`. |
-| 9 | `appeals` | Lưu trữ đơn phúc khảo kết quả thi (`submission_id` duy nhất). Quản lý trạng thái theo máy trạng thái: `PENDING` -> `REPLIED` / `REJECTED` / `RESOLVED`. |
-| 10 | `audit_logs` | Lưu nhật ký kiểm toán đối với các thao tác can thiệp và vòng đời đề thi (`UPDATE_SCORE`, `RESET_ATTEMPT`, `CLONE_EXAM`, `COPY_QUESTIONS`, `DELETE_EXAM`, `STUDENT_SUBMIT_EXAM`, `CHEATING_VIOLATION_AUTO_SUBMIT`). |
-| 11 | `notifications` | Lưu các thông báo nội bộ gửi đến người dùng: có đơn phúc khảo mới, phản hồi phúc khảo, điều chỉnh điểm thi, cấp quyền làm lại bài, ghi danh lớp học. Cột `target_url` hỗ trợ chuyển hướng khi bấm. |
+| 1 | `users` | Quản lý tài khoản (`role`, `is_admin`, `email UNIQUE`), Single Active Session (`active_session_id`, `token_version`), mật khẩu Bcrypt và hồ sơ học vụ (`avatar_url`, `bio`, `department`, `major`, `cohort`, `student_code`, `created_by_teacher_id`). |
+| 2 | `classrooms` | Quản lý lớp học phần (`teacher_id`, mã 6 ký tự `code UNIQUE`, 3 chế độ ghi danh qua `is_enrollment_locked` và `require_approval`, soft delete `deleted_at`). |
+| 3 | `classroom_members` | Danh sách thành viên lớp (`classroom_id`, `student_id`, trạng thái `approved`/`pending`), `ON DELETE CASCADE` theo `classroom_id`. |
+| 4 | `class_announcements` | Bảng tin một chiều trong lớp học phần hỗ trợ ghim bài (`is_pinned`), liên kết YouTube/tài liệu (`attachment_url`) và tệp đính kèm tải về (`attachment_file_path/name/size`), `ON DELETE CASCADE` theo `classroom_id`. |
+| 5 | `exams` | Thông tin ca thi (`teacher_id`, `classroom_id` nullable, `exam_code UNIQUE`, `start_time`, `end_time`, `published_at`, `shuffle_questions`, `is_shared`, `access_password`). |
+| 6 | `questions` | Câu hỏi gắn với từng đề thi (`exam_id`, `ON DELETE CASCADE`), hỗ trợ `question_type` (`single`/`multiple`/`true_false`), `correct_option` (`varchar(10)`), `explanation`, `media_url`, `media_type` và trọng số `points`. |
+| 7 | `question_bank_items` | Ngân hàng câu hỏi của từng giảng viên (`teacher_id`), phân loại `category`, `difficulty` (`easy`/`medium`/`hard`), đủ 5 kiểu câu hỏi/media và cờ `is_shared` chia sẻ chỉ đọc cùng Khoa. |
+| 8 | `exam_attempts` | Lượt làm bài của sinh viên cho một đề thi (`status`, `score`, `violation_count`, `correct_count`, `wrong_count`, `teacher_note`). ID bản ghi là seed trộn câu hỏi & đáp án. |
+| 9 | `attempt_answers` | Lưu phương án sinh viên chọn (`chosen_option varchar(10)`), kết quả `is_correct`, `points_awarded`; `ON DELETE CASCADE` theo `attempt_id`. |
+| 10 | `appeals` | Đơn phúc khảo kết quả thi (`submission_id UNIQUE`), lưu vết `old_score`/`new_score` và máy trạng thái `PENDING` → `REPLIED` / `REJECTED` / `RESOLVED`. |
+| 11 | `audit_logs` | Nhật ký kiểm toán bất biến (`UPDATE_SCORE`, `RESET_ATTEMPT`, `CLONE_EXAM`, `COPY_QUESTIONS`, `DELETE_EXAM`, `STUDENT_SUBMIT_EXAM`, `CHEATING_VIOLATION_AUTO_SUBMIT`). |
+| 12 | `notifications` | Thông báo nội bộ kèm `target_url` điều hướng sâu (phúc khảo, sửa điểm, thi lại, duyệt lớp, thông báo lớp mới). |
 
 #### Bốn chỉ mục duy nhất (Unique Indexes)
 1. **`idx_exam_attempts_exam_user` trên `exam_attempts(exam_id, user_id)`**:
@@ -853,57 +890,72 @@ sequenceDiagram
 Các request yêu cầu xác thực cần gửi kèm Header:  
 `Authorization: Bearer <jwt_token>`
 
-#### A. Nhóm xác thực và hệ thống
+#### A. Nhóm xác thực, Media và hệ thống
 | Method | Endpoint | Quyền hạn | Tham số / Body | Mã HTTP | Mô tả chức năng |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/health` | Public | Không | `200` | Kiểm tra trạng thái hoạt động của server |
+| `GET`/`HEAD` | `/health` | Public | Không | `200` | Kiểm tra trạng thái hoạt động của server |
+| `GET` | `/api/media/:filename` | Public | Path: `filename` | `200`, `206`, `400`, `404` | Phục vụ ảnh / âm thanh câu hỏi (hỗ trợ HTTP Range cho audio) |
 | `POST` | `/api/auth/register` | Public | `{full_name, email, password}` | `201`, `400`, `409` | Đăng ký tài khoản sinh viên mới |
-| `POST` | `/api/auth/login` | Public | `{email, password}` | `200`, `400`, `401`, `429` | Đăng nhập hệ thống (Rate limit 15 req/phút/IP) |
+| `POST` | `/api/auth/login` | Public | `{email, password}` | `200`, `400`, `401`, `429` | Đăng nhập hệ thống (Rate limit theo cặp `(IP, email)`) |
 
 #### B. Nhóm Hồ sơ cá nhân và Danh bạ người dùng
 | Method | Endpoint | Quyền hạn | Tham số / Body | Mã HTTP | Mô tả chức năng |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/api/profile` | Auth | Không | `200`, `401`, `404` | Xem thông tin hồ sơ cá nhân của người dùng |
-| `PUT` | `/api/profile` | Auth | `{full_name, avatar_url, bio, department, student_code, password?}` | `200`, `400`, `401` | Cập nhật hồ sơ cá nhân và đổi mật khẩu |
-| `GET` | `/api/users/directory` | Auth | Query: `q`, `role`, `department` | `200`, `401` | Tra cứu danh bạ người dùng toàn hệ thống |
-| `PATCH`| `/api/teacher/users/:id/role` | Teacher | `{role: 'teacher' | 'student'}` | `200`, `400`, `403`, `404` | Giảng viên phân quyền hoặc chuyển đổi vai trò |
+| `PUT` | `/api/profile` | Auth | `{full_name, avatar_url, bio, department, major, cohort, student_code, password?}` | `200`, `400`, `401` | Cập nhật hồ sơ cá nhân và đổi mật khẩu |
+| `POST` | `/api/profile/revoke-sessions` | Auth | Không | `200`, `401` | Thu hồi toàn bộ phiên đăng nhập trên mọi thiết bị |
+| `GET` | `/api/users/directory` | Auth | Query: `q`, `role`, `department`, `major`, `cohort`, `page`, `page_size` | `200`, `401` | Tra cứu danh bạ người dùng toàn hệ thống |
+| `PATCH`| `/api/teacher/users/:id/role` | Admin | `{role: 'teacher' | 'student'}` | `200`, `400`, `403`, `404`, `409` | Giảng viên quản trị (`is_admin`) chuyển đổi vai trò |
 
-#### C. Nhóm Lớp học phần (Classrooms)
+#### C. Nhóm Lớp học phần, Ghi danh & Thông báo lớp (`Classrooms`)
 | Method | Endpoint | Quyền hạn | Tham số / Body | Mã HTTP | Mô tả chức năng |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/api/classes` | Auth | Không | `200`, `401` | Danh sách lớp học (GV: lớp sở hữu; SV: lớp đã tham gia) |
-| `GET` | `/api/classes/:id` | Auth | Không | `200`, `403`, `404` | Xem chi tiết lớp học (danh sách thành viên và đề thi) |
-| `POST` | `/api/teacher/classes` | Teacher | `{name, description}` | `201`, `400`, `403` | Giảng viên tạo lớp học phần mới (sinh mã 6 ký tự) |
-| `PUT` | `/api/teacher/classes/:id` | Teacher | `{name?, description?}` | `200`, `400`, `403`, `404` | Cập nhật tên hoặc mô tả lớp học phần |
-| `DELETE`| `/api/teacher/classes/:id` | Teacher | Không | `200`, `403`, `404` | Xóa lớp học phần kèm giải tán thành viên |
-| `POST` | `/api/teacher/classes/:id/members` | Teacher | `{student_id?, email?, student_code?}` | `201`, `400`, `404`, `409` | Thêm sinh viên vào lớp học phần |
+| `GET` | `/api/classes` | Auth | Query: `page`, `page_size` | `200`, `401` | Danh sách lớp học (GV: lớp sở hữu; SV: lớp đã tham gia/chờ duyệt) |
+| `GET` | `/api/classes/:id` | Auth | Không | `200`, `403`, `404` | Chi tiết lớp học (thành viên, đề thi, thông báo lớp) |
+| `GET` | `/api/classes/:id/announcements` | Auth | Không | `200`, `403`, `404` | Danh sách thông báo một chiều của lớp |
+| `GET` | `/api/classes/:id/announcements/:announcementId/download` | Auth | Không | `200`, `403`, `404` | Tải tệp đính kèm thông báo lớp (chỉ GV lớp hoặc SV `approved`) |
+| `POST` | `/api/teacher/classes` | Teacher | `{name, description, is_enrollment_locked?, require_approval?}` | `201`, `400`, `403` | Tạo lớp học phần mới (sinh mã 6 ký tự) |
+| `PUT` | `/api/teacher/classes/:id` | Teacher | `{name?, description?, is_enrollment_locked?, require_approval?}` | `200`, `400`, `403`, `404` | Cập nhật thông tin và chế độ ghi danh lớp |
+| `POST` | `/api/teacher/classes/:id/rotate-code` | Teacher | Không | `200`, `403`, `404` | Tạo mã tham gia lớp 6 ký tự mới |
+| `DELETE`| `/api/teacher/classes/:id` | Teacher | Không | `200`, `403`, `404`, `409` | Xóa lớp học phần (chặn `409` nếu còn đề công bố / lượt thi) |
+| `POST` | `/api/teacher/classes/:id/members` | Teacher | `{student_id?, email?, student_code?}` | `201`, `400`, `404`, `409` | Thêm sinh viên trực tiếp vào lớp học phần |
+| `POST` | `/api/teacher/classes/:id/members/approve-all` | Teacher | Không | `200`, `404` | Duyệt toàn bộ sinh viên đang chờ (`pending -> approved`) |
+| `PATCH`| `/api/teacher/classes/:id/members/:studentId/approve` | Teacher | Không | `200`, `404` | Duyệt một sinh viên đang chờ vào lớp |
+| `DELETE`| `/api/teacher/classes/:id/members/:studentId/reject` | Teacher | Không | `200`, `404` | Từ chối yêu cầu tham gia lớp của sinh viên |
 | `DELETE`| `/api/teacher/classes/:id/members/:studentId` | Teacher | Không | `200`, `403`, `404` | Xóa sinh viên khỏi lớp học phần |
-| `GET` | `/api/teacher/classes/:id/gradebook` | Teacher | Không | `200`, `403`, `404` | Lấy sổ điểm tổng hợp lớp học phần (ma trận điểm, trung bình, xếp loại) |
-| `POST` | `/api/student/classes/join` | Student | `{code: "ABCXYZ"}` | `200`, `400`, `404`, `409` | Sinh viên ghi danh vào lớp bằng mã 6 ký tự |
+| `POST` | `/api/teacher/classes/:id/announcements` | Teacher | `{title, content, attachment_url?, attachment_file_*, is_pinned?}` | `201`, `400`, `404` | Đăng thông báo lớp kèm tệp đính kèm / link YouTube |
+| `PUT` | `/api/teacher/classes/:id/announcements/:announcementId` | Teacher | `{title?, content?, attachment_*, is_pinned?}` | `200`, `400`, `404` | Chỉnh sửa thông báo lớp |
+| `DELETE`| `/api/teacher/classes/:id/announcements/:announcementId` | Teacher | Không | `200`, `404` | Xóa thông báo lớp |
+| `GET` | `/api/teacher/classes/:id/gradebook` | Teacher | Không | `200`, `403`, `404` | Lấy sổ điểm tổng hợp lớp học phần |
+| `POST` | `/api/student/classes/join` | Student | `{code: "ABCXYZ"}` | `200`, `400`, `403`, `404`, `409` | Sinh viên ghi danh vào lớp bằng mã 6 ký tự |
 
-#### D. Nhóm Giảng viên (Đề thi, Điểm số, Sinh viên)
+#### D. Nhóm Giảng viên (Đề thi, Upload, Kho câu hỏi, Chia sẻ cùng Khoa, Điểm số & Sinh viên)
 | Method | Endpoint | Quyền hạn | Tham số / Body | Mã HTTP | Mô tả chức năng |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/api/teacher/exams` | Teacher | Không | `200` | Danh sách đề thi của giảng viên |
-| `POST` | `/api/teacher/exams` | Teacher | `{title, description, duration, start_time, end_time, classroom_id?}` | `201`, `400` | Tạo đề thi mới (trạng thái `draft`, sinh mã `exam_code`) |
-| `GET` | `/api/teacher/exams/:id` | Teacher | Không | `200`, `404` | Chi tiết đề thi và danh sách câu hỏi |
-| `POST` | `/api/teacher/exams/:id/clone` | Teacher | `{title?, description?, duration?, start_time?, end_time?, classroom_id?}` | `201`, `400`, `404` | Tạo bản sao đề thi (draft) kèm câu hỏi và ghi `CLONE_EXAM` |
-| `PUT` | `/api/teacher/exams/:id` | Teacher | `{title?, description?, duration?, start_time?, end_time?, status?, classroom_id?}` | `200`, `400`, `404`, `409` | Sửa thông tin đề thi (khóa `409` khi đang thi / đã có lượt / đã kết thúc) |
+| `POST` | `/api/teacher/uploads` | Teacher | `multipart/form-data` (`purpose`, `file`) | `201`, `400`, `413` | Tải tệp ảnh/âm thanh câu hỏi hoặc tài liệu đính kèm lớp |
+| `GET` | `/api/teacher/exams` | Teacher | Query: `scope=mine\|department`, `page`, `page_size` | `200` | Danh sách đề của tôi hoặc mẫu đề chia sẻ cùng Khoa |
+| `POST` | `/api/teacher/exams` | Teacher | `{title, description, duration, start_time, end_time, classroom_id?, shuffle_questions?, access_password?}` | `201`, `400` | Tạo đề thi mới (trạng thái `draft`, sinh mã `exam_code`) |
+| `GET` | `/api/teacher/exams/:id` | Teacher | Không | `200`, `404` | Chi tiết đề thi và danh sách câu hỏi (hỗ trợ xem chỉ đọc mẫu đề chia sẻ cùng Khoa) |
+| `POST` | `/api/teacher/exams/:id/clone` | Teacher | `{title?, description?, duration?, start_time?, end_time?, classroom_id?, shuffle_questions?}` | `201`, `400`, `404` | Nhân bản đề của mình hoặc đề chia sẻ cùng Khoa sang bản nháp mới (`CLONE_EXAM`) |
+| `PUT` | `/api/teacher/exams/:id` | Teacher | `{title?, description?, duration?, start_time?, end_time?, status?, classroom_id?, shuffle_questions?, access_password?}` | `200`, `400`, `404`, `409` | Sửa thông tin đề thi (khóa `409` khi đang thi / đã có lượt / đã kết thúc) |
+| `PATCH`| `/api/teacher/exams/:id/share` | Teacher | `{is_shared: true\|false}` | `200`, `400`, `404` | Bật/tắt chia sẻ mẫu đề cho giảng viên cùng Khoa |
 | `DELETE`| `/api/teacher/exams/:id` | Teacher | Không | `200`, `404`, `409` | Xóa đề thi kèm dữ liệu liên quan (chặn `409` khi đang thi / đã có lượt) |
-| `POST` | `/api/teacher/exams/:id/questions` | Teacher | `{questions: [...]}` | `201`, `400`, `409` | Thêm câu hỏi vào đề nháp |
+| `POST` | `/api/teacher/exams/:id/questions` | Teacher | `{questions: [...]}` | `201`, `400`, `409` | Thêm câu hỏi (`single`/`multiple`/`true_false`/media/explanation) vào đề nháp |
 | `POST` | `/api/teacher/exams/:id/questions/bulk` | Teacher | `{questions: [...]}` | `201`, `400`, `409` | Nhập nhanh câu hỏi hàng loạt trong một transaction |
-| `POST` | `/api/teacher/exams/:id/questions/copy` | Teacher | `{source_question_ids?, bank_item_ids?}` | `201`, `400`, `404`, `409` | Sao chép câu hỏi từ ngân hàng hoặc đề khác vào đề nháp (`COPY_QUESTIONS`) |
-| `POST` | `/api/teacher/exams/:id/questions/save-to-bank` | Teacher | `{question_ids?, category?, difficulty?}` | `201`, `400`, `404` | Lưu câu hỏi của đề vào Ngân hàng câu hỏi cá nhân |
+| `POST` | `/api/teacher/exams/:id/questions/copy` | Teacher | `{source_question_ids?, bank_item_ids?}` | `201`, `400`, `404`, `409` | Sao chép câu hỏi từ Kho cá nhân / Kho chung cùng Khoa / đề khác (`COPY_QUESTIONS`) |
+| `POST` | `/api/teacher/exams/:id/questions/random-draw` | Teacher | `{category?, easy_count, medium_count, hard_count, scope?}` | `201`, `400`, `404`, `409` | Rút ngẫu nhiên câu hỏi từ Kho theo ma trận độ khó |
+| `POST` | `/api/teacher/exams/:id/questions/save-to-bank` | Teacher | `{question_ids?, category?, difficulty?}` | `201`, `400`, `404` | Lưu câu hỏi của đề vào Kho câu hỏi cá nhân |
 | `GET` | `/api/teacher/questions` | Teacher | Query: `q`, `exam_id`, `exclude_exam_id`, `page`, `page_size` | `200` | Danh sách câu hỏi từ các đề của giảng viên để tái sử dụng |
-| `PUT` | `/api/teacher/questions/:id` | Teacher | `{prompt, option_a, ..., correct_option, points}` | `200`, `400`, `404`, `409` | Sửa câu hỏi khi đề còn ở trạng thái `draft` |
+| `PUT` | `/api/teacher/questions/:id` | Teacher | `{question_type?, prompt, option_a..d, correct_option, explanation?, media_*, points}` | `200`, `400`, `404`, `409` | Sửa câu hỏi khi đề còn ở trạng thái `draft` |
 | `DELETE`| `/api/teacher/questions/:question_id`| Teacher | Không | `200`, `400`, `403`, `404`, `409`| Xóa câu hỏi khỏi đề nháp |
-| `GET` | `/api/teacher/question-bank` | Teacher | Query: `q`, `category`, `difficulty`, `page`, `page_size` | `200` | Danh sách Ngân hàng câu hỏi cá nhân (cách ly theo giảng viên) |
-| `POST` | `/api/teacher/question-bank` | Teacher | `{category?, difficulty?, prompt, option_a..d, correct_option, points}` | `201`, `400` | Tạo câu hỏi mới trong Ngân hàng câu hỏi |
-| `POST` | `/api/teacher/question-bank/bulk` | Teacher | `{items: [...]}` | `201`, `400` | Nhập hàng loạt câu hỏi vào Ngân hàng câu hỏi |
-| `PUT` | `/api/teacher/question-bank/:id` | Teacher | `{category?, difficulty?, prompt, ...}` | `200`, `400`, `404` | Cập nhật câu hỏi trong Ngân hàng câu hỏi |
-| `DELETE`| `/api/teacher/question-bank/:id` | Teacher | Không | `200`, `404` | Xóa câu hỏi khỏi Ngân hàng câu hỏi |
-| `PATCH`| `/api/teacher/exams/:id/publish` | Teacher | Không | `200`, `404`, `422` | Xuất bản đề thi (yêu cầu ít nhất 1 câu hỏi và `end_time > now`) |
-| `GET` | `/api/teacher/exams/:id/results` | Teacher | Không | `200`, `404` | Xem kết quả thi: danh sách điểm, ĐTB, điểm cao nhất, thấp nhất |
+| `GET` | `/api/teacher/question-bank` | Teacher | Query: `q`, `category`, `difficulty`, `scope=mine\|department`, `page`, `page_size` | `200` | Danh sách Kho câu hỏi cá nhân hoặc Kho chung cùng Khoa |
+| `POST` | `/api/teacher/question-bank` | Teacher | `{category?, difficulty?, question_type?, prompt, option_a..d, correct_option, explanation?, media_*, points, is_shared?}` | `201`, `400` | Tạo câu hỏi mới trong Kho câu hỏi |
+| `POST` | `/api/teacher/question-bank/bulk` | Teacher | `{items: [...]}` | `201`, `400` | Nhập hàng loạt câu hỏi vào Kho câu hỏi |
+| `PUT` | `/api/teacher/question-bank/:id` | Teacher | `{category?, difficulty?, question_type?, prompt, ...}` | `200`, `400`, `404` | Cập nhật câu hỏi trong Kho cá nhân |
+| `PATCH`| `/api/teacher/question-bank/:id/share` | Teacher | `{is_shared: true\|false}` | `200`, `400`, `404` | Bật/tắt chia sẻ câu hỏi Kho cho giảng viên cùng Khoa |
+| `DELETE`| `/api/teacher/question-bank/:id` | Teacher | Không | `200`, `404` | Xóa câu hỏi khỏi Kho cá nhân |
+| `PATCH`| `/api/teacher/exams/:id/publish` | Teacher | Không | `200`, `404`, `422` | Xuất bản đề thi (tự động lưu câu mới vào Kho cá nhân) |
+| `GET` | `/api/teacher/exams/:id/results` | Teacher | Không | `200`, `404` | Kết quả thi, thống kê điểm và **Item Analysis** từng câu hỏi |
 | `GET` | `/api/teacher/exams/:id/results/export` | Teacher | Không | `200`, `404` | Xuất bảng điểm CSV có tiền tố UTF-8 BOM cho Excel |
 | `GET` | `/api/teacher/attempts/:id` | Teacher | Không | `200`, `404` | Xem chi tiết từng câu trả lời của một lượt thi |
 | `PATCH`| `/api/teacher/attempts/:id/score`| Teacher | `{score, teacher_note}` | `200`, `400`, `404`, `409`, `422` | Sửa điểm thi, ghi chú lý do và lưu audit log |
@@ -984,7 +1036,7 @@ Các request yêu cầu xác thực cần gửi kèm Header:
 
 ### 6.3. Kết quả kiểm thử tự động (Integration, Concurrency & Security Test Suite)
 
-Toàn bộ logic backend được kiểm thử qua **102 hàm kiểm thử** trên nhiều tầng: tích hợp luồng chính (`main_test.go` với 34 test), đồng thời/concurrency (`concurrency_test.go`), chốt quy tắc bảo mật 1A–6A (`security_rules_test.go`), cùng các unit test trong `apperror`, `config`, `handlers`, `i18n`, `logger`, `middleware`, `models`, `response`, `server`, `validator`.
+Toàn bộ logic backend được kiểm thử qua **112 hàm kiểm thử** trên 16 file `*_test.go` thuộc 11 package: tích hợp luồng chính (`main_test.go`, 34 test), đồng thời/concurrency (`concurrency_test.go`, 11 test), chốt quy tắc bảo mật 1A–6A (`security_rules_test.go`, 20 test), tính năng v1.6.0 (`v16_features_test.go`, 4 test), cùng 43 unit test trong `apperror`, `config`, `handlers`, `i18n`, `logger`, `middleware`, `models`, `response`, `server`, `validator`.
 
 Chạy kiểm thử bằng lệnh:
 ```bash
@@ -1043,7 +1095,7 @@ go test -count=1 ./...
 
 4. **Kiến trúc Container hóa 3 tầng, Production Hardening & CI/CD**:
    - Multi-stage Dockerfile cho Backend (Golang 1.22 Alpine, stripped binary, chạy dưới người dùng `appuser` phi đặc quyền).
-   - Multi-stage Dockerfile cho Frontend (Node.js 20 build -> Nginx Alpine phục vụ static bundle, nén Gzip, security headers và reverse proxy `/api` sang backend container để tránh lỗi CORS).
+   - Multi-stage Dockerfile cho Frontend (`node:22-alpine` build -> `nginx:alpine` phục vụ static bundle, nén Gzip, security headers và reverse proxy `/api` & `/swagger` sang backend container để tránh lỗi CORS).
    - `docker-compose.yml` (dev/demo) và `docker-compose.prod.yml` + `.env.example` (production hardening): Kết nối 3 dịch vụ `postgres`, `backend`, `frontend` với `condition: service_healthy`, kèm script sao lưu PostgreSQL (`scripts/backup-postgres.ps1` / `.sh`), kiểm thử E2E Smoke (`scripts/e2e-smoke.mjs`) và workflow CI tự động (`.github/workflows/ci.yml`).
 
 ---
@@ -1058,5 +1110,5 @@ Hệ thống đáp ứng đầy đủ các yêu cầu nghiệp vụ và kỹ thu
 
 **Hướng phát triển tiếp theo**:
 - Bổ sung giám sát camera (webcam proctoring) và nhận diện khuôn mặt thí sinh.
-- Hỗ trợ thêm các dạng câu hỏi phong phú hơn: câu hỏi điền từ, nhiều đáp án đúng, câu hỏi ghép đôi.
-- Xây dựng module phân tích đề thi nâng cao: tính độ phân biệt (discrimination index), độ khó của từng câu hỏi và biểu đồ phân phối điểm chi tiết hơn.
+- Mở rộng thêm dạng câu hỏi tự luận ngắn (short-answer / fill-in-the-blank), câu hỏi ghép đôi và hỗ trợ nhập công thức toán học LaTeX/KaTeX.
+- Nâng cấp phân tích đề thi với chỉ số phân biệt (Discrimination Index — Point-Biserial) và biểu đồ phân phối chuẩn hóa toàn khóa học.

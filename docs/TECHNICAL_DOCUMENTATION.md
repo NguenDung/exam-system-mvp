@@ -8,9 +8,9 @@ Tài liệu này mô tả chi tiết kiến trúc, thiết kế cơ sở dữ li
 
 ### 1.1. Tổng quan hệ thống
 `exam-system-mvp` là hệ thống thi trắc nghiệm trực tuyến cấp đại học theo mô hình Client–Server tách biệt:
-- **Backend API (Golang)**: Xây dựng theo kiến trúc phân tầng sạch (`Router -> Middleware -> Handler -> Service -> Repository -> DB`) với Composition Root tại `backend/server/server.go`. Hỗ trợ 2 trình điều khiển cơ sở dữ liệu (`postgres` cho production và `sqlite` cho phát triển/kiểm thử), xác thực JWT kèm Single Active Session, chống gian lận (trộn thứ tự câu hỏi theo `attempt.ID`, giới hạn vi phạm chuyển tab và tự động thu bài), worker tự động thu bài hết giờ, quản lý lớp học phần, sổ điểm, phúc khảo, thông báo và nhật ký kiểm toán (`audit_logs`).
-- **Frontend SPA (React + Vite)**: Giao diện người dùng cho 2 vai trò (`teacher` và `student`, cùng quyền quản trị `is_admin` cho giảng viên chính), giao tiếp qua Axios với cơ chế gắn `Accept-Language: vi`, tự động xử lý thu hồi phiên (`401 AUTH_SESSION_REVOKED`) và đính kèm `trace_id`/`request_id` khi gặp lỗi `5xx`.
-- **Triển khai Container (Docker Compose + Nginx)**: Nginx đóng vai trò reverse proxy cho `/api/` và `/swagger/`, đồng thời phục vụ static bundle của React SPA.
+- **Backend API (Golang)**: Xây dựng theo kiến trúc phân tầng sạch (`Router -> Middleware -> Handler -> Service -> Repository -> DB`) với Composition Root tại `backend/server/server.go`, gồm **82 REST endpoints** và **12 bảng quan hệ**. Hỗ trợ 2 trình điều khiển cơ sở dữ liệu (`postgres` cho production và `sqlite` cho phát triển/kiểm thử), xác thực JWT kèm Single Active Session, 5 kiểu câu hỏi (1 đáp án, nhiều đáp án All-or-Nothing, Đúng/Sai, hình ảnh, âm thanh Listening), giải thích đáp án, rút ngẫu nhiên câu hỏi từ Kho, tự động lưu Kho khi xuất bản, chia sẻ Kho & mẫu đề cùng Khoa, Item Analysis, lớp học phần 3 chế độ ghi danh + thông báo kèm tệp đính kèm/YouTube, chống gian lận phòng thi, worker tự động thu bài hết giờ, phúc khảo 4 trạng thái, thông báo và nhật ký kiểm toán (`audit_logs`).
+- **Frontend SPA (React + Vite)**: Giao diện **CUni Exam** cho 2 vai trò (`teacher` và `student`, cùng quyền quản trị `is_admin` cho giảng viên chính), hỗ trợ song ngữ **VI/EN** (`LanguageContext`), Sáng/Tối (`ThemeContext`), bố cục dùng chung `PortalLayout`, đồng bộ lệch đồng hồ server (`X-Server-Time`), tự động xử lý thu hồi phiên (`401 AUTH_SESSION_REVOKED`) và đính kèm `trace_id`/`request_id` khi gặp lỗi `5xx`.
+- **Triển khai Container (Docker Compose + Nginx)**: Nginx đóng vai trò reverse proxy cho `/api/` và `/swagger/`, phục vụ static bundle của React SPA trên cổng `${FRONTEND_PORT:-5173}:80`. Backend mặc định chạy ở chế độ `LOG_TO_STDOUT=false` (giữ CLI sạch) và ghi toàn bộ structured JSON log xoay vòng ra `backend/logs/app.log`.
 
 ### 1.2. Bảng Tech Stack
 
@@ -64,8 +64,8 @@ Hệ thống áp dụng nguyên tắc **Composition Root** sạch tại `server.
 - **Thứ tự lắp ráp phụ thuộc một chiều**:
   1. **Repositories**: Khởi tạo `userRepo`, `notifRepo`, `classRepo`, `examRepo`, `appealRepo` nhận `*gorm.DB`.
   2. **Services**: Khởi tạo `notifSvc`, `authSvc`, `userSvc`, `classSvc`, `examSvc`, `examTakingSvc`, `appealSvc` nhận các interface Repository và slice cấu hình liên quan (`cfg.JWT`, `cfg.Exam`, `cfg.Exam.AppealWindow`).
-  3. **Handlers**: Khởi tạo `router.Handlers` (`Auth`, `User`, `Classroom`, `Exam`, `ExamTaking`, `Appeal`, `Notification`); tuyệt đối không có handler nào tự khởi tạo service hoặc truy cập DB trực tiếp.
-  4. **Router & HTTP Server**: `router.SetupRouter(cfg, db, h, appLogger)` gắn middleware chain, các nhóm route (`/api/auth`, `/api/teacher`, `/api/student`, common `/api/*`, `/api/notifications`), endpoint `/health` (`GET`/`HEAD`) và `/swagger/*any`, rồi bọc trong `http.Server` với các timeout cấu hình từ `cfg.Server`.
+  3. **Handlers**: Khởi tạo `router.Handlers` (`Auth`, `User`, `Classroom`, `Exam`, `ExamTaking`, `Appeal`, `Notification`, `Upload`); tuyệt đối không có handler nào tự khởi tạo service hoặc truy cập DB trực tiếp.
+  4. **Router & HTTP Server**: `router.SetupRouter(cfg, db, h, appLogger)` gắn middleware chain, các nhóm route (`/api/media/:filename`, `/api/auth`, `/api/teacher`, `/api/student`, common `/api/*`, `/api/notifications`), endpoint `/health` (`GET`/`HEAD`) và `/swagger/*any`, rồi bọc trong `http.Server` với các timeout cấu hình từ `cfg.Server`.
 - **Quản lý vòng đời Worker & Graceful Shutdown**:
   - `srv.StartWorkers(ctx)` khởi chạy goroutine nền theo chu kỳ `cfg.Worker.AutoSubmitInterval` (mặc định 1s) để gọi `examTakingService.AutoSubmitExpiredAttempts(workerCtx)`.
   - `srv.Shutdown(ctx)` thực hiện theo trình tự: dừng nhận HTTP request mới (`httpServer.Shutdown(ctx)`), hủy `workerCancel()`, chờ goroutine worker kết thúc bằng `workerWG.Wait()`, và cuối cùng đóng file log an toàn (`closeLog()`).
@@ -74,16 +74,19 @@ Hệ thống áp dụng nguyên tắc **Composition Root** sạch tại `server.
 
 ## 3. Thiết kế Cơ sở dữ liệu (Database Design)
 
-### 3.1. Sơ đồ ERD (10 bảng trong `backend/models/models.go`)
+### 3.1. Sơ đồ ERD (12 bảng trong `backend/models/models.go`)
 
 ```mermaid
 erDiagram
     users ||--o{ classrooms : "teaches (teacher_id)"
     users ||--o{ classroom_members : "enrolls (student_id)"
     classrooms ||--o{ classroom_members : "has (classroom_id)"
+    classrooms ||--o{ class_announcements : "posts (classroom_id)"
+    users ||--o{ class_announcements : "authors (teacher_id)"
     users ||--o{ exams : "creates (teacher_id)"
     classrooms ||--o{ exams : "scopes (classroom_id)"
     exams ||--o{ questions : "contains (exam_id)"
+    users ||--o{ question_bank_items : "owns (teacher_id)"
     exams ||--o{ exam_attempts : "has (exam_id)"
     users ||--o{ exam_attempts : "takes (user_id)"
     exam_attempts ||--o{ attempt_answers : "records (attempt_id)"
@@ -105,6 +108,8 @@ erDiagram
         string avatar_url
         string bio
         string department
+        string major
+        string cohort
         string student_code
         string active_session_id
         uint token_version
@@ -120,6 +125,8 @@ erDiagram
         string code UK
         string description
         uint teacher_id FK
+        bool is_enrollment_locked
+        bool require_approval
         datetime created_at
         datetime updated_at
         datetime deleted_at
@@ -129,7 +136,23 @@ erDiagram
         uint id PK
         uint classroom_id FK
         uint student_id FK
+        string status
         datetime joined_at
+    }
+
+    class_announcements {
+        uint id PK
+        uint classroom_id FK
+        uint teacher_id FK
+        string title
+        string content
+        string attachment_url
+        string attachment_file_path
+        string attachment_file_name
+        bigint attachment_file_size
+        bool is_pinned
+        datetime created_at
+        datetime updated_at
     }
 
     exams {
@@ -144,6 +167,9 @@ erDiagram
         datetime end_time
         datetime published_at
         string status
+        bool shuffle_questions
+        bool is_shared
+        string access_password
         datetime created_at
         datetime updated_at
         datetime deleted_at
@@ -153,13 +179,38 @@ erDiagram
         uint id PK
         uint exam_id FK
         int sort_order
+        string question_type
         string prompt
         string option_a
         string option_b
         string option_c
         string option_d
         string correct_option
+        string explanation
+        string media_url
+        string media_type
         decimal points
+        datetime created_at
+        datetime updated_at
+    }
+
+    question_bank_items {
+        uint id PK
+        uint teacher_id FK
+        string category
+        string difficulty
+        string question_type
+        string prompt
+        string option_a
+        string option_b
+        string option_c
+        string option_d
+        string correct_option
+        string explanation
+        string media_url
+        string media_type
+        decimal points
+        bool is_shared
         datetime created_at
         datetime updated_at
     }
@@ -199,6 +250,8 @@ erDiagram
         string content
         string status
         string teacher_response
+        decimal old_score
+        decimal new_score
         datetime responded_at
         datetime created_at
         datetime updated_at
@@ -224,24 +277,35 @@ erDiagram
     }
 ```
 
-### 3.2. Chi tiết cột quan trọng, Khóa ngoại, Unique Index & Pragmas
+### 3.2. Chi tiết cột quan trọng, Khóa ngoại, 10 Index & Pragmas
 
 #### Các cột quan trọng phục vụ bảo mật & nghiệp vụ
 - **`users.is_admin`** (`bool`, mặc định `false`): Đánh dấu giảng viên chính/quản trị viên (seed từ `PRIMARY_TEACHER_EMAIL`, mặc định `teacher@test.com`). Chỉ `is_admin == true` mới được gọi `PATCH /api/teacher/users/:id/role` hoặc chỉnh sửa/xóa tài khoản sinh viên không do mình tạo.
-- **`users.active_session_id`** (`size:64`, `json:"-"`) & **`users.token_version`** (`uint`, mặc định `1`, `json:"-"`): Cặp cột thực thi cơ chế **Single Active Session** và thu hồi toàn bộ phiên đăng nhập khi đổi/đặt lại mật khẩu hoặc xóa mềm tài khoản (Quy tắc 2A).
+- **`users.department`, `major`, `cohort`**: Định danh Khoa/Viện, Chuyên ngành và Khóa học; `department` đồng thời làm khóa cô lập cho tính năng **Chia sẻ cùng Khoa**.
+- **`users.active_session_id`** (`size:64`, `json:"-"`) & **`users.token_version`** (`uint`, mặc định `1`, `json:"-"`): Cặp cột thực thi cơ chế **Single Active Session** và thu hồi toàn bộ phiên đăng nhập khi đổi/đặt lại mật khẩu, gọi `/api/profile/revoke-sessions` hoặc xóa mềm tài khoản (Quy tắc 2A).
 - **`users.created_by_teacher_id`** (`*uint`, index, `json:"-"`): Lưu ID giảng viên tạo tài khoản sinh viên qua `POST /api/teacher/students` để kiểm soát phạm vi quản lý ngang (Quy tắc 4B).
-- **`exams.published_at`** (`*time.Time`) & **`exams.classroom_id`** (`*uint`, nullable): `published_at` ghi nhận thời điểm xuất bản chính thức (được `Migrate()` backfill bằng `updated_at` cho các đề `published` cũ); `classroom_id = NULL` nghĩa là đề thi công khai toàn trường, khác `NULL` nghĩa là giới hạn theo lớp học phần.
-- **Ràng buộc `CHECK` cấp DB**: `chk_users_role` (`role IN ('teacher','student')`) trên bảng `users`, và `chk_appeals_status` (`status IN ('PENDING','REPLIED','REJECTED','RESOLVED')`) trên bảng `appeals`.
+- **`classrooms.is_enrollment_locked`, `require_approval`** & **`classroom_members.status`** (`approved` | `pending`): Hỗ trợ 3 chế độ ghi danh (mở tự do, xét duyệt, khóa mã) và kiểm soát quyền truy cập đề thi / tải tài liệu lớp.
+- **`class_announcements.attachment_file_path`** (`json:"-"`), `attachment_file_name`, `attachment_file_size`: Lưu tên tệp an toàn trên đĩa (không lộ đường dẫn nội bộ ra JSON) để phục vụ endpoint tải về có kiểm tra quyền thành viên.
+- **`exams.published_at`, `classroom_id`, `shuffle_questions`, `is_shared`, `access_password`** (`json:"-"`): `access_password` tuyệt đối không serialize sang JSON sinh viên (chỉ trả boolean `requires_password`, và chỉ populate `RoomPassword` qua `ExposePasswordForTeacher()` cho chủ sở hữu đề — không bao giờ lộ khi chia sẻ cùng Khoa).
+- **`questions` / `question_bank_items`**: Hỗ trợ `question_type` (`single` | `multiple` | `true_false`), `correct_option` (`varchar(10)` chứa tập đáp án chuẩn hóa tăng dần như `"A,C"`), `explanation` (ẩn trước `end_time`), `media_url`/`media_type` (`image` | `audio`), và `is_shared` trên `question_bank_items`.
+- **`appeals.old_score`, `new_score`**: Lưu dấu vết điểm trước và sau khi xử lý phúc khảo `RESOLVED`.
+- **Ràng buộc `CHECK` cấp DB**: `chk_users_role`, `chk_appeals_status`, và `chk_question_bank_difficulty` (`difficulty IN ('easy','medium','hard')`).
 
-#### Khóa ngoại & 4 Unique Index trong `backend/models/migrate.go`
-Ngoài `uniqueIndex` khai báo trên struct (`users.email`, `exams.exam_code`, `classrooms.code`) và cascade delete ở cấp GORM/DB (`Exam -> Questions`, `ExamAttempt -> AttemptAnswers`, `Classroom -> ClassroomMembers` với `constraint:OnDelete:CASCADE`), `models.Migrate(db)` tạo 4 unique index bắt buộc để đảm bảo toàn vẹn ở tầng database ngay cả dưới điều kiện race condition:
+#### Khóa ngoại, Migration & 10 Index trong `backend/models/migrate.go`
+Ngoài `uniqueIndex` khai báo trên struct (`users.email`, `exams.exam_code`, `classrooms.code`) và cascade delete ở cấp GORM/DB (`Exam -> Questions`, `ExamAttempt -> AttemptAnswers`, `Classroom -> ClassroomMembers`, `Classroom -> ClassAnnouncements`), `models.Migrate(db)` tự động backfill `published_at`, `token_version`, `classroom_members.status`, `question_type`, mở rộng cột `correct_option`/`chosen_option` sang `varchar(10)` trên PostgreSQL (để lưu đáp án nhiều lựa chọn `A,B,C,D`), và tạo **4 unique index + 6 composite index hiệu năng**:
 
-| Tên Unique Index | Bảng & Cột | Mục đích toàn vẹn dữ liệu |
-| :--- | :--- | :--- |
-| `idx_exam_attempts_exam_user` | `exam_attempts (exam_id, user_id)` | Mỗi sinh viên chỉ có tối đa 1 lượt thi cho mỗi đề thi (kết hợp `ON CONFLICT DO NOTHING` khi bấm đúp bắt đầu thi). |
-| `idx_attempt_answers_attempt_question` | `attempt_answers (attempt_id, question_id)` | Mỗi câu hỏi trong một lượt thi chỉ có 1 bản ghi đáp án, hỗ trợ atomic UPSERT khi auto-save và chấm điểm. |
-| `idx_classroom_members_class_student` | `classroom_members (classroom_id, student_id)` | Ngăn trùng lặp ghi danh cùng một sinh viên vào một lớp học phần. |
-| `idx_appeals_submission_unique` | `appeals (submission_id)` | Thực thi Quy tắc 5A ở tầng DB: mỗi bài làm (`submission_id`) chỉ có tối đa 1 đơn phúc khảo. |
+| Tên Index | Loại | Bảng & Cột | Mục đích |
+| :--- | :--- | :--- | :--- |
+| `idx_exam_attempts_exam_user` | **UNIQUE** | `exam_attempts (exam_id, user_id)` | Mỗi SV tối đa 1 lượt thi/đề (hỗ trợ `ON CONFLICT DO NOTHING` chống double-click). |
+| `idx_attempt_answers_attempt_question` | **UNIQUE** | `attempt_answers (attempt_id, question_id)` | Mỗi câu hỏi trong lượt thi chỉ có 1 bản ghi, hỗ trợ atomic UPSERT khi auto-save & chấm điểm. |
+| `idx_classroom_members_class_student` | **UNIQUE** | `classroom_members (classroom_id, student_id)` | Ngăn trùng lặp ghi danh cùng 1 SV vào 1 lớp. |
+| `idx_appeals_submission_unique` | **UNIQUE** | `appeals (submission_id)` | Thực thi Quy tắc 5A ở tầng DB: tối đa 1 đơn phúc khảo/bài làm. |
+| `idx_class_announcements_class_pin_created` | Composite | `class_announcements (classroom_id, is_pinned DESC, created_at DESC)` | Tăng tốc tải bảng tin lớp ghim lên đầu. |
+| `idx_exam_attempts_status_started_at` | Composite | `exam_attempts (status, started_at)` | Tăng tốc worker quét lượt thi `in_progress` quá hạn. |
+| `idx_exam_attempts_user_status` | Composite | `exam_attempts (user_id, status)` | Tăng tốc tra cứu lịch sử & bài đang làm của sinh viên. |
+| `idx_notifications_user_read_created` | Composite | `notifications (user_id, is_read, created_at)` | Tăng tốc đếm thông báo chưa đọc & xóa thông báo đã đọc. |
+| `idx_notifications_user_created` | Composite | `notifications (user_id, created_at DESC, id DESC)` | Tăng tốc phân trang danh sách thông báo. |
+| `idx_exams_status_classroom_start` | Composite | `exams (status, classroom_id, start_time)` | Tăng tốc lọc đề đang mở & thời khóa biểu `/api/exams/schedule`. |
 
 #### Chiến lược Soft-Delete & `Unscoped()` giữ toàn vẹn lịch sử
 - 3 bảng cốt lõi sử dụng `gorm.DeletedAt`: `users`, `exams`, `classrooms`.
@@ -263,14 +327,15 @@ Khi `DB_DRIVER=sqlite`, `buildSQLiteDSN` và `EnableSQLitePragmas` thiết lập
 ### 4.1. Input Validation (`backend/validator/`)
 Package `validator` đăng ký trực tiếp vào engine `go-playground/validator/v10` của Gin trong `init()` (`backend/validator/binding.go`):
 
-- **5 custom binding tags**:
+- **6 custom binding tags**:
   1. `notblank`: Chuỗi phải chứa ít nhất một ký tự không phải khoảng trắng (`!IsBlank(s)`).
   2. `password`: Gọi `IsValidPassword` — không chỉ toàn khoảng trắng, tối thiểu `MinPasswordRunes = 6` ký tự Unicode (`utf8.RuneCountInString`), tối đa `MaxPasswordBytes = 72` byte (giới hạn thực tế của bcrypt), và là UTF-8 hợp lệ.
   3. `optional_password`: Cho phép chuỗi rỗng `""` (không đổi mật khẩu khi cập nhật), ngược lại phải thỏa `IsValidPassword`.
   4. `avatar_url`: Cho phép rỗng (xóa avatar), URL `http`/`https` hợp lệ không chứa khoảng trắng/ký tự điều khiển/userinfo (`u.User == nil`, dài tối đa `MaxAvatarURLLen = 2048`), hoặc `data:image/...;base64,...` với độ dài tối đa `MaxAvatarDataURILen = 512 * 1024` byte (512 KB) và chỉ chấp nhận 4 MIME raster (`image/png`, `image/jpeg`, `image/gif`, `image/webp` — từ chối SVG để tránh XSS).
-  5. `optional_choice`: Cho phép rỗng (bỏ chọn đáp án) hoặc `A`, `B`, `C`, `D` (không phân biệt hoa/thường).
+  5. `optional_choice`: Cho phép rỗng (bỏ chọn đáp án) hoặc tập con hợp lệ không trùng lặp của `{A, B, C, D}` (ví dụ `"A"`, `"A,C"`) để hỗ trợ cả câu hỏi 1 đáp án, nhiều đáp án và Đúng/Sai.
+  6. `question_choices`: Tương tự `optional_choice` nhưng bắt buộc không rỗng (dùng cho `correct_option` khi tạo/sửa câu hỏi; service kiểm tra thêm đối chiếu theo `question_type`: `single` đúng 1 lựa chọn, `true_false` chỉ `A` hoặc `B`, `multiple` ≥ 1 lựa chọn).
 - **Các cận biên chuẩn hóa khác trong `validator/rules.go`**:
-  - `MaxExamDurationMinutes = 720`, `MaxQuestionPoints = 100`, `MaxScore = 10000`, `MaxPage = 10000`, `MaxPageSize = 100`, `MaxQuestionsPerBatch = 500`.
+  - `MaxExamDurationMinutes = 720`, `MaxQuestionPoints = 100`, `MaxScore = 10000`, `MaxPage = 10000`, `MaxPageSize = 100`, `MaxQuestionsPerBatch = 500`, `IsValidHTTPURL` (dùng chung cho `attachment_url` và media URL).
   - `ParseID(raw)`: Chỉ chấp nhận số nguyên dương trong khoảng `1 .. 2^63-1` (`strconv.ParseUint(raw, 10, 63)`), trả `ErrInvalidID` nếu bằng `0`, âm, hoặc chứa ký tự lạ.
   - `IsValidEmail`: Chuẩn hóa bằng `NormalizeEmail` (trim + lowercase) và kiểm tra địa chỉ RFC 5322 thuần (`mail.ParseAddress`, không kèm display name).
 - **Ánh xạ tên trường `json`/`form` & loại bỏ embedded struct**:
@@ -289,14 +354,14 @@ Mọi lỗi ứng dụng được quản lý tập trung bằng `*apperror.AppEr
 
 | HTTP Status | Ý nghĩa | Mã lỗi (`Code`) tiêu biểu trong `apperror/catalog.go` |
 | :--- | :--- | :--- |
-| **400 Bad Request** | Lỗi cú pháp, validation DTO, tham số ID/query sai | `BAD_REQUEST`, `VALIDATION_FAILED`, `INVALID_PAYLOAD`, `INVALID_PARAM`, `AUTH_INVALID_EMAIL`, `AUTH_INVALID_PASSWORD`, `EXAM_INVALID_TIME_RANGE`, `EXAM_INVALID_QUESTION`, `EXAM_NO_ANSWERS_PROVIDED`, `EXAM_INVALID_CHOSEN_OPTION` |
+| **400 Bad Request** | Lỗi cú pháp, validation DTO, tham số ID/query sai | `BAD_REQUEST`, `VALIDATION_FAILED`, `INVALID_PAYLOAD`, `INVALID_PARAM`, `AUTH_INVALID_EMAIL`, `AUTH_INVALID_PASSWORD`, `EXAM_INVALID_TIME_RANGE`, `EXAM_INVALID_QUESTION`, `EXAM_NO_ANSWERS_PROVIDED`, `EXAM_INVALID_CHOSEN_OPTION`, `UPLOAD_INVALID_PURPOSE`, `UPLOAD_UNSUPPORTED_TYPE`, `RANDOM_DRAW_EMPTY_REQUEST` |
 | **401 Unauthorized** | Thiếu/sai JWT, phiên bị thu hồi hoặc tài khoản bị vô hiệu | `UNAUTHORIZED`, `AUTH_HEADER_REQUIRED`, `AUTH_HEADER_INVALID`, `AUTH_INVALID_TOKEN`, `AUTH_SESSION_REVOKED`, `AUTH_ACCOUNT_INACTIVE`, `AUTH_INVALID_CREDENTIALS` |
-| **403 Forbidden** | Sai vai trò hoặc vượt phạm vi sở hữu tài nguyên | `FORBIDDEN`, `PERMISSION_DENIED`, `AUTH_INSUFFICIENT_ROLE`, `USER_CANNOT_CHANGE_OWN_ROLE`, `USER_CANNOT_DEMOTE_PRIMARY`, `CLASSROOM_ACCESS_DENIED`, `CLASSROOM_STUDENT_NOT_ENROLLED`, `EXAM_NOT_ENROLLED` |
-| **404 Not Found** | Không tìm thấy route hoặc tài nguyên | `NOT_FOUND`, `ROUTE_NOT_FOUND`, `USER_NOT_FOUND`, `CLASSROOM_NOT_FOUND`, `STUDENT_NOT_FOUND`, `EXAM_NOT_FOUND`, `QUESTION_NOT_FOUND`, `ATTEMPT_NOT_FOUND`, `EXAM_NOT_FOUND_OR_UNPUBLISHED`, `APPEAL_NOT_FOUND`, `SUBMISSION_NOT_FOUND`, `NOTIFICATION_NOT_FOUND` |
+| **403 Forbidden** | Sai vai trò, sai mật khẩu phòng, khóa lớp hoặc vượt phạm vi sở hữu | `FORBIDDEN`, `PERMISSION_DENIED`, `AUTH_INSUFFICIENT_ROLE`, `USER_CANNOT_CHANGE_OWN_ROLE`, `USER_CANNOT_DEMOTE_PRIMARY`, `CLASSROOM_ACCESS_DENIED`, `CLASSROOM_STUDENT_NOT_ENROLLED`, `CLASSROOM_ENROLLMENT_LOCKED`, `CLASSROOM_PENDING_APPROVAL`, `EXAM_NOT_ENROLLED`, `EXAM_INVALID_PASSWORD` |
+| **404 Not Found** | Không tìm thấy route hoặc tài nguyên | `NOT_FOUND`, `ROUTE_NOT_FOUND`, `USER_NOT_FOUND`, `CLASSROOM_NOT_FOUND`, `ANNOUNCEMENT_NOT_FOUND`, `STUDENT_NOT_FOUND`, `EXAM_NOT_FOUND`, `QUESTION_NOT_FOUND`, `BANK_ITEM_NOT_FOUND`, `ATTEMPT_NOT_FOUND`, `EXAM_NOT_FOUND_OR_UNPUBLISHED`, `APPEAL_NOT_FOUND`, `SUBMISSION_NOT_FOUND`, `NOTIFICATION_NOT_FOUND`, `UPLOAD_FILE_NOT_FOUND` |
 | **405 Method Not Allowed** | Sai HTTP method trên route hợp lệ (`HandleMethodNotAllowed = true`) | `METHOD_NOT_ALLOWED` |
-| **409 Conflict** | Xung đột trạng thái hoặc trùng lặp duy nhất | `CONFLICT`, `AUTH_EMAIL_EXISTS`, `USER_TEACHER_HAS_RESOURCES`, `CLASSROOM_ALREADY_JOINED`, `CLASSROOM_HAS_ACTIVE_EXAMS`, `EXAM_NOT_DRAFT`, `EXAM_HAS_ATTEMPTS_LOCKED`, `EXAM_NOT_PUBLISHED`, `EXAM_NOT_STARTED`, `EXAM_ENDED`, `EXAM_ALREADY_SUBMITTED`, `EXAM_SUBMISSION_WINDOW_CLOSED`, `APPEAL_CLOSED`, `APPEAL_ALREADY_EXISTS`, `APPEAL_BEFORE_EXAM_END` |
-| **413 Payload Too Large** | Body vượt quá `SECURITY_MAX_BODY_BYTES` (2MB) | `PAYLOAD_TOO_LARGE` |
-| **422 Unprocessable Entity** | Vi phạm ràng buộc nghiệp vụ chuyên sâu | `UNPROCESSABLE_ENTITY`, `EXAM_NO_QUESTIONS`, `APPEAL_INVALID_CONTENT_LENGTH`, `APPEAL_WINDOW_EXPIRED` |
+| **409 Conflict** | Xung đột trạng thái hoặc trùng lặp duy nhất | `CONFLICT`, `AUTH_EMAIL_EXISTS`, `USER_TEACHER_HAS_RESOURCES`, `CLASSROOM_ALREADY_JOINED`, `CLASSROOM_HAS_ACTIVE_EXAMS`, `EXAM_NOT_DRAFT`, `EXAM_IN_PROGRESS_LOCKED`, `EXAM_HAS_ATTEMPTS_LOCKED`, `EXAM_ENDED_LOCKED`, `EXAM_NOT_PUBLISHED`, `EXAM_NOT_STARTED`, `EXAM_ENDED`, `EXAM_ALREADY_SUBMITTED`, `EXAM_SUBMISSION_WINDOW_CLOSED`, `APPEAL_CLOSED`, `APPEAL_ALREADY_EXISTS`, `APPEAL_BEFORE_EXAM_END` |
+| **413 Payload Too Large** | Body vượt quá `SECURITY_MAX_BODY_BYTES` (2MB) hoặc tệp upload vượt hạn mức | `PAYLOAD_TOO_LARGE`, `UPLOAD_FILE_TOO_LARGE` |
+| **422 Unprocessable Entity** | Vi phạm ràng buộc nghiệp vụ chuyên sâu | `UNPROCESSABLE_ENTITY`, `EXAM_NO_QUESTIONS`, `EXAM_END_TIME_IN_PAST`, `APPEAL_INVALID_CONTENT_LENGTH`, `APPEAL_WINDOW_EXPIRED`, `SCORE_EXCEEDS_MAX_POINTS` |
 | **428 Precondition Required** | Bắt đầu thi khi chưa xác nhận tham gia (`confirmed != true`) | `EXAM_PARTICIPATION_NOT_CONFIRMED` |
 | **429 Too Many Requests** | Vượt ngưỡng rate limit theo IP | `TOO_MANY_REQUESTS` |
 | **500 Internal Server Error** | Lỗi hệ thống / DB nội bộ / panic được recover | `INTERNAL_ERROR`, `DATABASE_ERROR`, `AUTH_SESSION_VERIFY_ERROR`, `AUTH_HASH_FAILED`, `AUTH_CREATE_USER_FAILED`, `AUTH_TOKEN_GEN_FAILED` |
@@ -327,8 +392,9 @@ Mọi lỗi ứng dụng được quản lý tập trung bằng `*apperror.AppEr
 5. **Background Worker (`StartWorkers`)**: Mỗi nhịp tick của worker tự tạo context với `trace_id` có tiền tố `"worker-" + logger.NewTraceID()[:12]` để nhóm toàn bộ câu SQL auto-submit trong một chu kỳ chạy.
 6. **HTTP Access & Panic Recovery**: `LoggerMiddleware` ghi log ở mức `INFO` (2xx/3xx), `WARN` (4xx), `ERROR` (5xx) với `latency_ms`, `client_ip`, `bytes_out`, `route`, `user_id`, `user_role`, `errors`. `RecoveryMiddleware` bắt panic, ghi stack trace (`debug.Stack()`) ở mức `ERROR` và trả `500 INTERNAL_ERROR` an toàn.
 
-### 5.2. Ghi log song song & Xoay vòng file (`rotatingFileWriter`)
-- `logger.New(opts)` kết hợp `os.Stdout` (trừ khi `DisableStdout=true` trong `gin.TestMode`) và `rotatingFileWriter` thông qua `io.MultiWriter` (hỗ trợ định dạng `json` hoặc `text`).
+### 5.2. Silent Rotating File Logging (`LOG_TO_STDOUT=false` & `rotatingFileWriter`)
+- `logger.New(opts)` hỗ trợ ghi thuần vào tệp xoay vòng (`DisableStdout: !cfg.Log.ToStdout`) hoặc ghi song song ra `os.Stdout` + tệp khi cần debug (`LOG_TO_STDOUT=true`).
+- Mặc định trong `docker-compose.yml`, `docker-compose.prod.yml` và `backend/.env.example`: `GIN_MODE=release`, `LOG_FORMAT=json`, `LOG_TO_STDOUT=false`, `LOG_FILE_PATH=logs/app.log` — giữ CLI/stdout hoàn toàn sạch sẽ (không in nhật ký HTTP/SQL ra terminal), toàn bộ structured JSON log được lưu bền vững vào **`backend/logs/app.log`** (bind-mount ra máy host).
 - `rotatingFileWriter` bảo vệ đồng thời bằng `sync.Mutex`:
   - Kiểm tra nếu `w.closed` là `true` -> trả `os.ErrClosed`, tránh ghi vào file đã đóng khi shutdown.
   - Trước mỗi lần `Write`, nếu `w.size + len(p) > maxBytes` (`MaxSizeMB * 1024 * 1024`, mặc định 10MB) và `w.size > 0`, gọi `rotateLocked()` để đổi tên tuần tự `.1 .. .<MaxBackups>` (mặc định giữ 5 bản sao lưu) và mở file mới.
@@ -357,7 +423,7 @@ Mọi lỗi ứng dụng được quản lý tập trung bằng `*apperror.AppEr
 | `ClassroomRepository.DeleteAtomic` | `classroom_repository.go` | Khóa `classrooms` (`FOR UPDATE`), kiểm tra đề `published` hoặc có `exam_attempts`, tách `classroom_id=NULL` cho đề `draft` rỗng, xóa `classroom_members`, soft-delete `classrooms` | Thực thi Quy tắc 6A nguyên tử; tránh đề `published` bị lộ thành đề toàn trường khi xóa lớp. |
 | `SoftDeleteStudentAtomic` | `user_repository.go` | Transaction xóa `classroom_members` theo `student_id`, soft-delete `users` (`deleted_at = now`), xóa `active_session_id`, tăng `token_version + 1` | Thu hồi phiên ngay lập tức và dọn thành viên lớp trong 1 giao dịch. |
 
-*(Ngoài ra, `AddQuestionsIfDraft`, `UpdateQuestionIfDraft`, `DeleteQuestionIfDraft` khóa `exams FOR UPDATE` để đảm bảo đề vẫn ở trạng thái `draft`, và `CreateExam` khóa `classrooms FOR SHARE` khi gắn `classroom_id`.)*
+*(Ngoài ra, `AddQuestionsIfDraft`, `UpdateQuestionIfDraft`, `DeleteQuestionIfDraft`, `CopyQuestionsToExam` và `RandomDrawQuestions` đều khóa `exams FOR UPDATE` để đảm bảo đề vẫn ở trạng thái `draft`, `CreateExam` khóa `classrooms FOR SHARE` khi gắn `classroom_id`, và `PublishExamAtomic` tự động gọi `AutoSaveExamQuestionsToBank` nạp các câu mới chưa trùng nội dung vào Kho cá nhân của giảng viên. Thời điểm hết giờ của mọi lượt thi được tính tập trung qua `models.AttemptDeadline(startedAt, duration, endTime)`.)*
 
 ### 6.2. Chiến lược Locking, Chống Deadlock & `dedupAttemptAnswers`
 - **Row-level locking thích ứng driver**: `lockForUpdate` và `lockForShare` sinh `FOR UPDATE` / `FOR SHARE` trên PostgreSQL và bỏ qua trên SQLite vì SQLite đã dùng `_txlock=immediate` (khóa ghi toàn cục ở cấp transaction ngay từ `BEGIN IMMEDIATE`).
@@ -371,9 +437,9 @@ Mọi lỗi ứng dụng được quản lý tập trung bằng `*apperror.AppEr
 
 ### 7.1. Chi tiết 6 Quy tắc Nghiệp vụ & Phân quyền `is_admin`
 
-1. **Quy tắc 1A — Khóa cấu trúc đề thi khi đã có lượt làm bài & Audit Log khi xóa**:
-   - Khi `exam_attempts` cho `exam_id` có số lượng `> 0`, `UpdateExamAtomic` từ chối mọi thay đổi về `duration`, `start_time`, `end_time`, `status`, `classroom_id` (`409 EXAM_HAS_ATTEMPTS_LOCKED` hoặc `EXAM_INVALID_STATE`), chỉ cho phép sửa `title` và `description`.
-   - `DeleteExamAtomic` cấm xóa đề thi đã có sinh viên làm bài (`409 EXAM_HAS_ATTEMPTS_LOCKED`); nếu hợp lệ thì xóa và bắt buộc ghi `AuditLog` với `Action = "DELETE_EXAM"`.
+1. **Quy tắc 1A — Khóa toàn vẹn đề thi khi đang diễn ra / đã có lượt thi / đã kết thúc & Audit Log**:
+   - Khi đề thi **đang diễn ra** (`start_time <= now <= end_time`, `409 EXAM_IN_PROGRESS_LOCKED`), **đã có sinh viên làm bài** (`attemptCount > 0`, `409 EXAM_HAS_ATTEMPTS_LOCKED`), hoặc **đã kết thúc** (`now > end_time`, `409 EXAM_ENDED_LOCKED`), `UpdateExamAtomic` khóa **toàn bộ các trường** của đề thi và các API câu hỏi khóa chỉnh sửa (`409 EXAM_NOT_DRAFT`). Đồng thời chặn xuất bản đề rỗng (`422 EXAM_NO_QUESTIONS`) hoặc `end_time` đã qua (`422 EXAM_END_TIME_IN_PAST`).
+   - `DeleteExamAtomic` cấm xóa đề thi đang diễn ra hoặc đã có lượt làm bài (`409`); nếu hợp lệ thì xóa và bắt buộc ghi `AuditLog` với `Action = "DELETE_EXAM"`. Để tái sử dụng, giảng viên dùng `POST /api/teacher/exams/:id/clone` (`CLONE_EXAM`).
 
 2. **Quy tắc 2A — Single Active Session & Thu hồi phiên khi đổi mật khẩu**:
    - Mỗi lần `Login` thành công sinh một `sessionID` ngẫu nhiên 32 ký tự hex (`utils.GenerateSessionID()`) và gắn cả `sid` (`SessionID`) lẫn `tv` (`TokenVersion`) vào JWT (`HS256`).
@@ -412,11 +478,12 @@ sequenceDiagram
 3. **Quy tắc 3B — Ẩn đáp án đúng trước khi kết thúc ca thi**:
    - Trong cả `ExamTakingService.GetResult` (`/api/student/attempts/:attempt_id/result`) và `AppealService.GetHistoryDetail` (`/api/student/history/:submissionId`), trường `ShowCorrectAnswers` chỉ bằng `true` khi `time.Now().After(exam.EndTime)`. Trước thời điểm `exam.EndTime`, các trường `correct_option`, `is_correct`, `points_awarded` của từng câu hỏi được gán `nil` (ẩn khỏi JSON nhờ `omitempty`).
 
-4. **Quy tắc 4B + Phân quyền `is_admin` — Cô lập dữ liệu ngang giữa các Giảng viên**:
+4. **Quy tắc 4B + Phân quyền `is_admin` + Chia sẻ cùng Khoa (`Same-Faculty Sharing`)**:
    - **Danh sách sinh viên (`FindStudentsForTeacher`)**: Giảng viên chỉ nhìn thấy sinh viên thuộc phạm vi của mình (`created_by_teacher_id = teacherID`, hoặc đang ghi danh lớp do mình dạy, hoặc đã làm đề thi do mình tạo); `ExamsTaken` chỉ đếm lượt thi thuộc đề của giảng viên đó.
    - **Nhật ký kiểm toán (`ListAuditLogsByTeacher`)**: Chỉ trả log do chính giảng viên thực hiện hoặc sự kiện `STUDENT_SUBMIT_EXAM` / `CHEATING_VIOLATION_AUTO_SUBMIT` trên đề thi thuộc giảng viên đó.
    - **Sửa/Xóa sinh viên (`UpdateStudent`, `DeleteStudent`)**: Chỉ `is_admin == true` hoặc giảng viên tạo ra sinh viên (`CreatedByTeacherID == teacherID`) mới có quyền thực hiện (`403 PERMISSION_DENIED` nếu khác).
    - **Quản trị vai trò (`UpdateUserRole`)**: Bắt buộc `actorIsAdmin == true`, không được tự đổi vai trò chính mình (`ErrCannotChangeOwnRole`), không được hạ quyền tài khoản `IsAdmin == true` (`ErrCannotDemotePrimaryTeacher`), và không được hạ quyền giảng viên đang sở hữu đề thi hoặc lớp học (`HasOwnedResources` -> `409 USER_TEACHER_HAS_RESOURCES`).
+   - **Chia sẻ cùng Khoa (`is_shared = true`, `utils.SameDepartment`)**: Mặc định mọi đề thi và câu hỏi Kho đều ở chế độ riêng tư (`is_shared = false`). Khi giảng viên bật chia sẻ (`PATCH /api/teacher/exams/:id/share` hoặc `PATCH /api/teacher/question-bank/:id/share`), chỉ giảng viên có cùng `department` (so sánh chuẩn hóa Unicode/chữ thường, khác rỗng) mới thấy ở tab `scope=department` để **Clone đề** hoặc **Copy / Rút ngẫu nhiên câu hỏi** ở chế độ chỉ đọc — hoàn toàn cô lập giữa các Khoa khác nhau, không được sửa/xóa bản gốc, không xem được bảng điểm hay `access_password` của đồng nghiệp.
    - **Chống chiếm đoạt tài khoản qua lớp học (`AddMember`)**: Chỉ tìm và gắn sinh viên đã tồn tại vào `classroom_members`, không bao giờ cập nhật thông tin tài khoản người dùng.
 
 5. **Quy tắc 5A — Thời hạn và giới hạn đơn Phúc khảo**:
@@ -437,74 +504,64 @@ sequenceDiagram
   - `LoginRateLimit` dùng sliding window theo cặp `(IP, email)` cho `/api/auth/login` (chặn brute-force trên từng tài khoản nhưng vẫn cho phép nhiều sinh viên dùng chung IP NAT phòng thi đăng nhập đồng thời nhờ ngưỡng IP tổng lớn hơn `max(LoginMax*20, 300)`), còn `UserOrIPRateLimit` giới hạn `/api/student/exams/lookup` theo `user_id` đã xác thực (fallback theo IP nếu chưa xác thực). Cả hai đều miễn trừ khi `gin.Mode() == gin.TestMode` hoặc `RATE_LIMIT_DISABLED=true`, và dọn bộ nhớ theo cơ chế lazy cleanup (không spawn goroutine nền gây rò rỉ).
 - **Chặn cấu hình yếu ở Production (`Config.Validate()`)**:
   - Khi `APP_ENV` là `production` hoặc `prod`, `Config.Validate()` từ chối khởi động nếu `JWT_SECRET` nằm trong danh sách cấm (`exam_mvp_super_secret_key_2026`, `change_me_in_production`, `changeme`, `secret`) hoặc ngắn hơn `32` ký tự.
-- **HTTP Security Headers & Body Limit**:
-  - `SecurityMiddleware` gắn `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin` và bọc `http.MaxBytesReader` (mặc định `2097152` bytes = 2MB). Nginx bổ sung `X-XSS-Protection: 1; mode=block` và `client_max_body_size 3m`.
+- **HTTP Security Headers, Upload Safety & Body Limit**:
+  - `SecurityMiddleware` gắn `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin` và bọc `http.MaxBytesReader` (mặc định `2097152` bytes = 2MB cho JSON API).
+  - `UploadHandler` (`POST /api/teacher/uploads`) tách hạn mức riêng theo `purpose` (`question_image` ≤ 5 MB, `question_audio` ≤ 15 MB, `class_attachment` ≤ 20 MB), kiểm tra **magic bytes (`http.DetectContentType`)** + whitelist phần mở rộng, sinh tên tệp phẳng ngẫu nhiên (`utils.GenerateSessionID()`), chống Path Traversal qua `models.IsSafeStoredFilename`, và tải tệp đính kèm lớp qua endpoint xác thực tư cách thành viên `approved` (`GET /api/classes/:id/announcements/:announcementId/download`). Nginx đặt `client_max_body_size 25m` trên location `/api/teacher/uploads` và `3m` cho phần API còn lại.
 
 ---
 
 ## 8. Cấu hình, Triển khai (Docker/Production) & Chiến lược Kiểm thử
 
-### 8.1. Danh sách 43 biến môi trường (`backend/.env.example` & `backend/config/config.go`)
+### 8.1. Danh sách 48 biến môi trường (`backend/.env.example` & `backend/config/config.go`)
 
 | Nhóm | Biến môi trường | Mặc định trong `config.go` / `.env.example` | Mô tả |
 | :--- | :--- | :--- | :--- |
-| **Môi trường** | `APP_ENV` | `development` | Chế độ chạy: `development`, `staging`, `production`, `prod`, `test`. |
+| **Môi trường** | `APP_ENV`, `GIN_MODE` | `development`, `release` (`.env.example`) | Chế độ chạy (`development`/`staging`/`production`/`test`) và chế độ Gin router. |
 | **HTTP Server** | `SERVER_PORT` | `8081` | Cổng lắng nghe HTTP của backend. |
 | | `SERVER_READ_HEADER_TIMEOUT_SECONDS` | `10` | Thời gian tối đa đọc HTTP request header (giây). |
 | | `SERVER_READ_TIMEOUT_SECONDS` | `30` | Thời gian tối đa đọc toàn bộ HTTP request (giây). |
 | | `SERVER_WRITE_TIMEOUT_SECONDS` | `30` | Thời gian tối đa ghi HTTP response (giây). |
 | | `SERVER_IDLE_TIMEOUT_SECONDS` | `60` | Thời gian giữ kết nối keep-alive rỗi (giây). |
 | | `SERVER_SHUTDOWN_TIMEOUT_SECONDS` | `5` | Thời gian chờ tối đa khi graceful shutdown (giây). |
-| **Database** | `DB_DRIVER` | `postgres` | Loại DB: `postgres` hoặc `sqlite`. |
-| | `DB_PATH` | `exam_mvp.db` | Đường dẫn file SQLite khi `DB_DRIVER=sqlite`. |
-| | `DB_HOST` | `localhost` | Host PostgreSQL. |
-| | `DB_PORT` | `5432` | Cổng PostgreSQL. |
-| | `DB_USER` | `postgres` | Tên đăng nhập PostgreSQL. |
-| | `DB_PASSWORD` | `postgres` | Mật khẩu PostgreSQL. |
-| | `DB_NAME` | `exam_mvp` | Tên cơ sở dữ liệu PostgreSQL. |
-| | `DB_SSLMODE` | `disable` | Chế độ SSL PostgreSQL (`disable`, `require`, ...). |
-| | `DB_TIMEZONE` | `Asia/Ho_Chi_Minh` | Múi giờ kết nối PostgreSQL. |
-| | `DB_BUSY_TIMEOUT_MS` | `5000` | Thời gian chờ khóa bận của SQLite (ms). |
-| | `DB_MAX_OPEN_CONNS` | `25` | Số kết nối mở tối đa trong pool (`>= 1`). |
-| | `DB_MAX_IDLE_CONNS` | `5` | Số kết nối rỗi tối đa trong pool (`0 .. MaxOpenConns`). |
-| | `DB_CONN_MAX_LIFETIME_MINUTES` | `30` | Tuổi thọ tối đa một kết nối DB (phút). |
-| | `DB_CONN_MAX_IDLE_TIME_MINUTES` | `5` | Thời gian rỗi tối đa trước khi đóng kết nối (phút). |
-| | `DB_SLOW_QUERY_THRESHOLD_MS` | `200` | Ngưỡng cảnh báo slow query của `GormSlogLogger` (ms). |
-| **JWT** | `JWT_SECRET` | `exam_mvp_super_secret_key_2026` (`.env.example`: `change_me_in_production`) | Khóa ký HS256 (bắt buộc `>= 32` ký tự và khác mặc định ở production). |
-| | `JWT_EXPIRY_HOURS` | `24` | Thời hạn hiệu lực của JWT (giờ). |
-| **CORS** | `CORS_ALLOW_ORIGINS` | `http://localhost:5173,http://localhost:3000` | Danh sách origin hợp lệ, phân tách bằng dấu phẩy. |
-| | `CORS_MAX_AGE_HOURS` | `12` | Thời gian cache preflight CORS (giờ). |
-| **Security** | `SECURITY_MAX_BODY_BYTES` | `2097152` | Giới hạn kích thước request body (2MB). |
-| | `TRUSTED_PROXIES` | *(rỗng)* | Danh sách IP/CIDR proxy tin cậy (rỗng = không tin proxy nào). |
-| | `PRIMARY_TEACHER_EMAIL` | `teacher@test.com` | Email tài khoản giảng viên quản trị (`is_admin=true`) khi seed. |
-| **Rate Limit** | `RATE_LIMIT_DISABLED` | `false` | Tắt rate limit khi đặt `true`. |
-| | `RATE_LIMIT_LOGIN_MAX` | `15` | Số lần gọi `/api/auth/login` tối đa mỗi cửa sổ theo cặp `(IP, email)` (kèm ngưỡng IP NAT `max(LoginMax*20, 300)`). |
-| | `RATE_LIMIT_LOGIN_WINDOW_SECONDS` | `60` | Độ dài cửa sổ rate limit login (giây). |
-| | `RATE_LIMIT_LOOKUP_MAX` | `15` | Số lần gọi `/api/student/exams/lookup` tối đa mỗi cửa sổ theo `user_id` (hoặc IP). |
-| | `RATE_LIMIT_LOOKUP_WINDOW_SECONDS` | `60` | Độ dài cửa sổ rate limit lookup (giây). |
-| **Worker & Exam** | `AUTO_SUBMIT_INTERVAL_SECONDS` | `5` | Chu kỳ chạy worker tự động thu bài hết giờ (giây). |
-| | `EXAM_SAVE_GRACE_PERIOD_SECONDS` | `5` | Thời gian ân hạn cho lưu/nộp bài sát giờ (giây). |
-| | `EXAM_MAX_VIOLATIONS` | `3` | Số lần vi phạm chuyển tab tối đa trước khi tự động thu bài. |
-| | `APPEAL_WINDOW_DAYS` | `14` | Số ngày cho phép gửi phúc khảo sau `exam.EndTime`. |
-| **Logging** | `LOG_LEVEL` | `info` | Mức log: `debug`, `info`, `warn`, `error`. |
-| | `LOG_FORMAT` | `json` | Định dạng log: `json` hoặc `text`. |
-| | `LOG_FILE_PATH` | `logs/app.log` (trong `main.go` và `.env.example`) | Đường dẫn file log xoay vòng. |
-| | `LOG_MAX_SIZE_MB` | `10` | Dung lượng tối đa file log trước khi rotate (MB). |
-| | `LOG_MAX_BACKUPS` | `5` | Số file log backup tối đa được giữ lại. |
+| **Database** | `DB_DRIVER`, `DB_PATH` | `postgres`, `exam_mvp.db` | Loại DB (`postgres` hoặc `sqlite`) và đường dẫn file SQLite. |
+| | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSLMODE`, `DB_TIMEZONE` | `localhost`, `5432`, `postgres`, `postgres`, `exam_mvp`, `disable`, `Asia/Ho_Chi_Minh` | Thông số kết nối PostgreSQL. |
+| | `DB_BUSY_TIMEOUT_MS`, `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_CONN_MAX_LIFETIME_MINUTES`, `DB_CONN_MAX_IDLE_TIME_MINUTES`, `DB_SLOW_QUERY_THRESHOLD_MS` | `5000`, `25`, `5`, `30`, `5`, `200` | SQLite busy timeout, giới hạn connection pool và ngưỡng cảnh báo slow query (ms). |
+| **JWT** | `JWT_SECRET`, `JWT_EXPIRY_HOURS` | dev default / `change_me_in_production`, `24` | Khóa ký HS256 (bắt buộc `>= 32` ký tự và khác mặc định ở production) và thời hạn token (giờ). |
+| **CORS** | `CORS_ALLOW_ORIGINS`, `CORS_MAX_AGE_HOURS` | `http://localhost:5173,http://localhost:3000`, `12` | Origin hợp lệ (phân tách bằng dấu phẩy) và cache preflight (giờ). |
+| **Security** | `SECURITY_MAX_BODY_BYTES`, `TRUSTED_PROXIES`, `PRIMARY_TEACHER_EMAIL` | `2097152`, *(rỗng)*, `teacher@test.com` | Giới hạn JSON body (2MB), CIDR proxy tin cậy, email giảng viên quản trị `is_admin`. |
+| **Rate Limit** | `RATE_LIMIT_DISABLED`, `RATE_LIMIT_LOGIN_MAX`, `RATE_LIMIT_LOGIN_WINDOW_SECONDS`, `RATE_LIMIT_LOOKUP_MAX`, `RATE_LIMIT_LOOKUP_WINDOW_SECONDS` | `false`, `15`, `60`, `15`, `60` | Bật/tắt và cấu hình cửa sổ giới hạn tần suất cho `/api/auth/login` và `/api/student/exams/lookup`. |
+| **Worker & Exam** | `AUTO_SUBMIT_INTERVAL_SECONDS`, `EXAM_SAVE_GRACE_PERIOD_SECONDS`, `EXAM_MAX_VIOLATIONS`, `APPEAL_WINDOW_DAYS` | `5`, `5`, `3`, `14` | Chu kỳ worker thu bài, thời gian ân hạn lưu bài, ngưỡng vi phạm chuyển tab và thời hạn phúc khảo (ngày). |
+| **Seed & Upload** | `SEED_DEMO_DATASET`, `RESET_DEMO_DATA_ON_START`, `UPLOAD_DIR` | `true`, `false` (`docker-compose.yml`: `true`; `prod`: `false`), `uploads` | Kiểm soát nạp bộ dữ liệu QA 31 user, tự reset snapshot khi khởi động lại và thư mục lưu tệp tải lên. |
+| **Logging** | `LOG_LEVEL`, `LOG_FORMAT`, `LOG_FILE_PATH`, `LOG_MAX_SIZE_MB`, `LOG_MAX_BACKUPS`, `LOG_TO_STDOUT` | `info`, `json`, `logs/app.log`, `10`, `5`, `false` | Mức log, định dạng, đường dẫn file xoay vòng và cờ giữ CLI im lặng (`LOG_TO_STDOUT=false`). |
 
-### 8.2. Kiến trúc triển khai Docker (`docker-compose.yml`, `Dockerfile`, `nginx.conf`)
+### 8.2. Kiến trúc triển khai Docker (`docker-compose.yml` & `docker-compose.prod.yml`)
 Hệ thống triển khai gồm 3 service trên bridge network `exam_network`:
-1. **`postgres` (`exam_mvp_postgres`)**: Image `postgres:15-alpine`, port `5432:5432`, gắn named volume `postgres_data:/var/lib/postgresql/data`, healthcheck `pg_isready -U postgres -d exam_mvp`.
-2. **`backend` (`exam_mvp_backend`)**: Multi-stage build từ `golang:1.22-alpine` (`CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w"`) sang `alpine:3.19` chạy dưới user không đặc quyền `appuser` (`TZ=Asia/Ho_Chi_Minh`), port `8081:8081`, gắn volume `backend_logs:/app/logs`, chạy `APP_ENV=production`, `LOG_FORMAT=json`, `TRUSTED_PROXIES="172.16.0.0/12,10.0.0.0/8,127.0.0.1"`, healthcheck `/health`.
-3. **`frontend` (`exam_mvp_frontend`)**: Multi-stage build từ `node:22-alpine` (`npm ci && npm run build`) sang `nginx:alpine`, mở port `${FRONTEND_PORT:-5173}:80` (tránh dải `excludedportrange` Hyper-V trên Windows, đồng bộ với cổng dev Vite `5173`, đổi được qua biến `FRONTEND_PORT`):
-   - `client_max_body_size 3m;` (lớn hơn giới hạn 2MB của backend để tránh Nginx cắt sớm trước khi backend trả `413` JSON chuẩn).
+1. **`postgres` (`exam_mvp_postgres`)**: Image `postgres:15-alpine`, gắn named volume `postgres_data:/var/lib/postgresql/data`, healthcheck `pg_isready`. Ở `docker-compose.prod.yml`, cổng `5432` không mở ra host (`ports: !reset []`) và bật giới hạn CPU/RAM.
+2. **`backend` (`exam_mvp_backend`)**: Multi-stage build từ `golang:1.22-alpine` (`CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w"`) sang `alpine:3.19` chạy dưới user không đặc quyền `appuser` (`TZ=Asia/Ho_Chi_Minh`), port `8081:8081`, bind-mount `./backend/logs:/app/logs` và volume `backend_uploads:/app/uploads`, chạy `GIN_MODE=release`, `LOG_FORMAT=json`, `LOG_TO_STDOUT=false`, healthcheck `/health`.
+   - **An toàn Production (`docker-compose.prod.yml`)**: Bắt buộc `POSTGRES_PASSWORD` & `JWT_SECRET`, cưỡng chế `RESET_DEMO_DATA_ON_START: "false"` và mặc định `SEED_DEMO_DATASET: false` để không bao giờ xóa dữ liệu thật khi container khởi động lại, đồng thời bật `no-new-privileges:true` và giới hạn tài nguyên.
+3. **`frontend` (`exam_mvp_frontend`)**: Multi-stage build từ `node:22-alpine` (`npm ci && npm run build`) sang `nginx:alpine`, mở port `${FRONTEND_PORT:-5173}:80`:
    - Proxy `/api/` -> `http://backend:8081/api/` và `/swagger/` -> `http://backend:8081/swagger/` kèm các header `Host`, `X-Real-IP`, `X-Forwarded-For`, `X-Forwarded-Proto`.
-   - `/assets/` cache `1y` immutable; `/index.html` đặt `Cache-Control: no-cache, no-store, must-revalidate` để tương thích tuyệt đối với `React.lazy` chunks; `/` fallback SPA `try_files $uri $uri/ /index.html;`; `/health` trả `200 'healthy\n'`.
+   - `/assets/` cache `1y` immutable; `/index.html` đặt `Cache-Control: no-cache, no-store, must-revalidate` để tương thích với `React.lazy` chunks; `/` fallback SPA `try_files $uri $uri/ /index.html;`; `/health` trả `200 'healthy\n'`.
 
 ### 8.3. Chiến lược Kiểm thử & Hợp đồng API
-- **Bộ kiểm thử Go Backend (90 hàm `Test*` trên 14 file `*_test.go` thuộc 10 package)**:
-  - Package gốc (`exam-system-mvp`, 54 test): `main_test.go` (34 test tích hợp E2E từ auth, vòng đời đề, chấm điểm, lịch sử, phúc khảo, lớp học, sổ điểm, phân trang, i18n, trace_id), `concurrency_test.go` (10 test tranh chấp đồng thời với goroutine & `-race`), `security_rules_test.go` (10 test xác minh Quy tắc 1A–6A, `is_admin`, CSV injection, `UpdateSession`, soft-delete).
-  - Các package nội bộ (36 test): `validator/validator_test.go` (10), `config/config_test.go` (5), `handlers/` (`helpers_test.go` 2, `user_test.go` 1, `validation_test.go` 2), `middleware/middleware_test.go` (4), `i18n/i18n_test.go` (3), `logger/logger_test.go` (3), `response/response_test.go` (3), `apperror/catalog_test.go` (2), `server/server_test.go` (1).
-  - Lệnh kiểm tra chuẩn: `go test -race ./...`.
-- **Kiểm tra Frontend**: `npm run lint` (`oxlint`) và `npm run build` (`vite build`).
-- **Tài liệu & Hợp đồng API**: Đặc tả OpenAPI `3.0.3` tại `docs/openapi.yaml`, bộ sưu tập Postman tại `docs/exam_system_postman_collection.json`, và Swagger UI tích hợp tại `/swagger/index.html`.
+- **Bộ kiểm thử Go Backend (112 hàm `Test*` trên 16 file `*_test.go` thuộc 11 package)**:
+  - Package gốc (`exam-system-mvp`, **69 test**): `main_test.go` (34 test tích hợp E2E), `concurrency_test.go` (11 test tranh chấp đồng thời & race), `security_rules_test.go` (20 test xác minh Quy tắc 1A–6A, `is_admin`, CSV injection, `UpdateSession`, soft-delete, mật khẩu phòng, duyệt lớp), `v16_features_test.go` (4 test luồng v1.6.0: nhiều đáp án/Đúng-Sai/media/giải thích, rút ngẫu nhiên, Item Analysis, tệp đính kèm lớp, tự động lưu Kho & chia sẻ cùng Khoa).
+  - Các package nội bộ (**43 test**): `validator` (10), `middleware` (8), `config` (5), `handlers` (5), `logger` (4), `i18n` (3), `response` (3), `apperror` (2), `models` (2), `server` (1).
+  - Lệnh kiểm tra chuẩn: `go vet ./...`, `go build ./...`, `go test -count=1 ./...` (và `go test -race -count=1 ./...` trên môi trường có CGO/GCC).
+- **Kiểm tra Frontend**: `npm run lint` (`oxlint --deny-warnings`, bắt buộc **0 warnings, 0 errors**) và `npm run build` (`vite build`).
+- **Tài liệu & Hợp đồng API**: Đặc tả OpenAPI `3.0.3` tại `docs/openapi.yaml`, bộ sưu tập Postman tại `docs/exam_system_postman_collection.json`, và Swagger UI tự sinh tại `/swagger/index.html`.
+
+---
+
+## 9. Quy ước Clean Code & Đóng góp (Coding Conventions)
+
+1. **Phân tầng Backend chặt chẽ**:
+   - `Handler` chỉ bind DTO, lấy context (`user_id`, `role`, `is_admin`), gọi `Service` và trả `response.OK` / `response.FromError`. Không nhúng logic nghiệp vụ hoặc gọi GORM trực tiếp trong Handler.
+   - `Repository` luôn nhận `ctx context.Context`, gọi `r.db.WithContext(ctx)`, dùng helper chung (`models.AttemptDeadline`, `utils.SameDepartment`, `utils.TruncateRunes`, `dedupUintIDs`) và **không bao giờ nuốt lỗi DB** (`_ = db...`).
+   - Mọi lỗi mới phải đăng ký trong `backend/apperror/catalog.go` kèm đủ cả 2 bản dịch `vi` và `en` trong `backend/i18n/messages.go` (được kiểm tra tự động bởi `TestCatalogEntries_HaveStatusCodeAndTranslations`).
+   - Sau khi thay đổi route hoặc DTO, bắt buộc chạy `swag init` để đồng bộ `backend/docs/` và kiểm tra `go test -count=1 ./...`.
+2. **Tổ chức Frontend gọn sạch**:
+   - Tái sử dụng các thành phần dùng chung (`PortalLayout`, `EditExamModal`, `EditScoreModal`, `ToastBanner`, `useToast`, `useServerNow`, `getExamLockState`, `downloadBlob`, `extractBlobError`, `resolveMessage` từ `useLanguage()`), tránh sao chép logic/modal giữa các trang.
+   - Mọi chuỗi hiển thị phải hỗ trợ song ngữ `tr(vi, en)` và chạy sạch `npx oxlint --deny-warnings` + `npm run build` trước khi commit.
+3. **Vệ sinh Repository**:
+   - Không commit các tệp runtime (`*.db`, `*.log`, `backend/uploads/`, `backend/logs/`, `frontend/dist/`, `.env`). Test tạo tệp tải lên bắt buộc dùng `t.TempDir()`.

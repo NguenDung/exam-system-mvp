@@ -19,13 +19,11 @@ function formatDate(value, locale) {
 }
 
 function AppealModal({ submission, onClose, onSuccess }) {
-  const { tr } = useLanguage();
+  const { tr, resolveMessage } = useLanguage();
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  const resolveMessage = (msg) => (msg && typeof msg === 'object' ? tr(msg.vi, msg.en) : msg);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -131,7 +129,7 @@ function AppealModal({ submission, onClose, onSuccess }) {
 
 export default function StudentHistoryPage() {
   const navigate = useNavigate();
-  const { locale, tr } = useLanguage();
+  const { locale, tr, resolveMessage } = useLanguage();
   const [items, setItems] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, page_size: PAGE_SIZE, total: 0 });
   const [page, setPage] = useState(1);
@@ -143,8 +141,6 @@ export default function StudentHistoryPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
-
-  const resolveMessage = (msg) => (msg && typeof msg === 'object' ? tr(msg.vi, msg.en) : msg);
 
   const fetchHistory = useCallback(async () => {
     setLoading(true);

@@ -939,6 +939,279 @@
 							"path": ["api", "exams", "schedule"]
 						}
 					}
+				},
+				{
+					"name": "Revoke All Sessions",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{studentToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/profile/revoke-sessions",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "profile", "revoke-sessions"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "6. v1.6.0 - Question Bank, Sharing, Uploads & Classrooms",
+			"item": [
+				{
+					"name": "List Question Bank (Mine)",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{teacherToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/teacher/question-bank?scope=mine&page=1&page_size=20",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "teacher", "question-bank"],
+							"query": [
+								{"key": "scope", "value": "mine"},
+								{"key": "page", "value": "1"},
+								{"key": "page_size", "value": "20"}
+							]
+						}
+					}
+				},
+				{
+					"name": "List Shared Department Question Bank",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{teacherToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/teacher/question-bank?scope=department&page=1&page_size=20",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "teacher", "question-bank"],
+							"query": [
+								{"key": "scope", "value": "department"},
+								{"key": "page", "value": "1"},
+								{"key": "page_size", "value": "20"}
+							]
+						}
+					}
+				},
+				{
+					"name": "Toggle Share Question Bank Item",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{teacherToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "PATCH",
+						"header": [{"key": "Content-Type", "value": "application/json"}],
+						"body": {"mode": "raw", "raw": "{\n  \"is_shared\": true\n}"},
+						"url": {
+							"raw": "{{baseUrl}}/api/teacher/question-bank/1/share",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "teacher", "question-bank", "1", "share"]
+						}
+					}
+				},
+				{
+					"name": "List Shared Department Exam Templates",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{teacherToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/teacher/exams?scope=department&page=1&page_size=20",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "teacher", "exams"],
+							"query": [
+								{"key": "scope", "value": "department"},
+								{"key": "page", "value": "1"},
+								{"key": "page_size", "value": "20"}
+							]
+						}
+					}
+				},
+				{
+					"name": "Toggle Share Exam Template",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{teacherToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "PATCH",
+						"header": [{"key": "Content-Type", "value": "application/json"}],
+						"body": {"mode": "raw", "raw": "{\n  \"is_shared\": true\n}"},
+						"url": {
+							"raw": "{{baseUrl}}/api/teacher/exams/{{examId}}/share",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "teacher", "exams", "{{examId}}", "share"]
+						}
+					}
+				},
+				{
+					"name": "Random Draw Questions from Bank",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{teacherToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [{"key": "Content-Type", "value": "application/json"}],
+						"body": {"mode": "raw", "raw": "{\n  \"category\": \"Mạng máy tính\",\n  \"easy_count\": 2,\n  \"medium_count\": 2,\n  \"hard_count\": 1,\n  \"scope\": \"mine\"\n}"},
+						"url": {
+							"raw": "{{baseUrl}}/api/teacher/exams/{{examId}}/questions/random-draw",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "teacher", "exams", "{{examId}}", "questions", "random-draw"]
+						}
+					}
+				},
+				{
+					"name": "Upload Question Media or Class Attachment",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{teacherToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{"key": "purpose", "value": "question_image", "type": "text"},
+								{"key": "file", "type": "file", "src": ""}
+							]
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/teacher/uploads",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "teacher", "uploads"]
+						}
+					}
+				},
+				{
+					"name": "Rotate Classroom Join Code",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{teacherToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/teacher/classes/{{classId}}/rotate-code",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "teacher", "classes", "{{classId}}", "rotate-code"]
+						}
+					}
+				},
+				{
+					"name": "Create Classroom Announcement",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{teacherToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [{"key": "Content-Type", "value": "application/json"}],
+						"body": {"mode": "raw", "raw": "{\n  \"title\": \"Tài liệu ôn tập giữa kỳ\",\n  \"content\": \"Sinh viên xem trước video bài giảng và tải tài liệu đính kèm.\",\n  \"attachment_url\": \"https://www.youtube.com/watch?v=vv4y_uOneC0\",\n  \"is_pinned\": true\n}"},
+						"url": {
+							"raw": "{{baseUrl}}/api/teacher/classes/{{classId}}/announcements",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "teacher", "classes", "{{classId}}", "announcements"]
+						}
+					}
+				},
+				{
+					"name": "Approve All Pending Classroom Members",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{teacherToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/teacher/classes/{{classId}}/members/approve-all",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "teacher", "classes", "{{classId}}", "members", "approve-all"]
+						}
+					}
 				}
 			]
 		}

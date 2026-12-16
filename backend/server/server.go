@@ -99,14 +99,16 @@ func NewWithLogger(cfg *config.Config, db *gorm.DB, appLogger *slog.Logger) *Ser
 	appealSvc := service.NewAppealService(appealRepo, examRepo, notifSvc, cfg.Exam.AppealWindow)
 
 	// 3. Handlers
+	uploadHandler := handlers.NewUploadHandler("")
 	h := router.Handlers{
 		Auth:         handlers.NewAuthHandler(authSvc),
 		User:         handlers.NewUserHandler(userSvc),
-		Classroom:    handlers.NewClassroomHandler(classSvc),
+		Classroom:    handlers.NewClassroomHandler(classSvc, uploadHandler),
 		Exam:         handlers.NewExamHandler(examSvc),
 		ExamTaking:   handlers.NewExamTakingHandler(examTakingSvc),
 		Appeal:       handlers.NewAppealHandler(appealSvc),
 		Notification: handlers.NewNotificationHandler(notifSvc),
+		Upload:       uploadHandler,
 	}
 
 	// 4. Router & HTTP Server

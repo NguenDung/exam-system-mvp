@@ -3,20 +3,24 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useLanguage } from '../../contexts/useLanguage';
 import { studentAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
+import QuestionMediaView from '../../components/QuestionMediaView';
+import {
+  getQuestionTypeMeta,
+  getVisibleOptionLabels,
+  isOptionSelected,
+  normalizeQuestionType,
+} from '../../utils/questionParser';
 
-const OPTIONS = ['A', 'B', 'C', 'D'];
 const OPTION_FIELDS = { A: 'option_a', B: 'option_b', C: 'option_c', D: 'option_d' };
 
 export default function ExamResultPage() {
   const { attempt_id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { locale, tr } = useLanguage();
+  const { lang, locale, tr, resolveMessage } = useLanguage();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  const resolveMessage = (msg) => (msg && typeof msg === 'object' ? tr(msg.vi, msg.en) : msg);
 
   useEffect(() => {
     let active = true;
@@ -230,6 +234,9 @@ export default function ExamResultPage() {
               const canReveal = Boolean(show_correct_answers) && a.is_correct !== undefined && a.correct_option !== undefined;
               const isCorrect = canReveal && Boolean(a.is_correct);
               const isUnanswered = !a.chosen_option;
+              const qType = normalizeQuestionType(a.question_type);
+              const typeMeta = getQuestionTypeMeta(qType, lang);
+              const visibleOptions = getVisibleOptionLabels(qType);
 
               return (
                 <div
@@ -245,11 +252,18 @@ export default function ExamResultPage() {
                     <span className="flex-shrink-0 w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs flex items-center justify-center">
                       {idx + 1}
                     </span>
-                    <div className="flex-1">
-                      <p className="font-medium text-slate-900 dark:text-slate-100 text-sm">{a.prompt}</p>
-                      <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-                        {tr('Trọng số:', 'Weight:')} {a.points} {tr('điểm', 'pts')}
-                      </p>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-slate-900 dark:text-slate-100 text-sm whitespace-pre-wrap">{a.prompt}</p>
+                      <div className="flex items-center gap-2 flex-wrap mt-1">
+                        <span className="text-xs text-slate-400 dark:text-slate-500">
+                          {tr('Trọng số:', 'Weight:')} {a.points} {tr('điểm', 'pts')}
+                        </span>
+                        {qType !== 'single' && (
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${typeMeta.badgeClass}`}>
+                            {typeMeta.label}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     {canReveal ? (
                       <span className="text-xs font-semibold">
@@ -266,19 +280,27 @@ export default function ExamResultPage() {
                     )}
                   </div>
 
+                  {a.media_url && (
+                    <QuestionMediaView
+                      mediaUrl={a.media_url}
+                      mediaType={a.media_type}
+                      compact
+                      className="mb-3"
+                    />
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    {OPTIONS.map((opt) => {
+                    {visibleOptions.map((opt) => {
                       const field = OPTION_FIELDS[opt];
-                      const isChosen = a.chosen_option === opt;
-                      const isAnswer = canReveal && a.correct_option === opt;
+                      const isChosen = isOptionSelected(a.chosen_option, opt);
+                      const isAnswer = canReveal && isOptionSelected(a.correct_option, opt);
 
                       let cls = 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200';
                       if (!canReveal) {
                         if (isChosen) cls = 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200 font-semibold';
                       } else {
                         if (isAnswer) cls = 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-semibold';
-                        if (isChosen && !isCorrect && !isAnswer) cls = 'border-red-300 dark:border-rose-700 bg-red-50 dark:bg-rose-950/40 text-red-900 dark:text-rose-200 font-semibold';
-                        if (isChosen && isCorrect) cls = 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-semibold';
+                        if (isChosen && !isAnswer) cls = 'border-red-300 dark:border-rose-700 bg-red-50 dark:bg-rose-950/40 text-red-900 dark:text-rose-200 font-semibold';
                       }
 
                       return (
@@ -290,25 +312,25 @@ export default function ExamResultPage() {
                                 : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
                               : isAnswer
                                 ? 'bg-emerald-600 text-white'
-                                : isChosen && !isCorrect
+                                : isChosen
                                   ? 'bg-red-600 text-white'
                                   : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
                               }`}
                           >
                             {opt}
                           </span>
-                          <span className="truncate">{a[field]}</span>
+                          <span className="break-words flex-1">{a[field]}</span>
                           {isChosen && (
-                            <span className="ml-auto text-xs font-medium">
+                            <span className="ml-auto text-xs font-medium flex-shrink-0">
                               {canReveal
-                                ? isCorrect
+                                ? isAnswer
                                   ? tr('(Đúng)', '(Correct)')
                                   : tr('(Bạn chọn)', '(Your choice)')
                                 : tr('(Bạn chọn)', '(Your choice)')}
                             </span>
                           )}
                           {isAnswer && !isChosen && (
-                            <span className="ml-auto text-xs text-emerald-700 font-semibold">
+                            <span className="ml-auto text-xs text-emerald-700 dark:text-emerald-400 font-semibold flex-shrink-0">
                               {tr('(Đáp án)', '(Answer)')}
                             </span>
                           )}
@@ -316,6 +338,14 @@ export default function ExamResultPage() {
                       );
                     })}
                   </div>
+                  {canReveal && a.explanation && (
+                    <div className="mt-3 rounded-lg border border-sky-200 dark:border-sky-800/70 bg-sky-50/70 dark:bg-sky-950/30 px-3 py-2 text-xs text-sky-950 dark:text-sky-200 leading-relaxed">
+                      <span className="font-bold text-sky-800 dark:text-sky-300 mr-1.5">
+                        {tr('Giải thích đáp án:', 'Explanation:')}
+                      </span>
+                      <span className="whitespace-pre-wrap">{a.explanation}</span>
+                    </div>
+                  )}
                   {isUnanswered && (
                     <p className="text-xs text-slate-400 mt-2 italic">
                       {tr('Câu hỏi này chưa được trả lời', 'This question was not answered')}

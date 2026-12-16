@@ -3,7 +3,13 @@ import { teacherAPI, fetchAllPages } from '../api/endpoints';
 import { useLanguage } from '../contexts/useLanguage';
 import Spinner from './Spinner';
 import PaginationBar from './PaginationBar';
-import { OPTION_LABELS, getDifficultyOptions, getDifficultyMeta } from '../utils/questionParser';
+import {
+  getDifficultyOptions,
+  getDifficultyMeta,
+  getQuestionTypeMeta,
+  getVisibleOptionLabels,
+  isOptionSelected,
+} from '../utils/questionParser';
 
 function normalizePrompt(text) {
   return String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -12,7 +18,7 @@ function normalizePrompt(text) {
 export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCopied, onClose }) {
   const { lang, isEn, tr } = useLanguage();
   const difficultyOptions = useMemo(() => getDifficultyOptions(lang), [lang]);
-  const [activeTab, setActiveTab] = useState('bank'); // 'bank' | 'exams'
+  const [activeTab, setActiveTab] = useState('bank'); // 'bank' | 'department' | 'exams'
 
   const existingPromptSet = useMemo(() => {
     const set = new Set();
@@ -26,6 +32,7 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
   // Bank tab state
   const [bankItems, setBankItems] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [department, setDepartment] = useState('');
   const [bankPage, setBankPage] = useState(1);
   const [bankPagination, setBankPagination] = useState({ page: 1, page_size: 10, total: 0, total_pages: 1 });
   const [bankQueryInput, setBankQueryInput] = useState('');
@@ -79,24 +86,25 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
     return () => clearTimeout(timer);
   }, [examQueryInput]);
 
-  const fetchBank = useCallback(async (targetPage = bankPage) => {
+  const fetchBank = useCallback(async (targetPage = bankPage, targetScope = activeTab === 'department' ? 'department' : 'mine') => {
     setBankLoading(true);
     setError('');
     try {
-      const params = { page: targetPage, page_size: 10 };
+      const params = { page: targetPage, page_size: 10, scope: targetScope };
       if (bankQuery) params.q = bankQuery;
       if (bankCategory) params.category = bankCategory;
       if (bankDifficulty) params.difficulty = bankDifficulty;
       const { data } = await teacherAPI.listQuestionBank(params);
       setBankItems(data.items || []);
       setCategories(data.categories || []);
+      setDepartment(data.department || '');
       setBankPagination(data.pagination || { page: targetPage, page_size: 10, total: (data.items || []).length, total_pages: 1 });
     } catch (err) {
       setError(err.response?.data?.error || tr('Không thể tải Kho câu hỏi.', 'Unable to load the Question Bank.'));
     } finally {
       setBankLoading(false);
     }
-  }, [bankPage, bankQuery, bankCategory, bankDifficulty, tr]);
+  }, [activeTab, bankPage, bankQuery, bankCategory, bankDifficulty, tr]);
 
   const fetchExamQuestions = useCallback(async (targetPage = examQPage) => {
     setExamQLoading(true);
@@ -116,11 +124,12 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
   }, [examId, examQPage, examQuery, filterExamId, tr]);
 
   useEffect(() => {
-    if (activeTab === 'bank') {
+    if (activeTab === 'bank' || activeTab === 'department') {
       let active = true;
+      const scope = activeTab === 'department' ? 'department' : 'mine';
       Promise.resolve().then(() => {
         if (active) {
-          fetchBank(bankPage);
+          fetchBank(bankPage, scope);
         }
       });
       return () => {
@@ -306,24 +315,43 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
 
         {/* Tabs */}
         <div className="px-6 pt-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap flex-shrink-0">
-          <div className="flex gap-2">
+          <div className="flex gap-1.5 flex-wrap">
             <button
               type="button"
-              onClick={() => setActiveTab('bank')}
-              className={`px-3.5 py-2 text-sm font-semibold border-b-2 transition-colors ${
+              onClick={() => {
+                setActiveTab('bank');
+                setBankCategory('');
+                setBankPage(1);
+              }}
+              className={`px-3 py-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors ${
                 activeTab === 'bank'
-                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
+                  ? 'border-[#0055B8] text-[#0055B8] dark:text-[#56C8FF]'
                   : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
               }`}
             >
-              {tr('Kho câu hỏi', 'Question Bank')} {selectedBankIds.size > 0 && `(${selectedBankIds.size})`}
+              {tr('Kho của tôi', 'My Bank')} {selectedBankIds.size > 0 && `(${selectedBankIds.size})`}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('department');
+                setBankCategory('');
+                setBankPage(1);
+              }}
+              className={`px-3 py-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors ${
+                activeTab === 'department'
+                  ? 'border-[#0055B8] text-[#0055B8] dark:text-[#56C8FF]'
+                  : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
+              }`}
+            >
+              {tr('Kho chung cùng Khoa', 'Faculty Shared')}
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('exams')}
-              className={`px-3.5 py-2 text-sm font-semibold border-b-2 transition-colors ${
+              className={`px-3 py-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors ${
                 activeTab === 'exams'
-                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
+                  ? 'border-[#0055B8] text-[#0055B8] dark:text-[#56C8FF]'
                   : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
               }`}
             >
@@ -353,8 +381,21 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
             </div>
           )}
 
-          {activeTab === 'bank' ? (
+          {activeTab === 'bank' || activeTab === 'department' ? (
             <>
+              {activeTab === 'department' && (
+                <div className="rounded-xl bg-sky-50/80 dark:bg-[#0D2140] border border-sky-200/80 dark:border-[#1E3B68] px-3.5 py-2.5 text-xs text-sky-900 dark:text-sky-200">
+                  {department
+                    ? tr(
+                        `Đang hiển thị câu hỏi được chia sẻ bởi đồng nghiệp thuộc ${department}. Bạn có thể bấm "+ Thêm" để chép sang đề của mình.`,
+                        `Showing shared questions from colleagues in ${department}. Click "+ Add" to copy them into your draft exam.`
+                      )
+                    : tr(
+                        'Bạn chưa thiết lập Khoa / Bộ môn trong Hồ sơ cá nhân nên chưa thể xem Kho chung cùng Khoa.',
+                        'Set your Faculty / Department in your Profile to browse colleagues’ shared questions.'
+                      )}
+                </div>
+              )}
               <div className="space-y-2.5">
                 <div className="relative">
                   <svg
@@ -446,9 +487,13 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                   <p className="text-sm text-slate-500 dark:text-slate-400">
                     {hasBankFilter
                       ? tr('Không có câu hỏi nào trong Kho khớp bộ lọc.', 'No bank questions match your filters.')
-                      : tr('Kho câu hỏi hiện chưa có câu hỏi nào.', 'Your Question Bank is currently empty.')}
+                      : activeTab === 'department'
+                        ? department
+                          ? tr(`Chưa có đồng nghiệp nào trong ${department} chia sẻ câu hỏi.`, `No colleagues in ${department} have shared bank questions yet.`)
+                          : tr('Hãy cập nhật Khoa / Bộ môn trong Hồ sơ cá nhân để dùng Kho chung cùng Khoa.', 'Update your Faculty in Profile to access the Faculty Shared Bank.')
+                        : tr('Kho câu hỏi hiện chưa có câu hỏi nào.', 'Your Question Bank is currently empty.')}
                   </p>
-                  {!hasBankFilter && otherExams.length > 0 && (
+                  {!hasBankFilter && activeTab === 'bank' && otherExams.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setActiveTab('exams')}
@@ -497,15 +542,28 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                               <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${diffMeta.badgeClass}`}>
                                 {diffMeta.label}
                               </span>
+                              <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${getQuestionTypeMeta(item.question_type, lang).badgeClass}`}>
+                                {getQuestionTypeMeta(item.question_type, lang).shortLabel}
+                              </span>
+                              {activeTab === 'department' && item.owner_name && (
+                                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-teal-50 text-teal-700 border border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800">
+                                  {tr(`GV: ${item.owner_name}`, `By: ${item.owner_name}`)}
+                                </span>
+                              )}
+                              {item.media_url && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800">
+                                  {item.media_type === 'audio' ? 'Audio' : tr('Ảnh', 'Image')}
+                                </span>
+                              )}
                               <span className="text-[11px] text-slate-500">{tr(`${item.points} điểm`, `${item.points} pts`)}</span>
                             </div>
                             <p className="text-sm font-medium text-slate-900 dark:text-slate-100 mb-2 leading-snug">{item.prompt}</p>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-                              {OPTION_LABELS.map((opt) => (
+                              {getVisibleOptionLabels(item).map((opt) => (
                                 <div
                                   key={opt}
                                   className={`px-2 py-1 rounded truncate ${
-                                    item.correct_option === opt
+                                    isOptionSelected(item.correct_option, opt)
                                       ? 'bg-emerald-50 text-emerald-800 font-semibold dark:bg-emerald-950/40 dark:text-emerald-300'
                                       : 'bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-400'
                                   }`}
@@ -651,15 +709,23 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                               <span className="text-xs text-slate-600 dark:text-slate-400 truncate max-w-[200px]">
                                 {q.exam_title}
                               </span>
+                              <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${getQuestionTypeMeta(q.question_type, lang).badgeClass}`}>
+                                {getQuestionTypeMeta(q.question_type, lang).shortLabel}
+                              </span>
+                              {q.media_url && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800">
+                                  {q.media_type === 'audio' ? 'Audio' : tr('Ảnh', 'Image')}
+                                </span>
+                              )}
                               <span className="text-[11px] text-slate-500">{tr(`${q.points} điểm`, `${q.points} pts`)}</span>
                             </div>
                             <p className="text-sm font-medium text-slate-900 dark:text-slate-100 mb-2 leading-snug">{q.prompt}</p>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-                              {OPTION_LABELS.map((opt) => (
+                              {getVisibleOptionLabels(q).map((opt) => (
                                 <div
                                   key={opt}
                                   className={`px-2 py-1 rounded truncate ${
-                                    q.correct_option === opt
+                                    isOptionSelected(q.correct_option, opt)
                                       ? 'bg-emerald-50 text-emerald-800 font-semibold dark:bg-emerald-950/40 dark:text-emerald-300'
                                       : 'bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-400'
                                   }`}

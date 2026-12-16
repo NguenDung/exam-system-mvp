@@ -200,6 +200,109 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/classes/{id}/announcements": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Classrooms"
+                ],
+                "summary": "Danh sách thông báo \u0026 tài liệu của lớp học phần",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID lớp học",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.AnnouncementsListResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/classes/{id}/announcements/{announcementId}/download": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "Classrooms"
+                ],
+                "summary": "Tải tệp tài liệu đính kèm trong thông báo lớp học (kiểm tra quyền thành viên)",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID lớp học",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "ID thông báo",
+                        "name": "announcementId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "1 để xem trực tiếp trên trình duyệt (PDF/Ảnh)",
+                        "name": "inline",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/exams/schedule": {
             "get": {
                 "security": [
@@ -219,6 +322,40 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/dto.ExamScheduleResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/media/{filename}": {
+            "get": {
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "Media"
+                ],
+                "summary": "Tải hoặc phát hình ảnh/âm thanh đính kèm câu hỏi",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tên tệp đã lưu",
+                        "name": "filename",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
                         }
                     }
                 }
@@ -483,6 +620,42 @@ const docTemplate = `{
                     },
                     "413": {
                         "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/profile/revoke-sessions": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Profile \u0026 Directory"
+                ],
+                "summary": "Đăng xuất tài khoản khỏi toàn bộ thiết bị",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.MessageResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/dto.ErrorResponse"
                         }
@@ -1725,6 +1898,171 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/teacher/classes/{id}/announcements": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Classrooms"
+                ],
+                "summary": "Đăng thông báo lớp học kèm liên kết hoặc tài liệu đính kèm",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID lớp học",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Nội dung thông báo",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.CreateAnnouncementRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/dto.AnnouncementEnvelope"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/teacher/classes/{id}/announcements/{announcementId}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Classrooms"
+                ],
+                "summary": "Cập nhật thông báo lớp học",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID lớp học",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "ID thông báo",
+                        "name": "announcementId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Nội dung cập nhật",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.UpdateAnnouncementRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.AnnouncementEnvelope"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Classrooms"
+                ],
+                "summary": "Xóa thông báo lớp học và tệp đính kèm (nếu có)",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID lớp học",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "ID thông báo",
+                        "name": "announcementId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.MessageResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/teacher/classes/{id}/gradebook": {
             "get": {
                 "security": [
@@ -1827,6 +2165,46 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/teacher/classes/{id}/members/approve-all": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Classrooms"
+                ],
+                "summary": "Phê duyệt toàn bộ sinh viên đang chờ tham gia lớp",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID lớp học",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/teacher/classes/{id}/members/{studentId}": {
             "delete": {
                 "security": [
@@ -1879,6 +2257,137 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/teacher/classes/{id}/members/{studentId}/approve": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Classrooms"
+                ],
+                "summary": "Phê duyệt sinh viên đang chờ tham gia lớp",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID lớp học",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "ID sinh viên",
+                        "name": "studentId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.MessageResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/teacher/classes/{id}/members/{studentId}/reject": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Classrooms"
+                ],
+                "summary": "Từ chối yêu cầu tham gia lớp của sinh viên",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID lớp học",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "ID sinh viên",
+                        "name": "studentId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.MessageResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/teacher/classes/{id}/rotate-code": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Classrooms"
+                ],
+                "summary": "Đổi mã tham gia lớp học phần mới",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID lớp học",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ClassEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/teacher/exams": {
             "get": {
                 "security": [
@@ -1904,6 +2413,12 @@ const docTemplate = `{
                         "type": "integer",
                         "description": "Số dòng mỗi trang (mặc định 20, tối đa 100)",
                         "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Phạm vi: mine (mặc định) hoặc department (mẫu chia sẻ cùng Khoa)",
+                        "name": "scope",
                         "in": "query"
                     }
                 ],
@@ -2467,6 +2982,69 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/teacher/exams/{id}/questions/random-draw": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Teacher Questions"
+                ],
+                "summary": "Rút câu hỏi ngẫu nhiên theo ma trận độ khó từ Kho câu hỏi vào đề nháp",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID đề thi đích (phải ở trạng thái nháp)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Ma trận rút câu hỏi ngẫu nhiên",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.RandomDrawQuestionsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/dto.RandomDrawQuestionsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/teacher/exams/{id}/questions/save-to-bank": {
             "post": {
                 "security": [
@@ -2601,6 +3179,63 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/teacher/exams/{id}/share": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Teacher Exams"
+                ],
+                "summary": "Bật hoặc tắt chia sẻ mẫu đề thi cho giảng viên cùng Khoa",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID đề thi",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Trạng thái chia sẻ",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.SetShareRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ExamEnvelope"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/teacher/question-bank": {
             "get": {
                 "security": [
@@ -2644,6 +3279,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Lọc theo độ khó (easy|medium|hard)",
                         "name": "difficulty",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Phạm vi: mine (mặc định), department (Kho chung cùng Khoa), all",
+                        "name": "scope",
                         "in": "query"
                     }
                 ],
@@ -2838,6 +3479,69 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/dto.MessageResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/teacher/question-bank/{id}/share": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Teacher Question Bank"
+                ],
+                "summary": "Bật hoặc tắt chia sẻ câu hỏi trong Kho cho giảng viên cùng Khoa",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID câu hỏi trong ngân hàng",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Trạng thái chia sẻ",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.SetShareRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.QuestionBankItemEnvelope"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
                         }
                     },
                     "403": {
@@ -3253,6 +3957,67 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/teacher/uploads": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Teacher Uploads"
+                ],
+                "summary": "Tải tệp hình ảnh/âm thanh câu hỏi hoặc tài liệu đính kèm lớp học",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "Tệp cần tải lên",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Mục đích: question_media (mặc định) hoặc class_attachment",
+                        "name": "purpose",
+                        "in": "formData"
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "Unsupported Media Type",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/teacher/users/{id}/role": {
             "patch": {
                 "security": [
@@ -3366,6 +4131,18 @@ const docTemplate = `{
                         "description": "Lọc theo khoa/bộ môn",
                         "name": "department",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Lọc theo chuyên ngành",
+                        "name": "major",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Lọc theo khóa (VD: K68)",
+                        "name": "cohort",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -3414,6 +4191,11 @@ const docTemplate = `{
         "dto.ActionAppealRequest": {
             "type": "object",
             "properties": {
+                "new_score": {
+                    "type": "number",
+                    "maximum": 10000,
+                    "minimum": 0
+                },
                 "response": {
                     "type": "string",
                     "maxLength": 2000
@@ -3459,6 +4241,28 @@ const docTemplate = `{
                     "minItems": 1,
                     "items": {
                         "$ref": "#/definitions/dto.QuestionDTO"
+                    }
+                }
+            }
+        },
+        "dto.AnnouncementEnvelope": {
+            "type": "object",
+            "properties": {
+                "announcement": {
+                    "$ref": "#/definitions/dto.ClassAnnouncementItem"
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.AnnouncementsListResponse": {
+            "type": "object",
+            "properties": {
+                "announcements": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.ClassAnnouncementItem"
                     }
                 }
             }
@@ -3581,6 +4385,9 @@ const docTemplate = `{
                 "question_count": {
                     "type": "integer"
                 },
+                "requires_password": {
+                    "type": "boolean"
+                },
                 "score": {
                     "type": "number"
                 },
@@ -3625,6 +4432,53 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.ClassAnnouncementItem": {
+            "type": "object",
+            "properties": {
+                "attachment_file_name": {
+                    "type": "string"
+                },
+                "attachment_file_size": {
+                    "type": "integer"
+                },
+                "attachment_url": {
+                    "type": "string"
+                },
+                "classroom_id": {
+                    "type": "integer"
+                },
+                "content": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "has_attachment_file": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "is_pinned": {
+                    "type": "boolean"
+                },
+                "teacher_avatar_url": {
+                    "type": "string"
+                },
+                "teacher_id": {
+                    "type": "integer"
+                },
+                "teacher_name": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.ClassDetailClass": {
             "type": "object",
             "properties": {
@@ -3640,8 +4494,14 @@ const docTemplate = `{
                 "id": {
                     "type": "integer"
                 },
+                "is_enrollment_locked": {
+                    "type": "boolean"
+                },
                 "name": {
                     "type": "string"
+                },
+                "require_approval": {
+                    "type": "boolean"
                 },
                 "teacher_id": {
                     "type": "integer"
@@ -3651,11 +4511,23 @@ const docTemplate = `{
         "dto.ClassDetailResponse": {
             "type": "object",
             "properties": {
+                "announcements": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.ClassAnnouncementItem"
+                    }
+                },
                 "class": {
                     "$ref": "#/definitions/dto.ClassDetailClass"
                 },
                 "exams": {},
                 "members": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.MemberInfo"
+                    }
+                },
+                "pending_members": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/dto.MemberInfo"
@@ -3686,6 +4558,9 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "integer"
+                },
+                "major": {
+                    "type": "string"
                 }
             }
         },
@@ -3694,6 +4569,9 @@ const docTemplate = `{
             "properties": {
                 "class": {
                     "$ref": "#/definitions/models.Classroom"
+                },
+                "membership_status": {
+                    "type": "string"
                 },
                 "message": {
                     "type": "string"
@@ -3785,6 +4663,9 @@ const docTemplate = `{
         "dto.ClassListItem": {
             "type": "object",
             "properties": {
+                "announcement_count": {
+                    "type": "integer"
+                },
                 "code": {
                     "type": "string"
                 },
@@ -3800,11 +4681,23 @@ const docTemplate = `{
                 "id": {
                     "type": "integer"
                 },
+                "is_enrollment_locked": {
+                    "type": "boolean"
+                },
                 "member_count": {
                     "type": "integer"
                 },
+                "membership_status": {
+                    "type": "string"
+                },
                 "name": {
                     "type": "string"
+                },
+                "pending_member_count": {
+                    "type": "integer"
+                },
+                "require_approval": {
+                    "type": "boolean"
                 },
                 "teacher_id": {
                     "type": "integer"
@@ -3840,6 +4733,9 @@ const docTemplate = `{
                 "avatar_url": {
                     "type": "string"
                 },
+                "cohort": {
+                    "type": "string"
+                },
                 "department": {
                     "type": "string"
                 },
@@ -3851,6 +4747,9 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "integer"
+                },
+                "major": {
+                    "type": "string"
                 },
                 "student_code": {
                     "type": "string"
@@ -3868,12 +4767,22 @@ const docTemplate = `{
                 },
                 "pagination": {
                     "$ref": "#/definitions/dto.PaginationMeta"
+                },
+                "pending_classes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.ClassListItem"
+                    }
                 }
             }
         },
         "dto.CloneExamRequest": {
             "type": "object",
             "properties": {
+                "access_password": {
+                    "type": "string",
+                    "maxLength": 50
+                },
                 "classroom_id": {
                     "type": "integer",
                     "minimum": 0
@@ -3892,6 +4801,12 @@ const docTemplate = `{
                 },
                 "end_time": {
                     "type": "string"
+                },
+                "is_shared": {
+                    "type": "boolean"
+                },
+                "shuffle_questions": {
+                    "type": "boolean"
                 },
                 "start_time": {
                     "type": "string"
@@ -3918,6 +4833,43 @@ const docTemplate = `{
                     "items": {
                         "type": "integer"
                     }
+                }
+            }
+        },
+        "dto.CreateAnnouncementRequest": {
+            "type": "object",
+            "required": [
+                "content",
+                "title"
+            ],
+            "properties": {
+                "attachment_file_name": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "attachment_file_path": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "attachment_file_size": {
+                    "type": "integer",
+                    "maximum": 20971520,
+                    "minimum": 0
+                },
+                "attachment_url": {
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "content": {
+                    "type": "string",
+                    "maxLength": 4000
+                },
+                "is_pinned": {
+                    "type": "boolean"
+                },
+                "title": {
+                    "type": "string",
+                    "maxLength": 255
                 }
             }
         },
@@ -3952,9 +4904,15 @@ const docTemplate = `{
                     "type": "string",
                     "maxLength": 1000
                 },
+                "is_enrollment_locked": {
+                    "type": "boolean"
+                },
                 "name": {
                     "type": "string",
                     "maxLength": 150
+                },
+                "require_approval": {
+                    "type": "boolean"
                 }
             }
         },
@@ -3966,6 +4924,10 @@ const docTemplate = `{
                 "title"
             ],
             "properties": {
+                "access_password": {
+                    "type": "string",
+                    "maxLength": 50
+                },
                 "classroom_id": {
                     "type": "integer"
                 },
@@ -3984,6 +4946,12 @@ const docTemplate = `{
                 "end_time": {
                     "type": "string"
                 },
+                "is_shared": {
+                    "type": "boolean"
+                },
+                "shuffle_questions": {
+                    "type": "boolean"
+                },
                 "start_time": {
                     "type": "string"
                 },
@@ -4001,6 +4969,14 @@ const docTemplate = `{
                 "password"
             ],
             "properties": {
+                "cohort": {
+                    "type": "string",
+                    "maxLength": 50
+                },
+                "department": {
+                    "type": "string",
+                    "maxLength": 120
+                },
                 "email": {
                     "type": "string",
                     "maxLength": 255
@@ -4009,8 +4985,16 @@ const docTemplate = `{
                     "type": "string",
                     "maxLength": 100
                 },
+                "major": {
+                    "type": "string",
+                    "maxLength": 120
+                },
                 "password": {
                     "type": "string"
+                },
+                "student_code": {
+                    "type": "string",
+                    "maxLength": 50
                 }
             }
         },
@@ -4074,8 +5058,17 @@ const docTemplate = `{
                 "correct_option": {
                     "type": "string"
                 },
+                "explanation": {
+                    "type": "string"
+                },
                 "is_correct": {
                     "type": "boolean"
+                },
+                "media_type": {
+                    "type": "string"
+                },
+                "media_url": {
+                    "type": "string"
                 },
                 "option_a": {
                     "type": "string"
@@ -4100,6 +5093,9 @@ const docTemplate = `{
                 },
                 "question_id": {
                     "type": "integer"
+                },
+                "question_type": {
+                    "type": "string"
                 }
             }
         },
@@ -4158,6 +5154,12 @@ const docTemplate = `{
             "properties": {
                 "exam": {
                     "$ref": "#/definitions/models.Exam"
+                },
+                "question_analytics": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.QuestionAnalyticsItem"
+                    }
                 },
                 "results": {
                     "type": "array",
@@ -4252,6 +5254,9 @@ const docTemplate = `{
                 "question_count": {
                     "type": "integer"
                 },
+                "requires_password": {
+                    "type": "boolean"
+                },
                 "score": {
                     "type": "number"
                 },
@@ -4330,6 +5335,9 @@ const docTemplate = `{
         "dto.ExamsListResponse": {
             "type": "object",
             "properties": {
+                "department": {
+                    "type": "string"
+                },
                 "exams": {
                     "type": "array",
                     "items": {
@@ -4435,6 +5443,9 @@ const docTemplate = `{
                 "bio": {
                     "type": "string"
                 },
+                "cohort": {
+                    "type": "string"
+                },
                 "department": {
                     "type": "string"
                 },
@@ -4448,6 +5459,12 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "joined_at": {
+                    "type": "string"
+                },
+                "major": {
+                    "type": "string"
+                },
+                "status": {
                     "type": "string"
                 },
                 "student_code": {
@@ -4500,6 +5517,53 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.QuestionAnalyticsItem": {
+            "type": "object",
+            "properties": {
+                "correct_count": {
+                    "type": "integer"
+                },
+                "correct_option": {
+                    "type": "string"
+                },
+                "correct_rate": {
+                    "type": "number"
+                },
+                "needs_review": {
+                    "type": "boolean"
+                },
+                "option_counts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "points": {
+                    "type": "number"
+                },
+                "prompt": {
+                    "type": "string"
+                },
+                "question_id": {
+                    "type": "integer"
+                },
+                "question_type": {
+                    "type": "string"
+                },
+                "sort_order": {
+                    "type": "integer"
+                },
+                "total_attempts": {
+                    "type": "integer"
+                },
+                "unanswered_count": {
+                    "type": "integer"
+                },
+                "wrong_count": {
+                    "type": "integer"
+                }
+            }
+        },
         "dto.QuestionBankBulkResponse": {
             "type": "object",
             "properties": {
@@ -4521,10 +5585,6 @@ const docTemplate = `{
             "type": "object",
             "required": [
                 "correct_option",
-                "option_a",
-                "option_b",
-                "option_c",
-                "option_d",
                 "prompt"
             ],
             "properties": {
@@ -4533,17 +5593,7 @@ const docTemplate = `{
                     "maxLength": 120
                 },
                 "correct_option": {
-                    "type": "string",
-                    "enum": [
-                        "A",
-                        "B",
-                        "C",
-                        "D",
-                        "a",
-                        "b",
-                        "c",
-                        "d"
-                    ]
+                    "type": "string"
                 },
                 "difficulty": {
                     "type": "string",
@@ -4555,6 +5605,26 @@ const docTemplate = `{
                         "MEDIUM",
                         "HARD"
                     ]
+                },
+                "explanation": {
+                    "type": "string",
+                    "maxLength": 2000
+                },
+                "is_shared": {
+                    "type": "boolean"
+                },
+                "media_type": {
+                    "type": "string",
+                    "enum": [
+                        "image",
+                        "audio",
+                        "IMAGE",
+                        "AUDIO"
+                    ]
+                },
+                "media_url": {
+                    "type": "string",
+                    "maxLength": 500
                 },
                 "option_a": {
                     "type": "string",
@@ -4580,6 +5650,17 @@ const docTemplate = `{
                 "prompt": {
                     "type": "string",
                     "maxLength": 2000
+                },
+                "question_type": {
+                    "type": "string",
+                    "enum": [
+                        "single",
+                        "multiple",
+                        "true_false",
+                        "SINGLE",
+                        "MULTIPLE",
+                        "TRUE_FALSE"
+                    ]
                 }
             }
         },
@@ -4603,6 +5684,9 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "department": {
+                    "type": "string"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -4618,25 +5702,28 @@ const docTemplate = `{
             "type": "object",
             "required": [
                 "correct_option",
-                "option_a",
-                "option_b",
-                "option_c",
-                "option_d",
                 "prompt"
             ],
             "properties": {
                 "correct_option": {
+                    "type": "string"
+                },
+                "explanation": {
+                    "type": "string",
+                    "maxLength": 2000
+                },
+                "media_type": {
                     "type": "string",
                     "enum": [
-                        "A",
-                        "B",
-                        "C",
-                        "D",
-                        "a",
-                        "b",
-                        "c",
-                        "d"
+                        "image",
+                        "audio",
+                        "IMAGE",
+                        "AUDIO"
                     ]
+                },
+                "media_url": {
+                    "type": "string",
+                    "maxLength": 500
                 },
                 "option_a": {
                     "type": "string",
@@ -4662,6 +5749,17 @@ const docTemplate = `{
                 "prompt": {
                     "type": "string",
                     "maxLength": 2000
+                },
+                "question_type": {
+                    "type": "string",
+                    "enum": [
+                        "single",
+                        "multiple",
+                        "true_false",
+                        "SINGLE",
+                        "MULTIPLE",
+                        "TRUE_FALSE"
+                    ]
                 }
             }
         },
@@ -4687,6 +5785,67 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/models.Question"
                     }
+                }
+            }
+        },
+        "dto.RandomDrawQuestionsRequest": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string",
+                    "maxLength": 120
+                },
+                "easy_count": {
+                    "type": "integer",
+                    "maximum": 200,
+                    "minimum": 0
+                },
+                "hard_count": {
+                    "type": "integer",
+                    "maximum": 200,
+                    "minimum": 0
+                },
+                "include_department_shared": {
+                    "type": "boolean"
+                },
+                "medium_count": {
+                    "type": "integer",
+                    "maximum": 200,
+                    "minimum": 0
+                }
+            }
+        },
+        "dto.RandomDrawQuestionsResponse": {
+            "type": "object",
+            "properties": {
+                "added_count": {
+                    "type": "integer"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "questions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.Question"
+                    }
+                },
+                "shortages": {
+                    "$ref": "#/definitions/dto.RandomDrawShortages"
+                }
+            }
+        },
+        "dto.RandomDrawShortages": {
+            "type": "object",
+            "properties": {
+                "easy": {
+                    "type": "integer"
+                },
+                "hard": {
+                    "type": "integer"
+                },
+                "medium": {
+                    "type": "integer"
                 }
             }
         },
@@ -4789,9 +5948,21 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.SetShareRequest": {
+            "type": "object",
+            "properties": {
+                "is_shared": {
+                    "type": "boolean"
+                }
+            }
+        },
         "dto.StartExamRequest": {
             "type": "object",
             "properties": {
+                "access_password": {
+                    "type": "string",
+                    "maxLength": 100
+                },
                 "confirmed": {
                     "type": "boolean",
                     "example": true
@@ -4830,6 +6001,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/models.AttemptAnswer"
                     }
+                },
+                "shuffle_questions": {
+                    "type": "boolean"
                 },
                 "start_time": {
                     "type": "string"
@@ -4974,6 +6148,9 @@ const docTemplate = `{
                 "average_score": {
                     "type": "number"
                 },
+                "cohort": {
+                    "type": "string"
+                },
                 "completed_count": {
                     "type": "integer"
                 },
@@ -4993,6 +6170,9 @@ const docTemplate = `{
                 "full_name": {
                     "type": "string"
                 },
+                "major": {
+                    "type": "string"
+                },
                 "student_code": {
                     "type": "string"
                 },
@@ -5010,8 +6190,17 @@ const docTemplate = `{
                 "correct_option": {
                     "type": "string"
                 },
+                "explanation": {
+                    "type": "string"
+                },
                 "is_correct": {
                     "type": "boolean"
+                },
+                "media_type": {
+                    "type": "string"
+                },
+                "media_url": {
+                    "type": "string"
                 },
                 "option_a": {
                     "type": "string"
@@ -5036,6 +6225,9 @@ const docTemplate = `{
                 },
                 "question_id": {
                     "type": "integer"
+                },
+                "question_type": {
+                    "type": "string"
                 },
                 "sort_order": {
                     "type": "integer"
@@ -5164,6 +6356,9 @@ const docTemplate = `{
                 "avatar_url": {
                     "type": "string"
                 },
+                "cohort": {
+                    "type": "string"
+                },
                 "created_at": {
                     "type": "string"
                 },
@@ -5181,6 +6376,9 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "integer"
+                },
+                "major": {
+                    "type": "string"
                 },
                 "student_code": {
                     "type": "string"
@@ -5221,8 +6419,17 @@ const docTemplate = `{
                 "correct_option": {
                     "type": "string"
                 },
+                "explanation": {
+                    "type": "string"
+                },
                 "is_correct": {
                     "type": "boolean"
+                },
+                "media_type": {
+                    "type": "string"
+                },
+                "media_url": {
+                    "type": "string"
                 },
                 "option_a": {
                     "type": "string"
@@ -5244,6 +6451,9 @@ const docTemplate = `{
                 },
                 "question_id": {
                     "type": "integer"
+                },
+                "question_type": {
+                    "type": "string"
                 },
                 "sort_order": {
                     "type": "integer"
@@ -5298,6 +6508,12 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "integer"
+                },
+                "new_score": {
+                    "type": "number"
+                },
+                "old_score": {
+                    "type": "number"
                 },
                 "score": {
                     "type": "number"
@@ -5437,8 +6653,17 @@ const docTemplate = `{
                 "exam_title": {
                     "type": "string"
                 },
+                "explanation": {
+                    "type": "string"
+                },
                 "id": {
                     "type": "integer"
+                },
+                "media_type": {
+                    "type": "string"
+                },
+                "media_url": {
+                    "type": "string"
                 },
                 "option_a": {
                     "type": "string"
@@ -5458,8 +6683,47 @@ const docTemplate = `{
                 "prompt": {
                     "type": "string"
                 },
+                "question_type": {
+                    "type": "string"
+                },
                 "sort_order": {
                     "type": "integer"
+                }
+            }
+        },
+        "dto.UpdateAnnouncementRequest": {
+            "type": "object",
+            "properties": {
+                "attachment_file_name": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "attachment_file_path": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "attachment_file_size": {
+                    "type": "integer",
+                    "maximum": 20971520,
+                    "minimum": 0
+                },
+                "attachment_url": {
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "clear_attachment_file": {
+                    "type": "boolean"
+                },
+                "content": {
+                    "type": "string",
+                    "maxLength": 4000
+                },
+                "is_pinned": {
+                    "type": "boolean"
+                },
+                "title": {
+                    "type": "string",
+                    "maxLength": 255
                 }
             }
         },
@@ -5470,15 +6734,25 @@ const docTemplate = `{
                     "type": "string",
                     "maxLength": 1000
                 },
+                "is_enrollment_locked": {
+                    "type": "boolean"
+                },
                 "name": {
                     "type": "string",
                     "maxLength": 150
+                },
+                "require_approval": {
+                    "type": "boolean"
                 }
             }
         },
         "dto.UpdateExamRequest": {
             "type": "object",
             "properties": {
+                "access_password": {
+                    "type": "string",
+                    "maxLength": 50
+                },
                 "classroom_id": {
                     "type": "integer",
                     "minimum": 0
@@ -5497,6 +6771,12 @@ const docTemplate = `{
                 },
                 "end_time": {
                     "type": "string"
+                },
+                "is_shared": {
+                    "type": "boolean"
+                },
+                "shuffle_questions": {
+                    "type": "boolean"
                 },
                 "start_time": {
                     "type": "string"
@@ -5524,13 +6804,25 @@ const docTemplate = `{
                     "type": "string",
                     "maxLength": 500
                 },
+                "cohort": {
+                    "type": "string",
+                    "maxLength": 50
+                },
+                "current_password": {
+                    "type": "string",
+                    "maxLength": 128
+                },
                 "department": {
                     "type": "string",
-                    "maxLength": 100
+                    "maxLength": 120
                 },
                 "full_name": {
                     "type": "string",
                     "maxLength": 100
+                },
+                "major": {
+                    "type": "string",
+                    "maxLength": 120
                 },
                 "password": {
                     "type": "string"
@@ -5565,6 +6857,14 @@ const docTemplate = `{
         "dto.UpdateStudentRequest": {
             "type": "object",
             "properties": {
+                "cohort": {
+                    "type": "string",
+                    "maxLength": 50
+                },
+                "department": {
+                    "type": "string",
+                    "maxLength": 120
+                },
                 "email": {
                     "type": "string",
                     "maxLength": 255
@@ -5573,8 +6873,16 @@ const docTemplate = `{
                     "type": "string",
                     "maxLength": 100
                 },
+                "major": {
+                    "type": "string",
+                    "maxLength": 120
+                },
                 "password": {
                     "type": "string"
+                },
+                "student_code": {
+                    "type": "string",
+                    "maxLength": 50
                 }
             }
         },
@@ -5602,6 +6910,9 @@ const docTemplate = `{
                 "bio": {
                     "type": "string"
                 },
+                "cohort": {
+                    "type": "string"
+                },
                 "department": {
                     "type": "string"
                 },
@@ -5616,6 +6927,9 @@ const docTemplate = `{
                 },
                 "is_admin": {
                     "type": "boolean"
+                },
+                "major": {
+                    "type": "string"
                 },
                 "role": {
                     "type": "string"
@@ -5645,6 +6959,9 @@ const docTemplate = `{
                 "bio": {
                     "type": "string"
                 },
+                "cohort": {
+                    "type": "string"
+                },
                 "created_at": {
                     "type": "string"
                 },
@@ -5662,6 +6979,9 @@ const docTemplate = `{
                 },
                 "is_admin": {
                     "type": "boolean"
+                },
+                "major": {
+                    "type": "string"
                 },
                 "role": {
                     "type": "string"
@@ -5746,6 +7066,12 @@ const docTemplate = `{
                 "id": {
                     "type": "integer"
                 },
+                "new_score": {
+                    "type": "number"
+                },
+                "old_score": {
+                    "type": "number"
+                },
                 "responded_at": {
                     "type": "string"
                 },
@@ -5824,9 +7150,56 @@ const docTemplate = `{
                 }
             }
         },
+        "models.ClassAnnouncement": {
+            "type": "object",
+            "properties": {
+                "attachment_file_name": {
+                    "type": "string"
+                },
+                "attachment_file_size": {
+                    "type": "integer"
+                },
+                "attachment_url": {
+                    "type": "string"
+                },
+                "classroom_id": {
+                    "type": "integer"
+                },
+                "content": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "is_pinned": {
+                    "type": "boolean"
+                },
+                "teacher": {
+                    "$ref": "#/definitions/models.User"
+                },
+                "teacher_id": {
+                    "type": "integer"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
         "models.Classroom": {
             "type": "object",
             "properties": {
+                "announcements": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.ClassAnnouncement"
+                    }
+                },
                 "code": {
                     "type": "string"
                 },
@@ -5845,6 +7218,9 @@ const docTemplate = `{
                 "id": {
                     "type": "integer"
                 },
+                "is_enrollment_locked": {
+                    "type": "boolean"
+                },
                 "members": {
                     "type": "array",
                     "items": {
@@ -5853,6 +7229,9 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "require_approval": {
+                    "type": "boolean"
                 },
                 "teacher": {
                     "$ref": "#/definitions/models.User"
@@ -5877,6 +7256,9 @@ const docTemplate = `{
                 "joined_at": {
                     "type": "string"
                 },
+                "status": {
+                    "type": "string"
+                },
                 "student": {
                     "$ref": "#/definitions/models.User"
                 },
@@ -5888,6 +7270,9 @@ const docTemplate = `{
         "models.Exam": {
             "type": "object",
             "properties": {
+                "access_password": {
+                    "type": "string"
+                },
                 "attempt_count": {
                     "type": "integer"
                 },
@@ -5912,14 +7297,32 @@ const docTemplate = `{
                 "id": {
                     "type": "integer"
                 },
+                "is_shared": {
+                    "type": "boolean"
+                },
+                "owner_department": {
+                    "type": "string"
+                },
+                "owner_name": {
+                    "type": "string"
+                },
                 "published_at": {
                     "type": "string"
+                },
+                "question_count": {
+                    "type": "integer"
                 },
                 "questions": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/models.Question"
                     }
+                },
+                "requires_password": {
+                    "type": "boolean"
+                },
+                "shuffle_questions": {
+                    "type": "boolean"
                 },
                 "start_time": {
                     "type": "string"
@@ -6017,8 +7420,17 @@ const docTemplate = `{
                 "exam_id": {
                     "type": "integer"
                 },
+                "explanation": {
+                    "type": "string"
+                },
                 "id": {
                     "type": "integer"
+                },
+                "media_type": {
+                    "type": "string"
+                },
+                "media_url": {
+                    "type": "string"
                 },
                 "option_a": {
                     "type": "string"
@@ -6036,6 +7448,9 @@ const docTemplate = `{
                     "type": "number"
                 },
                 "prompt": {
+                    "type": "string"
+                },
+                "question_type": {
                     "type": "string"
                 },
                 "sort_order": {
@@ -6061,8 +7476,20 @@ const docTemplate = `{
                 "difficulty": {
                     "type": "string"
                 },
+                "explanation": {
+                    "type": "string"
+                },
                 "id": {
                     "type": "integer"
+                },
+                "is_shared": {
+                    "type": "boolean"
+                },
+                "media_type": {
+                    "type": "string"
+                },
+                "media_url": {
+                    "type": "string"
                 },
                 "option_a": {
                     "type": "string"
@@ -6076,10 +7503,19 @@ const docTemplate = `{
                 "option_d": {
                     "type": "string"
                 },
+                "owner_department": {
+                    "type": "string"
+                },
+                "owner_name": {
+                    "type": "string"
+                },
                 "points": {
                     "type": "number"
                 },
                 "prompt": {
+                    "type": "string"
+                },
+                "question_type": {
                     "type": "string"
                 },
                 "teacher_id": {
@@ -6099,6 +7535,12 @@ const docTemplate = `{
                 "id": {
                     "type": "integer"
                 },
+                "media_type": {
+                    "type": "string"
+                },
+                "media_url": {
+                    "type": "string"
+                },
                 "option_a": {
                     "type": "string"
                 },
@@ -6117,6 +7559,9 @@ const docTemplate = `{
                 "prompt": {
                     "type": "string"
                 },
+                "question_type": {
+                    "type": "string"
+                },
                 "sort_order": {
                     "type": "integer"
                 }
@@ -6129,6 +7574,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "bio": {
+                    "type": "string"
+                },
+                "cohort": {
                     "type": "string"
                 },
                 "created_at": {
@@ -6148,6 +7596,9 @@ const docTemplate = `{
                 },
                 "is_admin": {
                     "type": "boolean"
+                },
+                "major": {
+                    "type": "string"
                 },
                 "role": {
                     "type": "string"
@@ -6173,7 +7624,7 @@ const docTemplate = `{
 
 // SwaggerInfo holds exported Swagger Info so clients can modify it
 var SwaggerInfo = &swag.Spec{
-	Version:          "1.0",
+	Version:          "1.6",
 	Host:             "",
 	BasePath:         "/",
 	Schemes:          []string{},

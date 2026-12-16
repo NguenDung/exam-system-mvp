@@ -1,0 +1,269 @@
+import { useState } from 'react';
+import { teacherAPI } from '../api/endpoints';
+import { useLanguage } from '../contexts/useLanguage';
+import { toLocalDatetimeInputValue, getExamLockState, useServerNow } from '../utils/examTime';
+import Spinner from './Spinner';
+
+export default function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
+  const { tr } = useLanguage();
+  const [nowMs] = useServerNow(5000);
+  const { hasAttempts, isEnded, isEditLocked } = getExamLockState(exam, nowMs);
+
+  const lockReasonText = isEnded
+    ? tr(
+        'Đề thi đã kết thúc: toàn bộ thông tin đề thi đã bị khóa vĩnh viễn để bảo toàn kết quả và quyền xem lại bài thi của sinh viên. Hãy bấm "Dùng lại đề này" để mở ca thi mới.',
+        'This exam has ended: all settings are permanently locked to preserve results and student review records. Click "Reuse this exam" to open a new session.'
+      )
+    : hasAttempts
+      ? tr(
+          'Đề thi đã có sinh viên làm bài: toàn bộ thông tin đề thi đã bị khóa hoàn toàn để đảm bảo công bằng. Hãy bấm "Dùng lại đề này" để tạo ca thi mới.',
+          'Students have already attempted this exam: all settings are locked to ensure fairness. Click "Reuse this exam" to create a new session.'
+        )
+      : tr(
+          'Kỳ thi đang diễn ra: toàn bộ thông tin đề thi đã bị khóa hoàn toàn. Hãy bấm "Dùng lại đề này" nếu cần tạo ca thi mới.',
+          'This exam is currently live: all settings are locked. Click "Reuse this exam" if you need to create a new session.'
+        );
+
+  const [form, setForm] = useState({
+    title: exam.title || '',
+    description: exam.description || '',
+    duration: exam.duration || 30,
+    start_time: toLocalDatetimeInputValue(exam.start_time),
+    end_time: toLocalDatetimeInputValue(exam.end_time),
+    is_published: exam.status === 'published',
+    classroom_id: exam.classroom_id || '',
+    access_password: exam.access_password || '',
+    shuffle_questions: exam.shuffle_questions !== false,
+  });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleChange = (e) => {
+    const { name, value, type, checked } = e.target;
+    setForm((f) => ({ ...f, [name]: type === 'checkbox' ? checked : value }));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (isEditLocked) {
+      setError(lockReasonText);
+      return;
+    }
+    if (form.start_time && form.end_time && new Date(form.end_time) <= new Date(form.start_time)) {
+      setError(tr('Thời gian kết thúc phải sau thời gian bắt đầu', 'End time must be after start time'));
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const payload = {
+        title: form.title,
+        description: form.description,
+      };
+
+      const parsedDuration = parseInt(form.duration, 10);
+      if (parsedDuration !== exam.duration) {
+        payload.duration = parsedDuration;
+      }
+
+      const initStart = toLocalDatetimeInputValue(exam.start_time);
+      if (form.start_time && form.start_time !== initStart) {
+        payload.start_time = new Date(form.start_time).toISOString();
+      }
+
+      const initEnd = toLocalDatetimeInputValue(exam.end_time);
+      if (form.end_time && form.end_time !== initEnd) {
+        payload.end_time = new Date(form.end_time).toISOString();
+      }
+
+      const nextStatus = form.is_published ? 'published' : 'draft';
+      if (nextStatus !== exam.status) {
+        payload.status = nextStatus;
+      }
+
+      const nextClassId = form.classroom_id ? parseInt(form.classroom_id, 10) : 0;
+      const prevClassId = exam.classroom_id || 0;
+      if (nextClassId !== prevClassId) {
+        payload.classroom_id = nextClassId;
+      }
+
+      const nextPwd = form.access_password.trim();
+      const prevPwd = (exam.access_password || '').trim();
+      if (nextPwd !== prevPwd) {
+        payload.access_password = nextPwd;
+      }
+
+      const nextShuffle = Boolean(form.shuffle_questions);
+      const prevShuffle = exam.shuffle_questions !== false;
+      if (nextShuffle !== prevShuffle) {
+        payload.shuffle_questions = nextShuffle;
+      }
+
+      const { data } = await teacherAPI.updateExam(exam.id, payload);
+      onUpdated(data.exam);
+    } catch (err) {
+      setError(err.response?.data?.error || tr('Cập nhật đề thi không thành công', 'Failed to update exam'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100">
+        <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-slate-800">
+          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            {tr('Chỉnh sửa thông tin đề thi', 'Edit Exam Details')}
+          </h3>
+          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none">
+            &times;
+          </button>
+        </div>
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {isEditLocked && (
+            <div className="rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-900 dark:text-rose-200 leading-relaxed">
+              {lockReasonText}
+            </div>
+          )}
+          <div>
+            <label className="label">{tr('Tên đề thi / môn thi *', 'Exam / Course Title *')}</label>
+            <input
+              name="title"
+              value={form.title}
+              onChange={handleChange}
+              disabled={isEditLocked}
+              className="input disabled:opacity-60 disabled:cursor-not-allowed"
+              required
+            />
+          </div>
+          <div>
+            <label className="label">{tr('Mô tả kỳ thi', 'Exam Description')}</label>
+            <textarea
+              name="description"
+              rows={2}
+              value={form.description}
+              onChange={handleChange}
+              disabled={isEditLocked}
+              className="input resize-none disabled:opacity-60 disabled:cursor-not-allowed"
+            />
+          </div>
+          <div>
+            <label className="label">{tr('Áp dụng cho lớp học', 'Assign to Class')}</label>
+            <select
+              name="classroom_id"
+              value={form.classroom_id || ''}
+              onChange={handleChange}
+              disabled={isEditLocked}
+              className="input disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <option value="">{tr('Công khai cho tất cả sinh viên', 'Public for all students')}</option>
+              {(classes || []).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.code})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label">{tr('Thời lượng làm bài (phút) *', 'Duration (minutes) *')}</label>
+            <input
+              name="duration"
+              type="number"
+              min="1"
+              max="720"
+              value={form.duration}
+              onChange={handleChange}
+              disabled={isEditLocked}
+              className="input disabled:opacity-60 disabled:cursor-not-allowed"
+              required
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="label">{tr('Thời gian mở đề *', 'Start Time *')}</label>
+              <input
+                name="start_time"
+                type="datetime-local"
+                value={form.start_time}
+                onChange={handleChange}
+                disabled={isEditLocked}
+                className="input disabled:opacity-60 disabled:cursor-not-allowed"
+                required
+              />
+            </div>
+            <div>
+              <label className="label">{tr('Thời gian đóng đề *', 'End Time *')}</label>
+              <input
+                name="end_time"
+                type="datetime-local"
+                value={form.end_time}
+                onChange={handleChange}
+                disabled={isEditLocked}
+                className="input disabled:opacity-60 disabled:cursor-not-allowed"
+                required
+              />
+            </div>
+          </div>
+          <div>
+            <label className="label">{tr('Mật khẩu phòng thi (tùy chọn)', 'Exam Room Password (optional)')}</label>
+            <input
+              name="access_password"
+              type="text"
+              maxLength={50}
+              value={form.access_password}
+              onChange={handleChange}
+              disabled={isEditLocked}
+              placeholder={tr('Để trống nếu không đặt / muốn gỡ mật khẩu', 'Leave empty for no password')}
+              className="input font-mono disabled:opacity-60 disabled:cursor-not-allowed"
+            />
+          </div>
+          <div className="flex items-center gap-2 pt-1">
+            <input
+              id="edit_exam_shuffle_questions"
+              name="shuffle_questions"
+              type="checkbox"
+              checked={Boolean(form.shuffle_questions)}
+              onChange={handleChange}
+              disabled={isEditLocked}
+              className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:opacity-60 disabled:cursor-not-allowed"
+            />
+            <label htmlFor="edit_exam_shuffle_questions" className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              {tr('Xáo trộn thứ tự câu hỏi theo từng thí sinh', 'Shuffle question order per student')}
+            </label>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              id="edit_exam_is_published"
+              name="is_published"
+              type="checkbox"
+              checked={form.is_published}
+              onChange={handleChange}
+              disabled={isEditLocked}
+              className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900 disabled:opacity-60 disabled:cursor-not-allowed"
+            />
+            <label htmlFor="edit_exam_is_published" className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              {tr('Xuất bản đề thi (Cho phép sinh viên thi khi đến giờ mở đề)', 'Publish exam (allow students to enter when open)')}
+            </label>
+          </div>
+          {error && <p className="text-red-600 dark:text-rose-400 text-sm">{error}</p>}
+          <div className="flex justify-end gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <button type="button" onClick={onClose} className="btn-secondary">
+              {tr('Đóng', 'Close')}
+            </button>
+            {isEditLocked ? (
+              onRequestClone ? (
+                <button type="button" onClick={() => onRequestClone(exam)} className="btn-primary">
+                  {tr('Dùng lại đề này', 'Reuse this exam')}
+                </button>
+              ) : null
+            ) : (
+              <button type="submit" disabled={loading} className="btn-primary">
+                {loading ? <Spinner size="sm" /> : null} {tr('Lưu thay đổi', 'Save Changes')}
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

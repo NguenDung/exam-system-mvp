@@ -4,8 +4,9 @@
 .env.*.local
 !.env.example
 
-# Logs
+# Logs & Uploads
 logs/
+uploads/
 *.log
 
 # Databases

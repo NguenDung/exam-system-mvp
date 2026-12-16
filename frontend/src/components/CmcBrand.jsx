@@ -557,21 +557,20 @@ export function PageBannerHeader({
   actions = null,
 }) {
   return (
-    <div className="group relative overflow-hidden rounded-xl bg-gradient-to-r from-[#EBF5FF] via-[#F7FBFF] to-white dark:from-[#0B1E3B] dark:via-[#0B1628] dark:to-[#0B1628] border border-[#CBE6FF] dark:border-[#1A355C] p-5 sm:p-6 shadow-sm animate-fade-in">
-      {/* Animated top CMC gradient accent strip */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute top-0 inset-x-0 h-[3px] bg-gradient-to-r from-[#0055B8] via-[#00C6FF] to-[#0055B8] animate-cmc-gradient"
-      />
+    <div className="group relative z-20 rounded-xl bg-gradient-to-r from-[#EBF5FF] via-[#F7FBFF] to-white dark:from-[#0B1E3B] dark:via-[#0B1628] dark:to-[#0B1628] border border-[#CBE6FF] dark:border-[#1A355C] p-5 sm:p-6 shadow-sm animate-fade-in">
+      {/* Clipped decorative backdrop so dropdown menus inside actions are never clipped */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl" aria-hidden="true">
+        {/* Animated top CMC gradient accent strip */}
+        <div className="absolute top-0 inset-x-0 h-[3px] bg-gradient-to-r from-[#0055B8] via-[#00C6FF] to-[#0055B8] animate-cmc-gradient" />
 
-      {/* Subtle CMC logo watermark on right edge */}
-      <img
-        src="/brand/cmc-icon.png"
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none select-none absolute -right-3 -bottom-5 w-28 h-28 object-contain opacity-[0.08] dark:opacity-[0.10] dark:brightness-0 dark:invert"
-      />
-      <div className="pointer-events-none absolute -right-12 -top-12 w-48 h-48 rounded-full bg-[#009FE3]/15 blur-2xl dark:bg-[#009FE3]/20" />
+        {/* Subtle CMC logo watermark on right edge */}
+        <img
+          src="/brand/cmc-icon.png"
+          alt=""
+          className="select-none absolute -right-3 -bottom-5 w-28 h-28 object-contain opacity-[0.08] dark:opacity-[0.10] dark:brightness-0 dark:invert"
+        />
+        <div className="absolute -right-12 -top-12 w-48 h-48 rounded-full bg-[#009FE3]/15 blur-2xl dark:bg-[#009FE3]/20" />
+      </div>
 
       <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5 min-w-0">
@@ -598,68 +597,6 @@ export function PageBannerHeader({
           </div>
         </div>
         {actions && <div className="flex items-center gap-2 flex-wrap flex-shrink-0">{actions}</div>}
-      </div>
-    </div>
-  );
-}
-
-/**
- * cmcu.edu.vn-inspired 4-Tile Quick Portal Strip placed below Hero banners.
- */
-export function CmcQuickPortalStrip({ heading = null, items = [] }) {
-  const { tr } = useLanguage();
-  if (!items.length) return null;
-
-  return (
-    <div className="space-y-2.5">
-      {heading && (
-        <div className="flex items-center justify-between gap-2 px-0.5">
-          <div className="flex items-center gap-2">
-            <span className="w-1 h-4 rounded-full bg-gradient-to-b from-[#009FE3] to-[#0055B8]" />
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#002B5C] dark:text-slate-200">
-              {heading}
-            </h2>
-          </div>
-          <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 hidden sm:inline">
-            {tr('Truy cập nhanh · 1 chạm', 'Quick access · 1 click')}
-          </span>
-        </div>
-      )}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        {items.map((item) => {
-          const accent = item.accent || 'from-[#0055B8] to-[#009FE3]';
-          const Wrapper = item.href ? 'a' : 'button';
-          return (
-            <Wrapper
-              key={item.title}
-              type={item.href ? undefined : 'button'}
-              href={item.href || undefined}
-              target={item.href ? '_blank' : undefined}
-              rel={item.href ? 'noreferrer' : undefined}
-              onClick={item.onClick}
-              className="group relative overflow-hidden rounded-2xl bg-white dark:bg-[#0B1628] border border-slate-200/90 dark:border-[#182A46] hover:border-[#009FE3] dark:hover:border-[#36B3FF] p-3.5 text-left shadow-sm hover:shadow-lg hover:shadow-[#0055B8]/10 hover:-translate-y-0.5 transition-all duration-200 flex items-start gap-3"
-            >
-              <div
-                className={`w-10 h-10 rounded-xl bg-gradient-to-br ${accent} text-white flex items-center justify-center shadow-sm flex-shrink-0 transition-transform duration-300 group-hover:scale-105`}
-              >
-                {item.icon}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-extrabold text-[#002B5C] dark:text-slate-100 group-hover:text-[#0055B8] dark:group-hover:text-[#56C8FF] transition-colors truncate">
-                    {item.title}
-                  </span>
-                  <span className="text-xs font-bold text-[#009FE3] transition-transform duration-200 group-hover:translate-x-0.5 flex-shrink-0">
-                    {item.href ? '↗' : '→'}
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug line-clamp-2">
-                  {item.desc}
-                </p>
-              </div>
-            </Wrapper>
-          );
-        })}
       </div>
     </div>
   );

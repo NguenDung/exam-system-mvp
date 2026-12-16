@@ -1,47 +1,124 @@
 import { useState, useMemo, useRef } from 'react';
 import { useLanguage } from '../contexts/useLanguage';
 import Spinner from './Spinner';
+import QuestionMediaView from './QuestionMediaView';
 import {
-  OPTION_LABELS,
   getDifficultyOptions,
   getDifficultyMeta,
+  getQuestionTypeMeta,
+  getVisibleOptionLabels,
+  isOptionSelected,
   previewBulkQuestionsText,
 } from '../utils/questionParser';
 
-const EXAM_SAMPLE_VI = `Câu: Thủ đô của Việt Nam là gì?
-A. Hà Nội
-B. TP. Hồ Chí Minh
-C. Đà Nẵng
-D. Cần Thơ
-Đáp án: A
+const EXAM_SAMPLE_VI = `Câu: Cổng mặc định của giao thức HTTPS là bao nhiêu?
+A. 21
+B. 80
+C. 443
+D. 8080
+Đáp án: C
+Giải thích: HTTPS chạy HTTP trên lớp mã hóa TLS/SSL tại cổng mặc định TCP 443.
 Điểm: 1
 
 ---
 
-Câu: Giao thức mạng nào dùng để truyền tải trang web an toàn (mã hóa)?
-A. FTP
-B. HTTPS
-C. SMTP
-D. Telnet
-Đáp án: B
+Câu: Những phương thức HTTP nào có tính chất lũy đẳng (Idempotent)? (Chọn nhiều đáp án)
+Loại: Nhiều đáp án
+A. GET
+B. POST
+C. PUT
+D. DELETE
+Đáp án: A, C, D
+Giải thích: GET, PUT và DELETE gọi lặp lại nhiều lần đều cho cùng trạng thái tài nguyên; riêng POST tạo tài nguyên mới mỗi lần gọi.
+Điểm: 1.5
+
+---
+
+Câu: Đúng hay Sai — JWT (JSON Web Token) có thể bị đọc nội dung Payload bằng Base64URL nếu không mã hóa thêm (JWE).
+Loại: Đúng/Sai
+A. Đúng
+B. Sai
+Đáp án: A
+Giải thích: JWT chỉ ký số để chống giả mạo (JWS), phần Payload chỉ mã hóa Base64URL nên không nên lưu mật khẩu hay dữ liệu nhạy cảm bên trong.
+Điểm: 1
+
+---
+
+Câu: Quan sát sơ đồ mô hình OSI bên dưới, giao thức TCP và UDP hoạt động ở tầng nào?
+Ảnh: /brand/q-osi-diagram.png
+A. Tầng 2 — Data Link
+B. Tầng 3 — Network
+C. Tầng 4 — Transport
+D. Tầng 7 — Application
+Đáp án: C
+Giải thích: Theo sơ đồ OSI, Tầng 4 (Transport) đảm nhiệm truyền tải đầu-cuối thông qua TCP và UDP.
+Điểm: 1
+
+---
+
+Câu: [Listening] Nghe đoạn âm thanh tín hiệu mẫu và cho biết giai điệu gồm bao nhiêu nốt nhạc liên tiếp?
+Âm thanh: /brand/q-listening-sample.wav
+A. 2 nốt
+B. 3 nốt
+C. 4 nốt (hợp âm C-E-G-C)
+D. 6 nốt
+Đáp án: C
+Giải thích: Đoạn âm thanh mẫu phát tuần tự 4 nốt hợp âm Đô trưởng (C5 - E5 - G5 - C6).
 Điểm: 1`;
 
-const EXAM_SAMPLE_EN = `Question: What is the capital of Vietnam?
-A. Hanoi
-B. Ho Chi Minh City
-C. Da Nang
-D. Can Tho
-Answer: A
+const EXAM_SAMPLE_EN = `Question: What is the default port for HTTPS?
+A. 21
+B. 80
+C. 443
+D. 8080
+Answer: C
+Explanation: HTTPS runs HTTP over TLS/SSL on default TCP port 443.
 Points: 1
 
 ---
 
-Question: Which network protocol securely transfers web pages using encryption?
-A. FTP
-B. HTTPS
-C. SMTP
-D. Telnet
-Answer: B
+Question: Which of the following HTTP methods are idempotent? (Select all that apply)
+Type: multiple
+A. GET
+B. POST
+C. PUT
+D. DELETE
+Answer: A, C, D
+Explanation: Repeated GET, PUT, and DELETE requests yield the same resource state, whereas POST is not idempotent.
+Points: 1.5
+
+---
+
+Question: True or False — A standard signed JWT payload can be decoded with Base64URL without knowing the signing secret.
+Type: true_false
+A. True
+B. False
+Answer: A
+Explanation: Standard JWTs (JWS) are signed for integrity, not encrypted, so sensitive secrets must not be placed in claims.
+Points: 1
+
+---
+
+Question: Based on the OSI diagram below, which layer do TCP and UDP operate at?
+Image: /brand/q-osi-diagram.png
+A. Layer 2 — Data Link
+B. Layer 3 — Network
+C. Layer 4 — Transport
+D. Layer 7 — Application
+Answer: C
+Explanation: Layer 4 (Transport) handles end-to-end delivery via TCP and UDP.
+Points: 1
+
+---
+
+Question: [Listening] Play the attached sample audio clip. How many ascending chime notes are heard?
+Audio: /brand/q-listening-sample.wav
+A. 2 notes
+B. 3 notes
+C. 4 notes (C-E-G-C arpeggio)
+D. 6 notes
+Answer: C
+Explanation: The sample audio plays a 4-note C major ascending chime (C5-E5-G5-C6).
 Points: 1`;
 
 const BANK_SAMPLE_VI = `Câu: Cổng mặc định của giao thức SSH là bao nhiêu?
@@ -50,21 +127,64 @@ B. 22
 C. 23
 D. 25
 Đáp án: B
+Giải thích: SSH sử dụng cổng TCP 22 mặc định để thiết lập phiên điều khiển từ xa có mã hóa.
 Điểm: 1
 Chủ đề: Mạng máy tính
 Độ khó: Dễ
 
 ---
 
-Câu: Cấu trúc dữ liệu nào hoạt động theo nguyên tắc LIFO?
-A. Queue
-B. Stack
-C. Heap
-D. Hash Table
-Đáp án: B
+Câu: Những cấu trúc dữ liệu nào sau đây hỗ trợ truy cập/tra cứu trung bình O(1) theo khóa hoặc vị trí? (Chọn nhiều đáp án)
+Loại: Nhiều đáp án
+A. Mảng (Array) truy cập theo chỉ số
+B. Danh sách liên kết đơn (Singly Linked List)
+C. Bảng băm (Hash Table)
+D. Cây tìm kiếm nhị phân chưa cân bằng
+Đáp án: A, C
+Giải thích: Mảng tính trực tiếp địa chỉ bộ nhớ O(1), còn Hash Table tra cứu trung bình O(1) nhờ hàm băm.
+Điểm: 1.5
+Chủ đề: Cấu trúc dữ liệu
+Độ khó: Trung bình
+
+---
+
+Câu: Đúng hay Sai — Hàng đợi (Queue) hoạt động theo nguyên tắc FIFO (Vào trước, Ra trước).
+Loại: Đúng/Sai
+A. Đúng
+B. Sai
+Đáp án: A
+Giải thích: Queue hoạt động theo FIFO (First-In, First-Out), ngược lại với Stack theo LIFO.
 Điểm: 1
 Chủ đề: Cấu trúc dữ liệu
-Độ khó: Trung bình`;
+Độ khó: Dễ
+
+---
+
+Câu: Dựa vào sơ đồ mô hình OSI dưới đây, Router định tuyến gói tin IP chủ yếu hoạt động ở tầng nào?
+Ảnh: /brand/q-osi-diagram.png
+A. Tầng 1 — Physical
+B. Tầng 2 — Data Link
+C. Tầng 3 — Network
+D. Tầng 5 — Session
+Đáp án: C
+Giải thích: Router xử lý địa chỉ IP và định tuyến gói tin tại Tầng 3 (Network Layer).
+Điểm: 1.5
+Chủ đề: Mạng máy tính
+Độ khó: Trung bình
+
+---
+
+Câu: [Listening] Nghe đoạn âm thanh tín hiệu mẫu dưới đây và chọn mô tả chính xác nhất:
+Âm thanh: /brand/q-listening-sample.wav
+A. Chỉ có 1 tiếng bíp kéo dài
+B. Chuỗi 4 nốt chuông tăng dần (C-E-G-C)
+C. Tiếng ồn trắng liên tục
+D. Không có tín hiệu âm thanh
+Đáp án: B
+Giải thích: Tệp WAV mẫu phát chuỗi 4 nốt hợp âm Đô trưởng tăng dần để kiểm thử trình phát Listening.
+Điểm: 2
+Chủ đề: Mạng máy tính
+Độ khó: Khó`;
 
 const BANK_SAMPLE_EN = `Question: What is the default port for the SSH protocol?
 A. 21
@@ -72,21 +192,64 @@ B. 22
 C. 23
 D. 25
 Answer: B
+Explanation: SSH listens on TCP port 22 by default for encrypted remote shell sessions.
 Points: 1
 Category: Computer Networks
 Difficulty: Easy
 
 ---
 
-Question: Which data structure operates on the LIFO principle?
-A. Queue
-B. Stack
-C. Heap
-D. Hash Table
-Answer: B
+Question: Which of the following data structures offer O(1) average lookup by index or key? (Select all that apply)
+Type: multiple
+A. Array (by index)
+B. Singly Linked List
+C. Hash Table (average case)
+D. Unbalanced Binary Search Tree
+Answer: A, C
+Explanation: Arrays compute element addresses in O(1), and Hash Tables achieve O(1) average key lookups.
+Points: 1.5
+Category: Data Structures
+Difficulty: Medium
+
+---
+
+Question: True or False — A Queue operates on the FIFO (First-In, First-Out) principle.
+Type: true_false
+A. True
+B. False
+Answer: A
+Explanation: Queues follow FIFO, whereas Stacks follow LIFO.
 Points: 1
 Category: Data Structures
-Difficulty: Medium`;
+Difficulty: Easy
+
+---
+
+Question: Looking at the OSI diagram below, which layer does an IP Router primarily operate at?
+Image: /brand/q-osi-diagram.png
+A. Layer 1 — Physical
+B. Layer 2 — Data Link
+C. Layer 3 — Network
+D. Layer 5 — Session
+Answer: C
+Explanation: Routers forward IP packets at Layer 3 (Network Layer).
+Points: 1.5
+Category: Computer Networks
+Difficulty: Medium
+
+---
+
+Question: [Listening] Listen to the sample audio clip below and select the accurate description:
+Audio: /brand/q-listening-sample.wav
+A. A single flat beep
+B. Four ascending chime notes (C-E-G-C)
+C. Continuous white noise
+D. Silent audio track
+Answer: B
+Explanation: The sample WAV plays a 4-note ascending C major chime to verify Listening audio playback.
+Points: 2
+Category: Computer Networks
+Difficulty: Hard`;
 
 export default function BulkQuestionImportModal({
   title,
@@ -351,7 +514,8 @@ export default function BulkQuestionImportModal({
                       <div>{tr('B. Đáp án 2', 'B. Option 2')}</div>
                       <div>{tr('C. Đáp án 3', 'C. Option 3')}</div>
                       <div>{tr('D. Đáp án 4', 'D. Option 4')}</div>
-                      <div className="text-emerald-700 dark:text-emerald-400 font-semibold">{tr('Đáp án: A', 'Answer: A')}</div>
+                      <div className="text-emerald-700 dark:text-emerald-400 font-semibold">{tr('Đáp án: A (hoặc A, C cho nhiều ĐA)', 'Answer: A (or A, C for multi-select)')}</div>
+                      <div className="text-sky-700 dark:text-sky-400">{tr('Giải thích: (tùy chọn)', 'Explanation: (optional)')}</div>
                     </div>
                   </div>
                 ) : preview.fatalError ? (
@@ -405,6 +569,9 @@ export default function BulkQuestionImportModal({
                                   {diffMeta.label}
                                 </span>
                               )}
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${getQuestionTypeMeta(q.question_type, lang).badgeClass}`}>
+                                {getQuestionTypeMeta(q.question_type, lang).shortLabel}
+                              </span>
                               <span className="text-[11px] text-slate-500 dark:text-slate-400">
                                 {tr(`${q.points} điểm`, `${q.points} pts`)}
                               </span>
@@ -415,9 +582,15 @@ export default function BulkQuestionImportModal({
                           </div>
                         </div>
 
+                        {q.media_url && (
+                          <div className="pl-7">
+                            <QuestionMediaView mediaUrl={q.media_url} mediaType={q.media_type} compact />
+                          </div>
+                        )}
+
                         <div className="grid grid-cols-2 gap-1.5 pl-7">
-                          {OPTION_LABELS.map((opt) => {
-                            const isCorrect = q.correct_option === opt;
+                          {getVisibleOptionLabels(q).map((opt) => {
+                            const isCorrect = isOptionSelected(q.correct_option, opt);
                             return (
                               <div
                                 key={opt}
@@ -432,6 +605,11 @@ export default function BulkQuestionImportModal({
                             );
                           })}
                         </div>
+                        {q.explanation && (
+                          <div className="pl-7 text-[11px] text-amber-800 dark:text-amber-300">
+                            <strong>{tr('Giải thích:', 'Explanation:')}</strong> {q.explanation}
+                          </div>
+                        )}
                       </div>
                     );
                   })

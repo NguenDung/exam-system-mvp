@@ -29,7 +29,11 @@ func SecurityMiddleware(maxBytes int64) gin.HandlerFunc {
 		c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
 
 		if c.Request != nil && c.Request.Body != nil {
-			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+			// Skip global JSON body cap for the dedicated multipart upload endpoint,
+			// which enforces its own strict per-purpose MaxBytesReader limits.
+			if !(c.Request.Method == http.MethodPost && c.Request.URL != nil && c.Request.URL.Path == "/api/teacher/uploads") {
+				c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+			}
 		}
 
 		c.Next()

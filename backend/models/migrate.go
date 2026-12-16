@@ -70,6 +70,35 @@ func Migrate(db *gorm.DB) error {
 	}
 
 	if err := db.Exec(`
+		UPDATE questions
+		SET question_type = 'single'
+		WHERE question_type IS NULL OR question_type = ''
+	`).Error; err != nil {
+		return fmt.Errorf("backfill questions question_type: %w", err)
+	}
+
+	if err := db.Exec(`
+		UPDATE question_bank_items
+		SET question_type = 'single'
+		WHERE question_type IS NULL OR question_type = ''
+	`).Error; err != nil {
+		return fmt.Errorf("backfill question_bank_items question_type: %w", err)
+	}
+
+	if db.Dialector.Name() == "postgres" {
+		widenStmts := []string{
+			`ALTER TABLE questions ALTER COLUMN correct_option TYPE varchar(10)`,
+			`ALTER TABLE question_bank_items ALTER COLUMN correct_option TYPE varchar(10)`,
+			`ALTER TABLE attempt_answers ALTER COLUMN chosen_option TYPE varchar(10)`,
+		}
+		for _, stmt := range widenStmts {
+			if err := db.Exec(stmt).Error; err != nil {
+				return fmt.Errorf("widen option column (%s): %w", stmt, err)
+			}
+		}
+	}
+
+	if err := db.Exec(`
 		CREATE INDEX IF NOT EXISTS idx_class_announcements_class_pin_created
 		ON class_announcements (classroom_id, is_pinned DESC, created_at DESC)
 	`).Error; err != nil {

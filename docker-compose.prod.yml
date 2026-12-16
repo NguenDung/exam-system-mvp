@@ -34,6 +34,8 @@ services:
       DB_NAME: ${POSTGRES_DB:-exam_mvp}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (>=32 chars) in .env}
       PRIMARY_TEACHER_EMAIL: ${PRIMARY_TEACHER_EMAIL:-teacher@test.com}
+      SEED_DEMO_DATASET: ${SEED_DEMO_DATASET:-false}
+      RESET_DEMO_DATA_ON_START: "false"
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:5173}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.16.0.0/12,10.0.0.0/8,127.0.0.1}
       EXAM_SAVE_GRACE_PERIOD_SECONDS: ${EXAM_SAVE_GRACE_PERIOD_SECONDS:-5}
@@ -41,6 +43,8 @@ services:
       APPEAL_WINDOW_DAYS: ${APPEAL_WINDOW_DAYS:-14}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_FORMAT: ${LOG_FORMAT:-json}
+      LOG_TO_STDOUT: ${LOG_TO_STDOUT:-false}
+      UPLOAD_DIR: ${UPLOAD_DIR:-uploads}
     security_opt:
       - no-new-privileges:true
     mem_limit: 512m

@@ -4,8 +4,14 @@ import { useLanguage } from '../../contexts/useLanguage';
 import { getServerNowMs } from '../../api/axios';
 import { studentAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
+import QuestionMediaView from '../../components/QuestionMediaView';
+import {
+  getQuestionTypeMeta,
+  getVisibleOptionLabels,
+  isOptionSelected,
+  normalizeQuestionType,
+} from '../../utils/questionParser';
 
-const OPTIONS = ['A', 'B', 'C', 'D'];
 const APPEAL_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const APPEAL_STATUS = {
   PENDING: { vi: 'Chờ xử lý', en: 'Pending', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:border dark:border-amber-800' },
@@ -182,14 +188,12 @@ function StudentDetailAppealModal({ detail, onClose, onSubmitted }) {
 export default function StudentHistoryDetailPage() {
   const { submissionId } = useParams();
   const navigate = useNavigate();
-  const { locale, tr } = useLanguage();
+  const { lang, locale, tr, resolveMessage } = useLanguage();
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showAppealModal, setShowAppealModal] = useState(false);
   const [appealNotice, setAppealNotice] = useState('');
-
-  const resolveMessage = (msg) => (msg && typeof msg === 'object' ? tr(msg.vi, msg.en) : msg);
 
   const loadDetail = useCallback(async () => {
     setLoading(true);
@@ -340,6 +344,9 @@ export default function StudentHistoryDetailPage() {
           <div className="space-y-4">
             {detail.answers.map((answer, index) => {
               const canReveal = showCorrectAnswers && answer.correct_option !== undefined && answer.is_correct !== undefined;
+              const qType = normalizeQuestionType(answer.question_type);
+              const typeMeta = getQuestionTypeMeta(qType, lang);
+              const visibleOptions = getVisibleOptionLabels(qType);
               return (
               <article
                 key={answer.question_id}
@@ -352,13 +359,20 @@ export default function StudentHistoryDetailPage() {
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="font-semibold text-slate-900 dark:text-slate-100 text-sm sm:text-base">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-slate-900 dark:text-slate-100 text-sm sm:text-base whitespace-pre-wrap">
                       {tr('Câu', 'Question')} {index + 1}: {answer.prompt}
                     </p>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                      {tr('Trọng số:', 'Weight:')} {answer.points} {tr('điểm', 'pts')}
-                    </p>
+                    <div className="mt-1 flex items-center gap-2 flex-wrap">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                        {tr('Trọng số:', 'Weight:')} {answer.points} {tr('điểm', 'pts')}
+                      </span>
+                      {qType !== 'single' && (
+                        <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${typeMeta.badgeClass}`}>
+                          {typeMeta.label}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   {canReveal ? (
                     <span
@@ -376,10 +390,18 @@ export default function StudentHistoryDetailPage() {
                     </span>
                   )}
                 </div>
+                {answer.media_url && (
+                  <QuestionMediaView
+                    mediaUrl={answer.media_url}
+                    mediaType={answer.media_type}
+                    compact
+                    className="mt-3"
+                  />
+                )}
                 <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                  {OPTIONS.map((option) => {
-                    const isCorrect = canReveal && answer.correct_option === option;
-                    const isChosen = answer.chosen_option === option;
+                  {visibleOptions.map((option) => {
+                    const isCorrect = canReveal && isOptionSelected(answer.correct_option, option);
+                    const isChosen = isOptionSelected(answer.chosen_option, option);
                     return (
                       <div
                         key={option}
@@ -409,6 +431,14 @@ export default function StudentHistoryDetailPage() {
                     );
                   })}
                 </div>
+                {canReveal && answer.explanation && (
+                  <div className="mt-3 rounded-lg border border-sky-200 dark:border-sky-800/70 bg-sky-50/70 dark:bg-sky-950/30 px-3 py-2 text-xs text-sky-950 dark:text-sky-200 leading-relaxed">
+                    <span className="font-bold text-sky-800 dark:text-sky-300 mr-1.5">
+                      {tr('Giải thích đáp án:', 'Explanation:')}
+                    </span>
+                    <span className="whitespace-pre-wrap">{answer.explanation}</span>
+                  </div>
+                )}
                 <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-600 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-2">
                   <span>
                     {tr('Bạn đã chọn:', 'Your answer:')}{' '}

@@ -2,45 +2,65 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { teacherAPI, fetchAllPages } from '../../api/endpoints';
 import { useLanguage } from '../../contexts/useLanguage';
+import { useToast } from '../../hooks/useToast';
 import Spinner from '../../components/Spinner';
+import ToastBanner from '../../components/ToastBanner';
 import PaginationBar from '../../components/PaginationBar';
 import CreateExamModal from '../../components/CreateExamModal';
 import BulkQuestionImportModal from '../../components/BulkQuestionImportModal';
 import { PageBannerHeader } from '../../components/CmcBrand';
+import QuestionMediaView from '../../components/QuestionMediaView';
+import QuestionMediaUploader from '../../components/QuestionMediaUploader';
 import {
-  OPTION_LABELS,
   getDifficultyOptions,
   getDifficultyMeta,
+  getQuestionTypeOptions,
+  getQuestionTypeMeta,
+  getVisibleOptionLabels,
+  isOptionSelected,
+  normalizeQuestionType,
+  toggleChoiceValue,
   formatQuestionsAsJSON,
 } from '../../utils/questionParser';
 
 const EMPTY_ITEM = {
   category: '',
   difficulty: 'medium',
+  question_type: 'single',
   prompt: '',
   option_a: '',
   option_b: '',
   option_c: '',
   option_d: '',
   correct_option: 'A',
+  explanation: '',
+  media_url: '',
+  media_type: '',
   points: 1,
+  is_shared: false,
 };
 
 function BankItemModal({ item = null, categories = [], onSave, onClose, saving }) {
   const { lang, tr } = useLanguage();
   const difficultyOptions = useMemo(() => getDifficultyOptions(lang), [lang]);
+  const questionTypeOptions = useMemo(() => getQuestionTypeOptions(lang), [lang]);
   const [form, setForm] = useState(() =>
     item
       ? {
           category: item.category || '',
           difficulty: item.difficulty || 'medium',
+          question_type: normalizeQuestionType(item.question_type),
           prompt: item.prompt || '',
           option_a: item.option_a || '',
           option_b: item.option_b || '',
           option_c: item.option_c || '',
           option_d: item.option_d || '',
           correct_option: item.correct_option || 'A',
+          explanation: item.explanation || '',
+          media_url: item.media_url || '',
+          media_type: item.media_type || '',
           points: item.points || 1,
+          is_shared: Boolean(item.is_shared),
         }
       : EMPTY_ITEM
   );
@@ -48,14 +68,47 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
 
   const set = (key) => (e) => setForm((prev) => ({ ...prev, [key]: e.target.value }));
 
+  const handleTypeChange = (nextType) => {
+    setForm((prev) => {
+      const next = { ...prev, question_type: nextType };
+      if (nextType === 'true_false') {
+        if (!prev.option_a.trim()) next.option_a = tr('Đúng', 'True');
+        if (!prev.option_b.trim()) next.option_b = tr('Sai', 'False');
+        next.option_c = '';
+        next.option_d = '';
+        const first = prev.correct_option?.split(',')[0]?.trim();
+        next.correct_option = first === 'B' ? 'B' : 'A';
+      } else if (nextType === 'single') {
+        const first = prev.correct_option?.split(',')[0]?.trim();
+        next.correct_option = ['A', 'B', 'C', 'D'].includes(first) ? first : 'A';
+      }
+      return next;
+    });
+  };
+
+  const handleToggleCorrect = (opt) => {
+    setForm((prev) => {
+      const nextVal = toggleChoiceValue(prev.correct_option, opt, prev.question_type);
+      return { ...prev, correct_option: nextVal || opt };
+    });
+  };
+
+  const visibleOpts = getVisibleOptionLabels(form.question_type);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!form.correct_option) {
+      setError(tr('Vui lòng chọn ít nhất một đáp án đúng.', 'Please select at least one correct answer.'));
+      return;
+    }
     setError('');
     try {
       await onSave({
         ...form,
         category: form.category.trim(),
+        explanation: form.explanation.trim(),
         points: parseFloat(form.points) || 1,
+        is_shared: Boolean(form.is_shared),
       });
     } catch (err) {
       setError(err.response?.data?.error || err.message || tr('Lưu câu hỏi không thành công', 'Failed to save question'));
@@ -77,7 +130,21 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="label">{tr('Loại câu hỏi', 'Question Type')}</label>
+              <select
+                value={form.question_type}
+                onChange={(e) => handleTypeChange(e.target.value)}
+                className="input"
+              >
+                {questionTypeOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div>
               <label className="label">{tr('Môn học / Chủ đề', 'Subject / Category')}</label>
               <input
@@ -85,7 +152,7 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
                 value={form.category}
                 onChange={set('category')}
                 className="input"
-                placeholder={tr('VD: Mạng máy tính, Cơ sở dữ liệu...', 'e.g. Computer Networks, Databases...')}
+                placeholder={tr('VD: Mạng máy tính, CSDL...', 'e.g. Networks, Databases...')}
               />
               <datalist id="question-bank-categories">
                 {categories.map((cat) => (
@@ -117,46 +184,67 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
             />
           </div>
 
+          <QuestionMediaUploader
+            mediaUrl={form.media_url}
+            mediaType={form.media_type}
+            onChange={({ media_url, media_type }) =>
+              setForm((prev) => ({ ...prev, media_url, media_type }))
+            }
+            disabled={saving}
+          />
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {['a', 'b', 'c', 'd'].map((opt) => (
-              <div key={opt}>
-                <label className="label">{tr(`Đáp án ${opt.toUpperCase()} *`, `Option ${opt.toUpperCase()} *`)}</label>
-                <input
-                  value={form[`option_${opt}`]}
-                  onChange={set(`option_${opt}`)}
-                  className="input"
-                  placeholder={tr(`Nội dung đáp án ${opt.toUpperCase()}`, `Option ${opt.toUpperCase()} text`)}
-                  required
-                />
-              </div>
-            ))}
+            {visibleOpts.map((opt) => {
+              const key = `option_${opt.toLowerCase()}`;
+              return (
+                <div key={opt}>
+                  <label className="label">{tr(`Đáp án ${opt} *`, `Option ${opt} *`)}</label>
+                  <input
+                    value={form[key]}
+                    onChange={set(key)}
+                    className="input"
+                    placeholder={tr(`Nội dung đáp án ${opt}`, `Option ${opt} text`)}
+                    required
+                  />
+                </div>
+              );
+            })}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
             <div>
-              <label className="label">{tr('Đáp án đúng *', 'Correct Answer *')}</label>
+              <label className="label">
+                {form.question_type === 'multiple'
+                  ? tr('Các đáp án đúng * (chọn 1 hoặc nhiều)', 'Correct Answers * (select 1+)')
+                  : tr('Đáp án đúng *', 'Correct Answer *')}
+              </label>
               <div className="flex gap-2">
-                {OPTION_LABELS.map((opt) => (
-                  <label
-                    key={opt}
-                    className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded-lg border text-sm font-semibold transition-all ${
-                      form.correct_option === opt
-                        ? 'border-[#0055B8] bg-[#EBF5FF] text-[#0055B8] dark:bg-[#0055B8]/30 dark:text-[#56C8FF] dark:border-[#36B3FF]'
-                        : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="bank_correct_option"
-                      value={opt}
-                      checked={form.correct_option === opt}
-                      onChange={set('correct_option')}
-                      className="sr-only"
-                    />
-                    {opt}
-                  </label>
-                ))}
+                {visibleOpts.map((opt) => {
+                  const selected = isOptionSelected(form.correct_option, opt);
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => handleToggleCorrect(opt)}
+                      className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded-lg border text-sm font-semibold transition-all ${
+                        selected
+                          ? 'border-[#0055B8] bg-[#EBF5FF] text-[#0055B8] dark:bg-[#0055B8]/30 dark:text-[#56C8FF] dark:border-[#36B3FF]'
+                          : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400'
+                      }`}
+                    >
+                      {form.question_type === 'multiple' && (
+                        <span className="text-xs">{selected ? '☑' : '☐'}</span>
+                      )}
+                      {opt}
+                    </button>
+                  );
+                })}
               </div>
+              {form.question_type === 'multiple' && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  {tr('Chấm đúng tuyệt đối (All-or-Nothing): sinh viên phải chọn đủ và đúng tất cả đáp án.', 'All-or-Nothing grading: students must select the exact set of answers.')}
+                </p>
+              )}
             </div>
             <div>
               <label className="label">{tr('Điểm mặc định', 'Default Points')}</label>
@@ -172,6 +260,42 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
               />
             </div>
           </div>
+
+          <div>
+            <label className="label">
+              {tr('Giải thích đáp án (tùy chọn)', 'Answer Explanation (optional)')}
+            </label>
+            <textarea
+              value={form.explanation}
+              onChange={set('explanation')}
+              className="input resize-none"
+              rows={2}
+              placeholder={tr(
+                'Giải thích vì sao đáp án đúng (chỉ hiển thị cho sinh viên sau khi kết thúc kỳ thi)...',
+                'Explain why the answer is correct (only shown to students after the exam closes)...'
+              )}
+            />
+          </div>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(form.is_shared)}
+              onChange={(e) => setForm((prev) => ({ ...prev, is_shared: e.target.checked }))}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0055B8] focus:ring-[#009FE3]"
+            />
+            <span className="text-xs leading-relaxed">
+              <strong className="block text-slate-900 dark:text-slate-100">
+                {tr('Chia sẻ câu hỏi này cho giảng viên cùng Khoa', 'Share this question with Faculty colleagues')}
+              </strong>
+              <span className="text-slate-500 dark:text-slate-400">
+                {tr(
+                  'Đồng nghiệp cùng Khoa có thể tham khảo và chép sang đề nháp của họ (chỉ xem/sao chép, không thể sửa hay xóa câu gốc của bạn).',
+                  'Colleagues in your Faculty can copy this question into their draft exams (read-only; only you can edit or delete it).'
+                )}
+              </span>
+            </span>
+          </label>
 
           {error && (
             <div className="rounded bg-red-50 dark:bg-rose-950/40 p-3 text-xs text-red-700 dark:text-rose-300 border border-red-200 dark:border-rose-800">
@@ -348,7 +472,7 @@ function AddToDraftExamModal({ selectedIds, onAdded, onSwitchToCreateNew, onClos
   );
 }
 
-function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDelete }) {
+function BankQuestionCard({ item, index, checked, isDepartmentView, togglingShare, onToggleSelect, onToggleShare, onEdit, onDelete }) {
   const { lang, tr } = useLanguage();
   const [confirming, setConfirming] = useState(false);
   const diffMeta = getDifficultyMeta(item.difficulty, lang);
@@ -388,6 +512,19 @@ function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDele
             <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${diffMeta.badgeClass}`}>
               {diffMeta.label}
             </span>
+            <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${getQuestionTypeMeta(item.question_type, lang).badgeClass}`}>
+              {getQuestionTypeMeta(item.question_type, lang).label}
+            </span>
+            {isDepartmentView && item.owner_name && (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 text-teal-700 border border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800">
+                {tr(`GV: ${item.owner_name}`, `By: ${item.owner_name}`)}
+              </span>
+            )}
+            {!isDepartmentView && item.is_shared && (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 text-teal-700 border border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800">
+                {tr('Chia sẻ Khoa', 'Shared w/ Faculty')}
+              </span>
+            )}
             <span className="text-xs text-slate-500 dark:text-slate-400">
               {tr('Điểm mặc định:', 'Default points:')} <strong className="text-slate-700 dark:text-slate-200">{item.points}</strong>
             </span>
@@ -395,9 +532,15 @@ function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDele
 
           <p className="font-semibold text-slate-900 dark:text-slate-100 mb-3 whitespace-pre-wrap leading-relaxed">{item.prompt}</p>
 
+          {item.media_url && (
+            <div className="mb-3" onClick={(e) => e.stopPropagation()}>
+              <QuestionMediaView mediaUrl={item.media_url} mediaType={item.media_type} compact />
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {OPTION_LABELS.map((opt) => {
-              const isCorrect = item.correct_option === opt;
+            {getVisibleOptionLabels(item).map((opt) => {
+              const isCorrect = isOptionSelected(item.correct_option, opt);
               return (
                 <div
                   key={opt}
@@ -426,35 +569,59 @@ function BankQuestionCard({ item, index, checked, onToggleSelect, onEdit, onDele
               );
             })}
           </div>
-        </div>
-
-        <div className="flex items-center gap-2 flex-shrink-0">
-          <button
-            type="button"
-            onClick={() => onEdit(item)}
-            className="btn-secondary btn-sm"
-          >
-            {tr('Sửa', 'Edit')}
-          </button>
-          {confirming ? (
-            <div className="flex gap-1.5">
-              <button type="button" onClick={() => onDelete(item.id)} className="btn-danger btn-sm">
-                {tr('Xác nhận', 'Confirm')}
-              </button>
-              <button type="button" onClick={() => setConfirming(false)} className="btn-secondary btn-sm">
-                {tr('Hủy', 'Cancel')}
-              </button>
+          {item.explanation && (
+            <div className="mt-2.5 px-3 py-2 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200">
+              <strong>{tr('Giải thích:', 'Explanation:')}</strong> {item.explanation}
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirming(true)}
-              className="btn-danger-outline btn-sm"
-            >
-              {tr('Xóa', 'Delete')}
-            </button>
           )}
         </div>
+
+        {!isDepartmentView && (
+          <div className="flex items-center gap-2 flex-shrink-0 flex-wrap justify-end">
+            <button
+              type="button"
+              disabled={togglingShare}
+              onClick={() => onToggleShare(item)}
+              title={
+                item.is_shared
+                  ? tr('Bấm để chuyển về riêng tư (chỉ mình bạn thấy)', 'Click to make private (only visible to you)')
+                  : tr('Bấm để chia sẻ câu hỏi này cho giảng viên cùng Khoa', 'Click to share with Faculty colleagues')
+              }
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors disabled:opacity-60 ${
+                item.is_shared
+                  ? 'border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-300'
+                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300'
+              }`}
+            >
+              {item.is_shared ? tr('Đang chia sẻ', 'Shared') : tr('Chia sẻ Khoa', 'Share')}
+            </button>
+            <button
+              type="button"
+              onClick={() => onEdit(item)}
+              className="btn-secondary btn-sm"
+            >
+              {tr('Sửa', 'Edit')}
+            </button>
+            {confirming ? (
+              <div className="flex gap-1.5">
+                <button type="button" onClick={() => onDelete(item.id)} className="btn-danger btn-sm">
+                  {tr('Xác nhận', 'Confirm')}
+                </button>
+                <button type="button" onClick={() => setConfirming(false)} className="btn-secondary btn-sm">
+                  {tr('Hủy', 'Cancel')}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirming(true)}
+                className="btn-danger-outline btn-sm"
+              >
+                {tr('Xóa', 'Delete')}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -466,6 +633,9 @@ export default function TeacherQuestionBankPage() {
   const difficultyOptions = useMemo(() => getDifficultyOptions(lang), [lang]);
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [scope, setScope] = useState('mine'); // 'mine' | 'department'
+  const [department, setDepartment] = useState('');
+  const [togglingShareId, setTogglingShareId] = useState(null);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, page_size: 20, total: 0, total_pages: 1 });
   const [searchInput, setSearchInput] = useState('');
@@ -486,12 +656,7 @@ export default function TeacherQuestionBankPage() {
   const [showAddToDraftModal, setShowAddToDraftModal] = useState(false);
   const [showCreateExamFromBankModal, setShowCreateExamFromBankModal] = useState(false);
 
-  const [toast, setToast] = useState(null);
-
-  const showToast = useCallback((msg, type = 'success', action = null) => {
-    setToast({ msg, type, action });
-    setTimeout(() => setToast(null), action ? 6000 : 3500);
-  }, []);
+  const { toast, showToast } = useToast(3500);
 
   useEffect(() => {
     if (!showToolsMenu) return undefined;
@@ -512,36 +677,66 @@ export default function TeacherQuestionBankPage() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  const fetchBank = useCallback(async (targetPage = page) => {
+  const fetchBank = useCallback(async (targetPage = page, targetScope = scope) => {
     setLoading(true);
     setFetchError('');
     try {
-      const params = { page: targetPage, page_size: 20 };
+      const params = { page: targetPage, page_size: 20, scope: targetScope };
       if (appliedQuery) params.q = appliedQuery;
       if (selectedCategory) params.category = selectedCategory;
       if (selectedDifficulty) params.difficulty = selectedDifficulty;
       const { data } = await teacherAPI.listQuestionBank(params);
       setItems(data.items || []);
       setCategories(data.categories || []);
+      setDepartment(data.department || '');
       setPagination(data.pagination || { page: targetPage, page_size: 20, total: (data.items || []).length, total_pages: 1 });
     } catch (err) {
       setFetchError(err.response?.data?.error || tr('Không thể tải Kho câu hỏi.', 'Unable to load the Question Bank.'));
     } finally {
       setLoading(false);
     }
-  }, [page, appliedQuery, selectedCategory, selectedDifficulty, tr]);
+  }, [page, scope, appliedQuery, selectedCategory, selectedDifficulty, tr]);
 
   useEffect(() => {
     let active = true;
     Promise.resolve().then(() => {
       if (active) {
-        fetchBank(page);
+        fetchBank(page, scope);
       }
     });
     return () => {
       active = false;
     };
-  }, [fetchBank, page]);
+  }, [fetchBank, page, scope]);
+
+  const handleSwitchScope = (nextScope) => {
+    if (nextScope === scope) return;
+    setScope(nextScope);
+    setPage(1);
+    setSelectedCategory('');
+    setSelectedDifficulty('');
+    setSearchInput('');
+    setAppliedQuery('');
+  };
+
+  const handleToggleShare = async (item) => {
+    setTogglingShareId(item.id);
+    try {
+      const { data } = await teacherAPI.setQuestionBankItemShared(item.id, !item.is_shared);
+      const updated = data.item;
+      setItems((prev) => prev.map((it) => (it.id === updated.id ? { ...it, is_shared: updated.is_shared } : it)));
+      showToast(
+        data.message ||
+          (updated.is_shared
+            ? tr('Đã bật chia sẻ câu hỏi cho giảng viên cùng Khoa.', 'Shared question with Faculty colleagues.')
+            : tr('Đã chuyển câu hỏi về kho cá nhân.', 'Question set back to private.'))
+      );
+    } catch (err) {
+      showToast(err.response?.data?.error || tr('Không thể cập nhật trạng thái chia sẻ.', 'Unable to update sharing status.'), 'error');
+    } finally {
+      setTogglingShareId(null);
+    }
+  };
 
   const toggleSelect = (id) => {
     setSelectedIds((prev) => {
@@ -640,27 +835,11 @@ export default function TeacherQuestionBankPage() {
   const selectedArray = Array.from(selectedIds);
   const allCurrentPageSelected = items.length > 0 && items.every((i) => selectedIds.has(i.id));
   const hasFilters = Boolean(searchInput || selectedCategory || selectedDifficulty);
+  const isDepartmentScope = scope === 'department';
 
   return (
     <div className={selectedIds.size > 0 ? 'pb-24' : ''}>
-      {toast && (
-        <div
-          className={`fixed top-4 right-4 z-[60] px-4 py-3 rounded-lg shadow-lg text-white text-sm font-medium flex items-center gap-3 ${
-            toast.type === 'error' ? 'bg-red-700' : 'bg-emerald-700'
-          }`}
-        >
-          <span>{toast.msg}</span>
-          {toast.action && (
-            <button
-              type="button"
-              onClick={toast.action.onClick}
-              className="underline font-bold text-white hover:text-emerald-100 whitespace-nowrap"
-            >
-              {toast.action.label}
-            </button>
-          )}
-        </div>
-      )}
+      <ToastBanner toast={toast} />
 
       <div className="mb-5">
         <PageBannerHeader
@@ -695,7 +874,7 @@ export default function TeacherQuestionBankPage() {
                     ⋯
                   </button>
                   {showToolsMenu && (
-                    <div className="absolute right-0 mt-1.5 w-64 rounded-xl bg-white dark:bg-[#0B1628] border border-slate-200 dark:border-[#182A46] shadow-xl py-1.5 z-30 text-xs">
+                    <div className="absolute right-0 mt-1.5 w-64 rounded-xl bg-white dark:bg-[#0B1628] border border-slate-200 dark:border-[#182A46] shadow-2xl py-1.5 z-50 text-xs">
                       <button
                         type="button"
                         onClick={() => {
@@ -715,8 +894,54 @@ export default function TeacherQuestionBankPage() {
         />
       </div>
 
-      {/* Live Filters + Category Quick Chips */}
+      {/* Scope Switcher + Live Filters + Category Quick Chips */}
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 mb-4 space-y-3 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+          <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 gap-1">
+            <button
+              type="button"
+              onClick={() => handleSwitchScope('mine')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                !isDepartmentScope
+                  ? 'bg-white dark:bg-[#0055B8] text-[#0055B8] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              {tr('Kho cá nhân của tôi', 'My Personal Bank')}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchScope('department')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                isDepartmentScope
+                  ? 'bg-white dark:bg-[#0055B8] text-[#0055B8] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              {tr('Kho chung cùng Khoa', 'Faculty Shared Bank')}
+            </button>
+          </div>
+          {department && (
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-50 text-[#0055B8] border border-[#CBE6FF] dark:bg-[#0E2444] dark:text-[#7CC9FF] dark:border-[#1E3B68]">
+              {department}
+            </span>
+          )}
+        </div>
+
+        {isDepartmentScope && (
+          <div className="rounded-xl bg-sky-50/70 dark:bg-[#0E203C] border border-sky-200/80 dark:border-[#1B355B] px-3.5 py-2.5 text-xs text-sky-900 dark:text-sky-200">
+            {department
+              ? tr(
+                  `Câu hỏi được chia sẻ từ đồng nghiệp thuộc ${department}. Bạn có thể tích chọn nhiều câu để đưa vào đề nháp hoặc tạo đề mới (chế độ chỉ đọc — không ảnh hưởng bản gốc của đồng nghiệp).`,
+                  `Questions shared by colleagues in ${department}. Select any items to insert into a draft or create a new exam (read-only borrowing).`
+                )
+              : tr(
+                  'Bạn chưa thiết lập Khoa / Bộ môn trong Hồ sơ cá nhân nên chưa thể xem Kho chung cùng Khoa.',
+                  'Set your Faculty / Department in your Profile to browse the Faculty Shared Bank.'
+                )}
+          </div>
+        )}
+
         <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
           <div className="relative flex-1">
             <svg
@@ -853,21 +1078,38 @@ export default function TeacherQuestionBankPage() {
           <p className="text-slate-600 dark:text-slate-300 font-medium">
             {appliedQuery || selectedCategory || selectedDifficulty
               ? tr('Không tìm thấy câu hỏi nào khớp bộ lọc.', 'No questions match your filters.')
-              : tr('Kho câu hỏi của bạn chưa có câu hỏi nào.', 'Your Question Bank does not have any questions yet.')}
+              : isDepartmentScope
+                ? department
+                  ? tr(`Chưa có đồng nghiệp nào trong ${department} chia sẻ câu hỏi.`, `No colleagues in ${department} have shared questions yet.`)
+                  : tr('Chưa thiết lập Khoa / Bộ môn trong hồ sơ.', 'Faculty not configured in your profile.')
+                : tr('Kho câu hỏi của bạn chưa có câu hỏi nào.', 'Your Question Bank does not have any questions yet.')}
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-            {tr(
-              'Bạn có thể thêm câu hỏi trực tiếp tại đây, dán nhanh nhiều câu, hoặc mở bất kỳ đề thi nào rồi bấm "Lưu vào Kho".',
-              'Add questions directly here, bulk paste them, or open any exam and click "Save to Bank".'
-            )}
+            {isDepartmentScope
+              ? tr(
+                  'Chỉ các câu hỏi được đồng nghiệp cùng Khoa chủ động bật "Chia sẻ Khoa" mới hiển thị ở đây.',
+                  'Only questions explicitly shared by colleagues in your Faculty appear here.'
+                )
+              : tr(
+                  'Bạn có thể thêm câu hỏi trực tiếp tại đây, dán nhanh nhiều câu, hoặc khi Xuất bản bất kỳ đề thi nào câu hỏi mới sẽ tự động được lưu vào Kho.',
+                  'Add questions here, bulk paste them, or simply publish any exam — new questions are automatically saved to your bank.'
+                )}
           </p>
           <div className="flex justify-center gap-2 pt-2">
-            <button type="button" onClick={() => setShowBulkModal(true)} className="btn-secondary btn-sm">
-              {tr('Dán nhanh nhiều câu', 'Bulk Paste')}
-            </button>
-            <button type="button" onClick={() => setShowCreateModal(true)} className="btn-primary btn-sm">
-              {tr('+ Thêm câu hỏi đầu tiên', '+ Add First Question')}
-            </button>
+            {isDepartmentScope ? (
+              <button type="button" onClick={() => handleSwitchScope('mine')} className="btn-secondary btn-sm">
+                {tr('Quay về Kho cá nhân', 'Back to Personal Bank')}
+              </button>
+            ) : (
+              <>
+                <button type="button" onClick={() => setShowBulkModal(true)} className="btn-secondary btn-sm">
+                  {tr('Dán nhanh nhiều câu', 'Bulk Paste')}
+                </button>
+                <button type="button" onClick={() => setShowCreateModal(true)} className="btn-primary btn-sm">
+                  {tr('+ Thêm câu hỏi đầu tiên', '+ Add First Question')}
+                </button>
+              </>
+            )}
           </div>
         </div>
       ) : (
@@ -879,7 +1121,10 @@ export default function TeacherQuestionBankPage() {
                 item={item}
                 index={pageOffset + idx + 1}
                 checked={selectedIds.has(item.id)}
+                isDepartmentView={isDepartmentScope}
+                togglingShare={togglingShareId === item.id}
                 onToggleSelect={toggleSelect}
+                onToggleShare={handleToggleShare}
                 onEdit={(target) => setEditingItem(target)}
                 onDelete={handleDelete}
               />

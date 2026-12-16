@@ -31,6 +31,11 @@ export function LanguageProvider({ children }) {
     [lang]
   );
 
+  const resolveMessage = useCallback(
+    (msg) => (msg && typeof msg === 'object' ? (lang === 'en' ? msg.en : msg.vi) : msg),
+    [lang]
+  );
+
   const value = useMemo(
     () => ({
       lang,
@@ -40,8 +45,9 @@ export function LanguageProvider({ children }) {
       setLang,
       toggleLang,
       tr,
+      resolveMessage,
     }),
-    [lang, setLang, toggleLang, tr]
+    [lang, setLang, toggleLang, tr, resolveMessage]
   );
 
   return (

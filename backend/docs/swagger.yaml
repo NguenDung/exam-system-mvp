@@ -2,6 +2,10 @@ basePath: /
 definitions:
   dto.ActionAppealRequest:
     properties:
+      new_score:
+        maximum: 10000
+        minimum: 0
+        type: number
       response:
         maxLength: 2000
         type: string
@@ -34,6 +38,20 @@ definitions:
         type: array
     required:
     - questions
+    type: object
+  dto.AnnouncementEnvelope:
+    properties:
+      announcement:
+        $ref: '#/definitions/dto.ClassAnnouncementItem'
+      message:
+        type: string
+    type: object
+  dto.AnnouncementsListResponse:
+    properties:
+      announcements:
+        items:
+          $ref: '#/definitions/dto.ClassAnnouncementItem'
+        type: array
     type: object
   dto.AnswerInputDTO:
     properties:
@@ -112,6 +130,8 @@ definitions:
         type: integer
       question_count:
         type: integer
+      requires_password:
+        type: boolean
       score:
         type: number
       start_time:
@@ -141,6 +161,37 @@ definitions:
     required:
     - questions
     type: object
+  dto.ClassAnnouncementItem:
+    properties:
+      attachment_file_name:
+        type: string
+      attachment_file_size:
+        type: integer
+      attachment_url:
+        type: string
+      classroom_id:
+        type: integer
+      content:
+        type: string
+      created_at:
+        type: string
+      has_attachment_file:
+        type: boolean
+      id:
+        type: integer
+      is_pinned:
+        type: boolean
+      teacher_avatar_url:
+        type: string
+      teacher_id:
+        type: integer
+      teacher_name:
+        type: string
+      title:
+        type: string
+      updated_at:
+        type: string
+    type: object
   dto.ClassDetailClass:
     properties:
       code:
@@ -151,17 +202,29 @@ definitions:
         type: string
       id:
         type: integer
+      is_enrollment_locked:
+        type: boolean
       name:
         type: string
+      require_approval:
+        type: boolean
       teacher_id:
         type: integer
     type: object
   dto.ClassDetailResponse:
     properties:
+      announcements:
+        items:
+          $ref: '#/definitions/dto.ClassAnnouncementItem'
+        type: array
       class:
         $ref: '#/definitions/dto.ClassDetailClass'
       exams: {}
       members:
+        items:
+          $ref: '#/definitions/dto.MemberInfo'
+        type: array
+      pending_members:
         items:
           $ref: '#/definitions/dto.MemberInfo'
         type: array
@@ -182,11 +245,15 @@ definitions:
         type: string
       id:
         type: integer
+      major:
+        type: string
     type: object
   dto.ClassEnvelope:
     properties:
       class:
         $ref: '#/definitions/models.Classroom'
+      membership_status:
+        type: string
       message:
         type: string
     type: object
@@ -246,6 +313,8 @@ definitions:
     type: object
   dto.ClassListItem:
     properties:
+      announcement_count:
+        type: integer
       code:
         type: string
       created_at:
@@ -256,10 +325,18 @@ definitions:
         type: integer
       id:
         type: integer
+      is_enrollment_locked:
+        type: boolean
       member_count:
         type: integer
+      membership_status:
+        type: string
       name:
         type: string
+      pending_member_count:
+        type: integer
+      require_approval:
+        type: boolean
       teacher_id:
         type: integer
       teacher_name:
@@ -282,6 +359,8 @@ definitions:
     properties:
       avatar_url:
         type: string
+      cohort:
+        type: string
       department:
         type: string
       email:
@@ -290,6 +369,8 @@ definitions:
         type: string
       id:
         type: integer
+      major:
+        type: string
       student_code:
         type: string
     type: object
@@ -301,9 +382,16 @@ definitions:
         type: array
       pagination:
         $ref: '#/definitions/dto.PaginationMeta'
+      pending_classes:
+        items:
+          $ref: '#/definitions/dto.ClassListItem'
+        type: array
     type: object
   dto.CloneExamRequest:
     properties:
+      access_password:
+        maxLength: 50
+        type: string
       classroom_id:
         minimum: 0
         type: integer
@@ -318,6 +406,10 @@ definitions:
         type: integer
       end_time:
         type: string
+      is_shared:
+        type: boolean
+      shuffle_questions:
+        type: boolean
       start_time:
         type: string
       title:
@@ -336,6 +428,33 @@ definitions:
           type: integer
         maxItems: 500
         type: array
+    type: object
+  dto.CreateAnnouncementRequest:
+    properties:
+      attachment_file_name:
+        maxLength: 255
+        type: string
+      attachment_file_path:
+        maxLength: 255
+        type: string
+      attachment_file_size:
+        maximum: 20971520
+        minimum: 0
+        type: integer
+      attachment_url:
+        maxLength: 500
+        type: string
+      content:
+        maxLength: 4000
+        type: string
+      is_pinned:
+        type: boolean
+      title:
+        maxLength: 255
+        type: string
+    required:
+    - content
+    - title
     type: object
   dto.CreateAppealRequest:
     properties:
@@ -356,14 +475,21 @@ definitions:
       description:
         maxLength: 1000
         type: string
+      is_enrollment_locked:
+        type: boolean
       name:
         maxLength: 150
         type: string
+      require_approval:
+        type: boolean
     required:
     - name
     type: object
   dto.CreateExamRequest:
     properties:
+      access_password:
+        maxLength: 50
+        type: string
       classroom_id:
         type: integer
       description:
@@ -377,6 +503,10 @@ definitions:
         type: integer
       end_time:
         type: string
+      is_shared:
+        type: boolean
+      shuffle_questions:
+        type: boolean
       start_time:
         type: string
       title:
@@ -389,13 +519,25 @@ definitions:
     type: object
   dto.CreateStudentRequest:
     properties:
+      cohort:
+        maxLength: 50
+        type: string
+      department:
+        maxLength: 120
+        type: string
       email:
         maxLength: 255
         type: string
       full_name:
         maxLength: 100
         type: string
+      major:
+        maxLength: 120
+        type: string
       password:
+        type: string
+      student_code:
+        maxLength: 50
         type: string
     required:
     - email
@@ -441,8 +583,14 @@ definitions:
         type: string
       correct_option:
         type: string
+      explanation:
+        type: string
       is_correct:
         type: boolean
+      media_type:
+        type: string
+      media_url:
+        type: string
       option_a:
         type: string
       option_b:
@@ -459,6 +607,8 @@ definitions:
         type: string
       question_id:
         type: integer
+      question_type:
+        type: string
     type: object
   dto.ExamResultItem:
     properties:
@@ -497,6 +647,10 @@ definitions:
     properties:
       exam:
         $ref: '#/definitions/models.Exam'
+      question_analytics:
+        items:
+          $ref: '#/definitions/dto.QuestionAnalyticsItem'
+        type: array
       results:
         items:
           $ref: '#/definitions/dto.ExamResultItem'
@@ -558,6 +712,8 @@ definitions:
         type: integer
       question_count:
         type: integer
+      requires_password:
+        type: boolean
       score:
         type: number
       start_time:
@@ -609,6 +765,8 @@ definitions:
     type: object
   dto.ExamsListResponse:
     properties:
+      department:
+        type: string
       exams:
         items:
           $ref: '#/definitions/models.Exam'
@@ -679,6 +837,8 @@ definitions:
         type: string
       bio:
         type: string
+      cohort:
+        type: string
       department:
         type: string
       email:
@@ -688,6 +848,10 @@ definitions:
       id:
         type: integer
       joined_at:
+        type: string
+      major:
+        type: string
+      status:
         type: string
       student_code:
         type: string
@@ -721,6 +885,37 @@ definitions:
       total_pages:
         type: integer
     type: object
+  dto.QuestionAnalyticsItem:
+    properties:
+      correct_count:
+        type: integer
+      correct_option:
+        type: string
+      correct_rate:
+        type: number
+      needs_review:
+        type: boolean
+      option_counts:
+        additionalProperties:
+          type: integer
+        type: object
+      points:
+        type: number
+      prompt:
+        type: string
+      question_id:
+        type: integer
+      question_type:
+        type: string
+      sort_order:
+        type: integer
+      total_attempts:
+        type: integer
+      unanswered_count:
+        type: integer
+      wrong_count:
+        type: integer
+    type: object
   dto.QuestionBankBulkResponse:
     properties:
       count:
@@ -738,15 +933,6 @@ definitions:
         maxLength: 120
         type: string
       correct_option:
-        enum:
-        - A
-        - B
-        - C
-        - D
-        - a
-        - b
-        - c
-        - d
         type: string
       difficulty:
         enum:
@@ -756,6 +942,21 @@ definitions:
         - EASY
         - MEDIUM
         - HARD
+        type: string
+      explanation:
+        maxLength: 2000
+        type: string
+      is_shared:
+        type: boolean
+      media_type:
+        enum:
+        - image
+        - audio
+        - IMAGE
+        - AUDIO
+        type: string
+      media_url:
+        maxLength: 500
         type: string
       option_a:
         maxLength: 500
@@ -776,12 +977,17 @@ definitions:
       prompt:
         maxLength: 2000
         type: string
+      question_type:
+        enum:
+        - single
+        - multiple
+        - true_false
+        - SINGLE
+        - MULTIPLE
+        - TRUE_FALSE
+        type: string
     required:
     - correct_option
-    - option_a
-    - option_b
-    - option_c
-    - option_d
     - prompt
     type: object
   dto.QuestionBankItemEnvelope:
@@ -797,6 +1003,8 @@ definitions:
         items:
           type: string
         type: array
+      department:
+        type: string
       items:
         items:
           $ref: '#/definitions/models.QuestionBankItem'
@@ -807,15 +1015,19 @@ definitions:
   dto.QuestionDTO:
     properties:
       correct_option:
+        type: string
+      explanation:
+        maxLength: 2000
+        type: string
+      media_type:
         enum:
-        - A
-        - B
-        - C
-        - D
-        - a
-        - b
-        - c
-        - d
+        - image
+        - audio
+        - IMAGE
+        - AUDIO
+        type: string
+      media_url:
+        maxLength: 500
         type: string
       option_a:
         maxLength: 500
@@ -836,12 +1048,17 @@ definitions:
       prompt:
         maxLength: 2000
         type: string
+      question_type:
+        enum:
+        - single
+        - multiple
+        - true_false
+        - SINGLE
+        - MULTIPLE
+        - TRUE_FALSE
+        type: string
     required:
     - correct_option
-    - option_a
-    - option_b
-    - option_c
-    - option_d
     - prompt
     type: object
   dto.QuestionEnvelope:
@@ -859,6 +1076,48 @@ definitions:
         items:
           $ref: '#/definitions/models.Question'
         type: array
+    type: object
+  dto.RandomDrawQuestionsRequest:
+    properties:
+      category:
+        maxLength: 120
+        type: string
+      easy_count:
+        maximum: 200
+        minimum: 0
+        type: integer
+      hard_count:
+        maximum: 200
+        minimum: 0
+        type: integer
+      include_department_shared:
+        type: boolean
+      medium_count:
+        maximum: 200
+        minimum: 0
+        type: integer
+    type: object
+  dto.RandomDrawQuestionsResponse:
+    properties:
+      added_count:
+        type: integer
+      message:
+        type: string
+      questions:
+        items:
+          $ref: '#/definitions/models.Question'
+        type: array
+      shortages:
+        $ref: '#/definitions/dto.RandomDrawShortages'
+    type: object
+  dto.RandomDrawShortages:
+    properties:
+      easy:
+        type: integer
+      hard:
+        type: integer
+      medium:
+        type: integer
     type: object
   dto.RegisterRequest:
     properties:
@@ -928,8 +1187,16 @@ definitions:
         maxItems: 500
         type: array
     type: object
+  dto.SetShareRequest:
+    properties:
+      is_shared:
+        type: boolean
+    type: object
   dto.StartExamRequest:
     properties:
+      access_password:
+        maxLength: 100
+        type: string
       confirmed:
         example: true
         type: boolean
@@ -956,6 +1223,8 @@ definitions:
         items:
           $ref: '#/definitions/models.AttemptAnswer'
         type: array
+      shuffle_questions:
+        type: boolean
       start_time:
         type: string
     type: object
@@ -1050,6 +1319,8 @@ definitions:
         type: string
       average_score:
         type: number
+      cohort:
+        type: string
       completed_count:
         type: integer
       department:
@@ -1063,6 +1334,8 @@ definitions:
         type: object
       full_name:
         type: string
+      major:
+        type: string
       student_code:
         type: string
       student_id:
@@ -1074,8 +1347,14 @@ definitions:
         type: string
       correct_option:
         type: string
+      explanation:
+        type: string
       is_correct:
         type: boolean
+      media_type:
+        type: string
+      media_url:
+        type: string
       option_a:
         type: string
       option_b:
@@ -1092,6 +1371,8 @@ definitions:
         type: string
       question_id:
         type: integer
+      question_type:
+        type: string
       sort_order:
         type: integer
     type: object
@@ -1175,6 +1456,8 @@ definitions:
     properties:
       avatar_url:
         type: string
+      cohort:
+        type: string
       created_at:
         type: string
       department:
@@ -1187,6 +1470,8 @@ definitions:
         type: string
       id:
         type: integer
+      major:
+        type: string
       student_code:
         type: string
     type: object
@@ -1212,8 +1497,14 @@ definitions:
         type: string
       correct_option:
         type: string
+      explanation:
+        type: string
       is_correct:
         type: boolean
+      media_type:
+        type: string
+      media_url:
+        type: string
       option_a:
         type: string
       option_b:
@@ -1228,6 +1519,8 @@ definitions:
         type: string
       question_id:
         type: integer
+      question_type:
+        type: string
       sort_order:
         type: integer
     type: object
@@ -1263,6 +1556,10 @@ definitions:
         type: string
       id:
         type: integer
+      new_score:
+        type: number
+      old_score:
+        type: number
       score:
         type: number
       status:
@@ -1353,8 +1650,14 @@ definitions:
         type: string
       exam_title:
         type: string
+      explanation:
+        type: string
       id:
         type: integer
+      media_type:
+        type: string
+      media_url:
+        type: string
       option_a:
         type: string
       option_b:
@@ -1367,20 +1670,55 @@ definitions:
         type: number
       prompt:
         type: string
+      question_type:
+        type: string
       sort_order:
         type: integer
+    type: object
+  dto.UpdateAnnouncementRequest:
+    properties:
+      attachment_file_name:
+        maxLength: 255
+        type: string
+      attachment_file_path:
+        maxLength: 255
+        type: string
+      attachment_file_size:
+        maximum: 20971520
+        minimum: 0
+        type: integer
+      attachment_url:
+        maxLength: 500
+        type: string
+      clear_attachment_file:
+        type: boolean
+      content:
+        maxLength: 4000
+        type: string
+      is_pinned:
+        type: boolean
+      title:
+        maxLength: 255
+        type: string
     type: object
   dto.UpdateClassRequest:
     properties:
       description:
         maxLength: 1000
         type: string
+      is_enrollment_locked:
+        type: boolean
       name:
         maxLength: 150
         type: string
+      require_approval:
+        type: boolean
     type: object
   dto.UpdateExamRequest:
     properties:
+      access_password:
+        maxLength: 50
+        type: string
       classroom_id:
         minimum: 0
         type: integer
@@ -1395,6 +1733,10 @@ definitions:
         type: integer
       end_time:
         type: string
+      is_shared:
+        type: boolean
+      shuffle_questions:
+        type: boolean
       start_time:
         type: string
       status:
@@ -1413,11 +1755,20 @@ definitions:
       bio:
         maxLength: 500
         type: string
+      cohort:
+        maxLength: 50
+        type: string
+      current_password:
+        maxLength: 128
+        type: string
       department:
-        maxLength: 100
+        maxLength: 120
         type: string
       full_name:
         maxLength: 100
+        type: string
+      major:
+        maxLength: 120
         type: string
       password:
         type: string
@@ -1442,13 +1793,25 @@ definitions:
     type: object
   dto.UpdateStudentRequest:
     properties:
+      cohort:
+        maxLength: 50
+        type: string
+      department:
+        maxLength: 120
+        type: string
       email:
         maxLength: 255
         type: string
       full_name:
         maxLength: 100
         type: string
+      major:
+        maxLength: 120
+        type: string
       password:
+        type: string
+      student_code:
+        maxLength: 50
         type: string
     type: object
   dto.UpdateUserRoleRequest:
@@ -1467,6 +1830,8 @@ definitions:
         type: string
       bio:
         type: string
+      cohort:
+        type: string
       department:
         type: string
       email:
@@ -1477,6 +1842,8 @@ definitions:
         type: integer
       is_admin:
         type: boolean
+      major:
+        type: string
       role:
         type: string
       student_code:
@@ -1495,6 +1862,8 @@ definitions:
         type: string
       bio:
         type: string
+      cohort:
+        type: string
       created_at:
         type: string
       department:
@@ -1507,6 +1876,8 @@ definitions:
         type: integer
       is_admin:
         type: boolean
+      major:
+        type: string
       role:
         type: string
       student_code:
@@ -1561,6 +1932,10 @@ definitions:
         type: integer
       id:
         type: integer
+      new_score:
+        type: number
+      old_score:
+        type: number
       responded_at:
         type: string
       status:
@@ -1612,8 +1987,39 @@ definitions:
       target_id:
         type: integer
     type: object
+  models.ClassAnnouncement:
+    properties:
+      attachment_file_name:
+        type: string
+      attachment_file_size:
+        type: integer
+      attachment_url:
+        type: string
+      classroom_id:
+        type: integer
+      content:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: integer
+      is_pinned:
+        type: boolean
+      teacher:
+        $ref: '#/definitions/models.User'
+      teacher_id:
+        type: integer
+      title:
+        type: string
+      updated_at:
+        type: string
+    type: object
   models.Classroom:
     properties:
+      announcements:
+        items:
+          $ref: '#/definitions/models.ClassAnnouncement'
+        type: array
       code:
         type: string
       created_at:
@@ -1626,12 +2032,16 @@ definitions:
         type: array
       id:
         type: integer
+      is_enrollment_locked:
+        type: boolean
       members:
         items:
           $ref: '#/definitions/models.ClassroomMember'
         type: array
       name:
         type: string
+      require_approval:
+        type: boolean
       teacher:
         $ref: '#/definitions/models.User'
       teacher_id:
@@ -1647,6 +2057,8 @@ definitions:
         type: integer
       joined_at:
         type: string
+      status:
+        type: string
       student:
         $ref: '#/definitions/models.User'
       student_id:
@@ -1654,6 +2066,8 @@ definitions:
     type: object
   models.Exam:
     properties:
+      access_password:
+        type: string
       attempt_count:
         type: integer
       classroom_id:
@@ -1670,12 +2084,24 @@ definitions:
         type: string
       id:
         type: integer
+      is_shared:
+        type: boolean
+      owner_department:
+        type: string
+      owner_name:
+        type: string
       published_at:
         type: string
+      question_count:
+        type: integer
       questions:
         items:
           $ref: '#/definitions/models.Question'
         type: array
+      requires_password:
+        type: boolean
+      shuffle_questions:
+        type: boolean
       start_time:
         type: string
       status:
@@ -1739,8 +2165,14 @@ definitions:
         type: string
       exam_id:
         type: integer
+      explanation:
+        type: string
       id:
         type: integer
+      media_type:
+        type: string
+      media_url:
+        type: string
       option_a:
         type: string
       option_b:
@@ -1752,6 +2184,8 @@ definitions:
       points:
         type: number
       prompt:
+        type: string
+      question_type:
         type: string
       sort_order:
         type: integer
@@ -1768,8 +2202,16 @@ definitions:
         type: string
       difficulty:
         type: string
+      explanation:
+        type: string
       id:
         type: integer
+      is_shared:
+        type: boolean
+      media_type:
+        type: string
+      media_url:
+        type: string
       option_a:
         type: string
       option_b:
@@ -1778,9 +2220,15 @@ definitions:
         type: string
       option_d:
         type: string
+      owner_department:
+        type: string
+      owner_name:
+        type: string
       points:
         type: number
       prompt:
+        type: string
+      question_type:
         type: string
       teacher_id:
         type: integer
@@ -1793,6 +2241,10 @@ definitions:
         type: integer
       id:
         type: integer
+      media_type:
+        type: string
+      media_url:
+        type: string
       option_a:
         type: string
       option_b:
@@ -1805,6 +2257,8 @@ definitions:
         type: number
       prompt:
         type: string
+      question_type:
+        type: string
       sort_order:
         type: integer
     type: object
@@ -1813,6 +2267,8 @@ definitions:
       avatar_url:
         type: string
       bio:
+        type: string
+      cohort:
         type: string
       created_at:
         type: string
@@ -1826,6 +2282,8 @@ definitions:
         type: integer
       is_admin:
         type: boolean
+      major:
+        type: string
       role:
         type: string
       student_code:
@@ -1838,7 +2296,7 @@ info:
   description: REST API cho he thong thi trac nghiem truc tuyen dai hoc (Golang Gin,
     GORM, PostgreSQL/SQLite).
   title: Online Exam System API
-  version: "1.0"
+  version: "1.6"
 paths:
   /api/auth/login:
     post:
@@ -1957,6 +2415,72 @@ paths:
       summary: Xem chi tiết lớp học phần
       tags:
       - Classrooms
+  /api/classes/{id}/announcements:
+    get:
+      parameters:
+      - description: ID lớp học
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.AnnouncementsListResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Danh sách thông báo & tài liệu của lớp học phần
+      tags:
+      - Classrooms
+  /api/classes/{id}/announcements/{announcementId}/download:
+    get:
+      parameters:
+      - description: ID lớp học
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: ID thông báo
+        in: path
+        name: announcementId
+        required: true
+        type: integer
+      - description: 1 để xem trực tiếp trên trình duyệt (PDF/Ảnh)
+        in: query
+        name: inline
+        type: integer
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Tải tệp tài liệu đính kèm trong thông báo lớp học (kiểm tra quyền thành
+        viên)
+      tags:
+      - Classrooms
   /api/exams/schedule:
     get:
       produces:
@@ -1971,6 +2495,28 @@ paths:
       summary: Lấy thời khóa biểu & lịch thi phân nhóm theo thời gian
       tags:
       - Schedule
+  /api/media/{filename}:
+    get:
+      parameters:
+      - description: Tên tệp đã lưu
+        in: path
+        name: filename
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      summary: Tải hoặc phát hình ảnh/âm thanh đính kèm câu hỏi
+      tags:
+      - Media
   /api/notifications:
     get:
       parameters:
@@ -2132,6 +2678,28 @@ paths:
       security:
       - BearerAuth: []
       summary: Cập nhật hồ sơ cá nhân hoặc đổi mật khẩu
+      tags:
+      - Profile & Directory
+  /api/profile/revoke-sessions:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.MessageResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Đăng xuất tài khoản khỏi toàn bộ thiết bị
       tags:
       - Profile & Directory
   /api/student/appeals:
@@ -2909,6 +3477,111 @@ paths:
       summary: Cập nhật thông tin lớp học phần
       tags:
       - Teacher Classrooms
+  /api/teacher/classes/{id}/announcements:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID lớp học
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Nội dung thông báo
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateAnnouncementRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dto.AnnouncementEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Đăng thông báo lớp học kèm liên kết hoặc tài liệu đính kèm
+      tags:
+      - Classrooms
+  /api/teacher/classes/{id}/announcements/{announcementId}:
+    delete:
+      parameters:
+      - description: ID lớp học
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: ID thông báo
+        in: path
+        name: announcementId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.MessageResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Xóa thông báo lớp học và tệp đính kèm (nếu có)
+      tags:
+      - Classrooms
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID lớp học
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: ID thông báo
+        in: path
+        name: announcementId
+        required: true
+        type: integer
+      - description: Nội dung cập nhật
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.UpdateAnnouncementRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.AnnouncementEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Cập nhật thông báo lớp học
+      tags:
+      - Classrooms
   /api/teacher/classes/{id}/gradebook:
     get:
       parameters:
@@ -3006,6 +3679,113 @@ paths:
       summary: Xóa sinh viên khỏi lớp học phần
       tags:
       - Teacher Classrooms
+  /api/teacher/classes/{id}/members/{studentId}/approve:
+    patch:
+      parameters:
+      - description: ID lớp học
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: ID sinh viên
+        in: path
+        name: studentId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.MessageResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Phê duyệt sinh viên đang chờ tham gia lớp
+      tags:
+      - Classrooms
+  /api/teacher/classes/{id}/members/{studentId}/reject:
+    delete:
+      parameters:
+      - description: ID lớp học
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: ID sinh viên
+        in: path
+        name: studentId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.MessageResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Từ chối yêu cầu tham gia lớp của sinh viên
+      tags:
+      - Classrooms
+  /api/teacher/classes/{id}/members/approve-all:
+    post:
+      parameters:
+      - description: ID lớp học
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Phê duyệt toàn bộ sinh viên đang chờ tham gia lớp
+      tags:
+      - Classrooms
+  /api/teacher/classes/{id}/rotate-code:
+    post:
+      parameters:
+      - description: ID lớp học
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.ClassEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Đổi mã tham gia lớp học phần mới
+      tags:
+      - Classrooms
   /api/teacher/exams:
     get:
       parameters:
@@ -3017,6 +3797,10 @@ paths:
         in: query
         name: page_size
         type: integer
+      - description: 'Phạm vi: mine (mặc định) hoặc department (mẫu chia sẻ cùng Khoa)'
+        in: query
+        name: scope
+        type: string
       produces:
       - application/json
       responses:
@@ -3377,6 +4161,46 @@ paths:
         vào đề nháp
       tags:
       - Teacher Questions
+  /api/teacher/exams/{id}/questions/random-draw:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID đề thi đích (phải ở trạng thái nháp)
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Ma trận rút câu hỏi ngẫu nhiên
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.RandomDrawQuestionsRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dto.RandomDrawQuestionsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Rút câu hỏi ngẫu nhiên theo ma trận độ khó từ Kho câu hỏi vào đề nháp
+      tags:
+      - Teacher Questions
   /api/teacher/exams/{id}/questions/save-to-bank:
     post:
       consumes:
@@ -3461,6 +4285,42 @@ paths:
       summary: Xuất bảng điểm đề thi ra file CSV UTF-8 BOM
       tags:
       - Teacher Results & Audit
+  /api/teacher/exams/{id}/share:
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID đề thi
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Trạng thái chia sẻ
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.SetShareRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.ExamEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Bật hoặc tắt chia sẻ mẫu đề thi cho giảng viên cùng Khoa
+      tags:
+      - Teacher Exams
   /api/teacher/question-bank:
     get:
       parameters:
@@ -3483,6 +4343,11 @@ paths:
       - description: Lọc theo độ khó (easy|medium|hard)
         in: query
         name: difficulty
+        type: string
+      - description: 'Phạm vi: mine (mặc định), department (Kho chung cùng Khoa),
+          all'
+        in: query
+        name: scope
         type: string
       produces:
       - application/json
@@ -3592,6 +4457,46 @@ paths:
       security:
       - BearerAuth: []
       summary: Cập nhật câu hỏi trong ngân hàng câu hỏi cá nhân
+      tags:
+      - Teacher Question Bank
+  /api/teacher/question-bank/{id}/share:
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID câu hỏi trong ngân hàng
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Trạng thái chia sẻ
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.SetShareRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.QuestionBankItemEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Bật hoặc tắt chia sẻ câu hỏi trong Kho cho giảng viên cùng Khoa
       tags:
       - Teacher Question Bank
   /api/teacher/question-bank/bulk:
@@ -3873,6 +4778,45 @@ paths:
       summary: Cập nhật thông tin hoặc đặt lại mật khẩu sinh viên
       tags:
       - Teacher Users
+  /api/teacher/uploads:
+    post:
+      consumes:
+      - multipart/form-data
+      parameters:
+      - description: Tệp cần tải lên
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: 'Mục đích: question_media (mặc định) hoặc class_attachment'
+        in: formData
+        name: purpose
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/dto.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Tải tệp hình ảnh/âm thanh câu hỏi hoặc tài liệu đính kèm lớp học
+      tags:
+      - Teacher Uploads
   /api/teacher/users/{id}/role:
     patch:
       consumes:
@@ -3939,6 +4883,14 @@ paths:
       - description: Lọc theo khoa/bộ môn
         in: query
         name: department
+        type: string
+      - description: Lọc theo chuyên ngành
+        in: query
+        name: major
+        type: string
+      - description: 'Lọc theo khóa (VD: K68)'
+        in: query
+        name: cohort
         type: string
       produces:
       - application/json
