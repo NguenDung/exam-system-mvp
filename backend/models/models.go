@@ -1,6 +1,7 @@
 package models
 
 import (
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -18,6 +19,9 @@ const (
 	DifficultyEasy   = "easy"
 	DifficultyMedium = "medium"
 	DifficultyHard   = "hard"
+
+	MemberStatusApproved = "approved"
+	MemberStatusPending  = "pending"
 )
 
 type User struct {
@@ -30,6 +34,8 @@ type User struct {
 	AvatarURL          string         `gorm:"type:text" json:"avatar_url"`
 	Bio                string         `gorm:"type:text" json:"bio"`
 	Department         string         `gorm:"size:255" json:"department"`
+	Major              string         `gorm:"size:255;default:''" json:"major"`
+	Cohort             string         `gorm:"size:50;default:''" json:"cohort"`
 	StudentCode        string         `gorm:"size:50;index" json:"student_code"`
 	ActiveSessionID    string         `gorm:"size:64;default:''" json:"-"`
 	TokenVersion       uint           `gorm:"not null;default:1" json:"-"`
@@ -52,16 +58,42 @@ type Exam struct {
 	Duration    int            `gorm:"not null" json:"duration"`
 	StartTime   time.Time      `json:"start_time"`
 	EndTime     time.Time      `json:"end_time"`
-	PublishedAt *time.Time     `json:"published_at"`
-	Status       string         `gorm:"not null;default:'draft';size:20" json:"status"`
-	AttemptCount int64          `gorm:"-" json:"attempt_count"`
-	CreatedAt    time.Time      `json:"created_at"`
-	UpdatedAt   time.Time      `json:"updated_at"`
-	DeletedAt   gorm.DeletedAt `gorm:"index" json:"-"`
+	PublishedAt      *time.Time     `json:"published_at"`
+	Status           string         `gorm:"not null;default:'draft';size:20" json:"status"`
+	AccessPassword   string         `gorm:"size:100;default:''" json:"-"`
+	RequiresPassword bool           `gorm:"-" json:"requires_password"`
+	RoomPassword     string         `gorm:"-" json:"access_password,omitempty"`
+	AttemptCount     int64          `gorm:"-" json:"attempt_count"`
+	CreatedAt        time.Time      `json:"created_at"`
+	UpdatedAt        time.Time      `json:"updated_at"`
+	DeletedAt        gorm.DeletedAt `gorm:"index" json:"-"`
 
 	Teacher   User       `gorm:"foreignKey:TeacherID" json:"-"`
 	Questions []Question `gorm:"foreignKey:ExamID;constraint:OnDelete:CASCADE" json:"questions,omitempty"`
 	Appeals   []Appeal   `gorm:"foreignKey:ExamID" json:"-"`
+}
+
+// SyncPasswordFlags computes the student-safe requires_password flag without exposing the secret.
+func (e *Exam) SyncPasswordFlags() {
+	if e == nil {
+		return
+	}
+	e.RequiresPassword = strings.TrimSpace(e.AccessPassword) != ""
+}
+
+// ExposePasswordForTeacher populates RoomPassword for teacher-owned API responses only.
+func (e *Exam) ExposePasswordForTeacher() {
+	if e == nil {
+		return
+	}
+	e.SyncPasswordFlags()
+	e.RoomPassword = e.AccessPassword
+}
+
+// AfterFind keeps requires_password accurate whenever an Exam is loaded from the database.
+func (e *Exam) AfterFind(_ *gorm.DB) error {
+	e.SyncPasswordFlags()
+	return nil
 }
 
 type Question struct {
@@ -153,6 +185,8 @@ type Appeal struct {
 	Content         string     `gorm:"not null;type:text" json:"content"`
 	Status          string     `gorm:"not null;default:'PENDING';size:20;index;check:chk_appeals_status,status IN ('PENDING','REPLIED','REJECTED','RESOLVED')" json:"status"`
 	TeacherResponse *string    `gorm:"type:text" json:"teacher_response"`
+	OldScore        *float64   `gorm:"type:decimal(8,2)" json:"old_score,omitempty"`
+	NewScore        *float64   `gorm:"type:decimal(8,2)" json:"new_score,omitempty"`
 	RespondedAt     *time.Time `json:"responded_at"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
@@ -199,26 +233,45 @@ type Notification struct {
 }
 
 type Classroom struct {
-	ID          uint           `gorm:"primaryKey;autoIncrement" json:"id"`
-	Name        string         `gorm:"not null;size:255" json:"name"`
-	Code        string         `gorm:"uniqueIndex;not null;size:20" json:"code"`
-	Description string         `gorm:"type:text" json:"description"`
-	TeacherID   uint           `gorm:"not null;index" json:"teacher_id"`
-	CreatedAt   time.Time      `json:"created_at"`
-	UpdatedAt   time.Time      `json:"updated_at"`
-	DeletedAt   gorm.DeletedAt `gorm:"index" json:"-"`
+	ID                 uint           `gorm:"primaryKey;autoIncrement" json:"id"`
+	Name               string         `gorm:"not null;size:255" json:"name"`
+	Code               string         `gorm:"uniqueIndex;not null;size:20" json:"code"`
+	Description        string         `gorm:"type:text" json:"description"`
+	TeacherID          uint           `gorm:"not null;index" json:"teacher_id"`
+	IsEnrollmentLocked bool           `gorm:"not null;default:false" json:"is_enrollment_locked"`
+	RequireApproval    bool           `gorm:"not null;default:false" json:"require_approval"`
+	CreatedAt          time.Time      `json:"created_at"`
+	UpdatedAt          time.Time      `json:"updated_at"`
+	DeletedAt          gorm.DeletedAt `gorm:"index" json:"-"`
 
-	Teacher User              `gorm:"foreignKey:TeacherID" json:"teacher,omitempty"`
-	Members []ClassroomMember `gorm:"foreignKey:ClassroomID;constraint:OnDelete:CASCADE" json:"members,omitempty"`
-	Exams   []Exam            `gorm:"foreignKey:ClassroomID" json:"exams,omitempty"`
+	Teacher       User                `gorm:"foreignKey:TeacherID" json:"teacher,omitempty"`
+	Members       []ClassroomMember   `gorm:"foreignKey:ClassroomID;constraint:OnDelete:CASCADE" json:"members,omitempty"`
+	Exams         []Exam              `gorm:"foreignKey:ClassroomID" json:"exams,omitempty"`
+	Announcements []ClassAnnouncement `gorm:"foreignKey:ClassroomID;constraint:OnDelete:CASCADE" json:"announcements,omitempty"`
 }
 
 type ClassroomMember struct {
 	ID          uint      `gorm:"primaryKey;autoIncrement" json:"id"`
 	ClassroomID uint      `gorm:"not null;index" json:"classroom_id"`
 	StudentID   uint      `gorm:"not null;index" json:"student_id"`
+	Status      string    `gorm:"not null;default:'approved';size:20;index" json:"status"`
 	JoinedAt    time.Time `gorm:"not null" json:"joined_at"`
 
 	Classroom Classroom `gorm:"foreignKey:ClassroomID" json:"-"`
 	Student   User      `gorm:"foreignKey:StudentID" json:"student,omitempty"`
+}
+
+type ClassAnnouncement struct {
+	ID            uint      `gorm:"primaryKey;autoIncrement" json:"id"`
+	ClassroomID   uint      `gorm:"not null;index" json:"classroom_id"`
+	TeacherID     uint      `gorm:"not null;index" json:"teacher_id"`
+	Title         string    `gorm:"not null;size:255" json:"title"`
+	Content       string    `gorm:"not null;type:text" json:"content"`
+	AttachmentURL string    `gorm:"size:500;default:''" json:"attachment_url"`
+	IsPinned      bool      `gorm:"not null;default:false;index" json:"is_pinned"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+
+	Classroom Classroom `gorm:"foreignKey:ClassroomID" json:"-"`
+	Teacher   User      `gorm:"foreignKey:TeacherID" json:"teacher,omitempty"`
 }

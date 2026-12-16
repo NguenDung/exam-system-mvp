@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -52,12 +53,14 @@ func New(cfg *config.Config, db *gorm.DB) *Server {
 		})
 	} else {
 		var err error
+		disableStdout := !cfg.Log.ToStdout && strings.TrimSpace(cfg.Log.FilePath) != ""
 		appLogger, closeFn, err = logger.New(logger.Options{
-			Level:      cfg.Log.Level,
-			Format:     cfg.Log.Format,
-			FilePath:   cfg.Log.FilePath,
-			MaxSizeMB:  cfg.Log.MaxSizeMB,
-			MaxBackups: cfg.Log.MaxBackups,
+			Level:         cfg.Log.Level,
+			Format:        cfg.Log.Format,
+			FilePath:      cfg.Log.FilePath,
+			MaxSizeMB:     cfg.Log.MaxSizeMB,
+			MaxBackups:    cfg.Log.MaxBackups,
+			DisableStdout: disableStdout,
 		})
 		if err != nil {
 			appLogger = logger.NewFromWriter(cfg.Log.Level, cfg.Log.Format, nil)
@@ -111,6 +114,7 @@ func NewWithLogger(cfg *config.Config, db *gorm.DB, appLogger *slog.Logger) *Ser
 	httpSrv := &http.Server{
 		Addr:              ":" + cfg.Server.Port,
 		Handler:           engine,
+		ErrorLog:          slog.NewLogLogger(appLogger.Handler(), slog.LevelError),
 		ReadHeaderTimeout: cfg.Server.ReadHeaderTimeout,
 		ReadTimeout:       cfg.Server.ReadTimeout,
 		WriteTimeout:      cfg.Server.WriteTimeout,

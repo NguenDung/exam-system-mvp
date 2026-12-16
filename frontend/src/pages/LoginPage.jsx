@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { AUTH_NOTICE_KEY } from '../api/axios';
 import { authAPI } from '../api/endpoints';
 import { useAuth } from '../contexts/useAuth';
@@ -9,8 +9,7 @@ import ThemeToggle from '../components/ThemeToggle';
 import LanguageToggle from '../components/LanguageToggle';
 import { CmcFullLogo, CmcBannerCarousel, CmcAmbientEffects } from '../components/CmcBrand';
 import { CmcCampusMapModal, CmcTestimonialSlider, CmcUniversityFooter } from '../components/CmcUniversityFooter';
-import { getCmcShowcaseSlides } from '../utils/classTheme';
-import { getCmcUniversityData } from '../data/cmcUniversityInfo';
+import { getCmcUniversityData, getCmcNewsSlides } from '../data/cmcUniversityInfo';
 
 function StepGraphic({ num }) {
   if (num === '1') {
@@ -86,6 +85,7 @@ export default function LoginPage() {
   const [form, setForm] = useState({ email: '', password: '' });
   const [showPassword, setShowPassword] = useState(false);
   const [showMoreAccounts, setShowMoreAccounts] = useState(false);
+  const [demoRoleFilter, setDemoRoleFilter] = useState('all'); // 'all' | 'teacher' | 'student'
   const [mapOpen, setMapOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -93,79 +93,224 @@ export default function LoginPage() {
   const { login } = useAuth();
   const { lang, tr } = useLanguage();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const { loginSteps, trustBadges } = getCmcUniversityData(lang);
-  const showcaseSlides = getCmcShowcaseSlides(lang);
+  const newsSlides = getCmcNewsSlides(lang);
 
-  const primaryDemoAccounts = [
+  const allDemoAccounts = [
+    // 5 Giảng viên (GV001 - GV005)
     {
-      label: tr('Giảng viên 1', 'Lecturer 1'),
-      badge: tr('Admin / GV', 'Admin / Lec'),
-      hint: tr('Lớp WEB, DB · 6 đề · 18 câu kho', 'WEB, DB · 6 exams · 18 bank Qs'),
+      label: 'Nguyễn Minh Tuấn',
+      badge: tr('Admin · GV001', 'Admin · GV001'),
+      hint: tr('WEB, DB, LOAD (14 SV), HONOR (chờ duyệt)', 'WEB, DB, LOAD (14), HONOR (queue)'),
       email: 'teacher@test.com',
       password: '123456',
+      avatar: '/brand/avatar-teacher-1.jpg',
       isTeacher: true,
+      featured: true,
     },
     {
-      label: tr('Giảng viên 2', 'Lecturer 2'),
-      badge: tr('GV thường', 'Lecturer'),
-      hint: tr('Lớp SEC · Cô lập dữ liệu', 'SEC class · Data isolation'),
+      label: 'Đặng Thu Hương',
+      badge: 'GV002',
+      hint: tr('Lớp SEC2026 · Cô lập dữ liệu · Đề SEC-LIVE', 'SEC2026 · Isolation · SEC-LIVE'),
       email: 'teacher2@test.com',
       password: '123456',
+      avatar: '/brand/avatar-teacher-2.jpg',
       isTeacher: true,
+      featured: false,
     },
     {
-      label: tr('Sinh viên 1', 'Student 1'),
+      label: 'Phạm Quang Dũng',
+      badge: 'GV003',
+      hint: tr('Khoa AI · Lớp AI2026 · Đề AI-GK, AI-TEST', 'AI Faculty · AI2026 · AI-GK'),
+      email: 'teacher3@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-teacher-3.jpg',
+      isTeacher: true,
+      featured: false,
+    },
+    {
+      label: 'Trần Quốc Khánh',
+      badge: 'GV004',
+      hint: tr('SE2026 bật duyệt (3 SV chờ) · Pass SE2026', 'SE2026 approval (3 pending)'),
+      email: 'teacher4@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-teacher-4.jpg',
+      isTeacher: true,
+      featured: true,
+    },
+    {
+      label: 'Lê Thị Hồng Nhung',
+      badge: 'GV005',
+      hint: tr('OS2026 đã khóa ghi danh · Đề OS-CK + phúc khảo', 'OS2026 locked · OS-CK + appeals'),
+      email: 'teacher5@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-teacher-5.jpg',
+      isTeacher: true,
+      featured: false,
+    },
+    // 15 Sinh viên (SV2026001 - SV2026015)
+    {
+      label: 'Trần Thu Hà',
       badge: 'SV2026001',
-      hint: tr('Lớp WEB, DB · Có phúc khảo', 'WEB, DB · Has appeal'),
+      hint: tr('K68 ICT · 7 lớp · Thi STRESS-2026, WEB-PASS', 'K68 ICT · 7 classes · Live exams'),
       email: 'student@test.com',
       password: '123456',
+      avatar: '/brand/avatar-student-1.jpg',
       isTeacher: false,
+      featured: true,
     },
     {
-      label: tr('Sinh viên 2', 'Student 2'),
+      label: 'Lê Văn Minh',
       badge: 'SV2026002',
-      hint: tr('3 lớp · Cảnh báo vi phạm', '3 classes · Violation alert'),
+      hint: tr('K68 ICT · 7 lớp · Cảnh báo 2 vi phạm', 'K68 ICT · 7 classes · 2 viols'),
       email: 'student2@test.com',
       password: '123456',
+      avatar: '/brand/student-avatar-huy.jpg',
       isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Phạm Thị Lan',
+      badge: 'SV2026003',
+      hint: tr('K68 HTTT · 4 lớp · Chưa vào DB2026', 'K68 IS · 4 classes · Test join'),
+      email: 'student3@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-3.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Hoàng Quốc Bảo',
+      badge: 'SV2026004',
+      hint: tr('K68 CS · Bị đình chỉ SEC-LIVE · Phúc khảo OS', 'K68 CS · Suspended · OS appeal'),
+      email: 'student4@test.com',
+      password: '123456',
+      avatar: '/brand/student-avatar-khoi.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Vũ Ngọc Mai',
+      badge: 'SV2026005',
+      hint: tr('K69 ATTT · Tài khoản sạch · Test link mời', 'K69 CyberSec · Clean · Test join'),
+      email: 'student5@test.com',
+      password: '123456',
+      avatar: '/brand/student-avatar-linh.jpg',
+      isTeacher: false,
+      featured: true,
+    },
+    {
+      label: 'Nguyễn Đức Anh',
+      badge: 'SV2026006',
+      hint: tr('K68 ICT · 7 lớp · Điểm 10.0 DSA-CK', 'K68 ICT · 7 classes · 10.0 DSA'),
+      email: 'student6@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-6.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Đỗ Khánh Linh',
+      badge: 'SV2026007',
+      hint: tr('K69 AI · AI2026, LOAD · Chờ duyệt SE2026', 'K69 AI · Pending SE2026'),
+      email: 'student7@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-7.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Bùi Gia Huy',
+      badge: 'SV2026008',
+      hint: tr('K68 SE · 6 lớp · Phúc khảo PENDING DSA-CK', 'K68 SE · Pending DSA appeal'),
+      email: 'student8@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-8.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Ngô Phương Thảo',
+      badge: 'SV2026009',
+      hint: tr('K69 KHDL · DB2026, AI2026, LOAD2026', 'K69 DS · DB, AI, LOAD'),
+      email: 'student9@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-9.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Trương Hoàng Nam',
+      badge: 'SV2026010',
+      hint: tr('K70 ATTT · 10.0 SEC-LIVE · 3.0 DSA-CK', 'K70 CyberSec · SEC & DSA'),
+      email: 'student10@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-10.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Đinh Tuấn Kiệt',
+      badge: 'SV2026011',
+      hint: tr('K69 SE · 8 lớp · Test thi STRESS-2026', 'K69 SE · 8 classes · Load test'),
+      email: 'student11@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-11.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Nguyễn Thanh Trúc',
+      badge: 'SV2026012',
+      hint: tr('K70 AI · 4 lớp · Chờ duyệt HONOR2026', 'K70 AI · Pending HONOR2026'),
+      email: 'student12@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-12.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Phan Minh Đức',
+      badge: 'SV2026013',
+      hint: tr('K68 KTMT · 7 lớp · 10.0 OS-CK', 'K68 CE · 7 classes · 10.0 OS'),
+      email: 'student13@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-13.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Võ Thị Quỳnh Anh',
+      badge: 'SV2026014',
+      hint: tr('K70 HTTT · 5 lớp · Chờ duyệt SE2026', 'K70 IS · Pending SE2026'),
+      email: 'student14@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-14.jpg',
+      isTeacher: false,
+      featured: false,
+    },
+    {
+      label: 'Lý Quang Vinh',
+      badge: 'SV2026015',
+      hint: tr('K70 Mạng · Chờ duyệt 2 lớp (SE & HONOR)', 'K70 Net · Pending 2 classes'),
+      email: 'student15@test.com',
+      password: '123456',
+      avatar: '/brand/avatar-student-15.jpg',
+      isTeacher: false,
+      featured: false,
     },
   ];
 
-  const extraDemoAccounts = [
-    {
-      label: tr('Sinh viên 3', 'Student 3'),
-      badge: 'SV2026003',
-      hint: tr('Lớp WEB · Test vào DB2026', 'WEB class · Test join DB2026'),
-      email: 'student3@test.com',
-      password: '123456',
-      isTeacher: false,
-    },
-    {
-      label: tr('Sinh viên 4', 'Student 4'),
-      badge: 'SV2026004',
-      hint: tr('Lớp SEC · Bị đình chỉ (3 VP)', 'SEC class · Suspended (3 viol.)'),
-      email: 'student4@test.com',
-      password: '123456',
-      isTeacher: false,
-    },
-    {
-      label: tr('Sinh viên 5', 'Student 5'),
-      badge: 'SV2026005',
-      hint: tr('Sạch · Chưa tham gia lớp', 'Clean · No classes joined'),
-      email: 'student5@test.com',
-      password: '123456',
-      isTeacher: false,
-    },
-    {
-      label: tr('Sinh viên 6', 'Student 6'),
-      badge: 'SV2026006',
-      hint: tr('Lớp DB · Sổ điểm lớp', 'DB class · Class gradebook'),
-      email: 'student6@test.com',
-      password: '123456',
-      isTeacher: false,
-    },
-  ];
+  const featuredDemoAccounts = allDemoAccounts.filter((acc) => acc.featured);
+  const visibleDemoAccounts = showMoreAccounts
+    ? allDemoAccounts.filter((acc) => {
+        if (demoRoleFilter === 'teacher') return acc.isTeacher;
+        if (demoRoleFilter === 'student') return !acc.isTeacher;
+        return true;
+      })
+    : featuredDemoAccounts;
 
   const trustDetails = [
     {
@@ -207,7 +352,13 @@ export default function LoginPage() {
     try {
       const { data } = await authAPI.login(form);
       login(data.token, data.user);
-      navigate(data.user.role === 'teacher' ? '/teacher' : '/student', { replace: true });
+      const fromPath = typeof location.state?.from === 'string' ? location.state.from : '';
+      const isSafeRelative = fromPath.startsWith('/') && !fromPath.startsWith('//') && fromPath !== '/login' && fromPath !== '/register';
+      if (isSafeRelative) {
+        navigate(fromPath, { replace: true });
+      } else {
+        navigate(data.user.role === 'teacher' ? '/teacher' : '/student', { replace: true });
+      }
     } catch (err) {
       setError(
         err.response?.data?.error ||
@@ -291,17 +442,6 @@ export default function LoginPage() {
           </div>
 
           <div className="hidden lg:flex lg:col-span-3 justify-end items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setMapOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white backdrop-blur-md transition-all whitespace-nowrap"
-            >
-              <svg className="w-3.5 h-3.5 text-[#7CD4FF] flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
-                <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
-              </svg>
-              <span>{tr('Bản đồ CMCU', 'CMCU Map')}</span>
-            </button>
             <LanguageToggle variant="surface" />
             <ThemeToggle />
           </div>
@@ -386,8 +526,23 @@ export default function LoginPage() {
               </div>
             </div>
 
-            {/* Animated 3-Slide CMC University Showcase Carousel */}
-            <CmcBannerCarousel slides={showcaseSlides} heightClass="h-44 sm:h-48" />
+            {/* Live CMC University News & Events Bulletin (sourced from cmcu.edu.vn) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#7CD4FF]">
+                  {tr('Bản tin Trường Đại học CMC', 'CMC University News Bulletin')}
+                </span>
+                <a
+                  href="https://cmcu.edu.vn/tin-tuc-su-kien/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[11px] font-semibold text-[#0072CE] hover:text-[#004496] dark:text-[#7CD4FF] dark:hover:text-white transition-colors"
+                >
+                  {tr('Xem tất cả trên cmcu.edu.vn ↗', 'All news on cmcu.edu.vn ↗')}
+                </a>
+              </div>
+              <CmcBannerCarousel slides={newsSlides} heightClass="h-52 sm:h-56" intervalMs={5800} />
+            </div>
           </section>
 
           {/* RIGHT CARD (5 cols): iu.cmcu.edu.vn Floating Lock Circle Login Box */}
@@ -503,36 +658,71 @@ export default function LoginPage() {
 
               {/* Demo Quick Fill Grid */}
               <div className="space-y-2">
-                <div className="grid grid-cols-2 gap-2">
-                  {(showMoreAccounts ? [...primaryDemoAccounts, ...extraDemoAccounts] : primaryDemoAccounts).map((acc) => {
+                {showMoreAccounts && (
+                  <div className="flex items-center justify-between gap-1.5 bg-slate-100/90 dark:bg-[#0B172C] p-1 rounded-xl border border-slate-200/80 dark:border-[#1B3154]">
+                    {[
+                      { id: 'all', label: tr('Tất cả (20)', 'All (20)') },
+                      { id: 'teacher', label: tr('Giảng viên (5)', 'Lecturers (5)') },
+                      { id: 'student', label: tr('Sinh viên (15)', 'Students (15)') },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setDemoRoleFilter(tab.id)}
+                        className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-bold transition-all ${
+                          demoRoleFilter === tab.id
+                            ? 'bg-white dark:bg-[#132B52] text-[#0055B8] dark:text-[#7CD4FF] shadow-sm'
+                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div
+                  className={`grid grid-cols-2 gap-2 ${
+                    showMoreAccounts ? 'max-h-72 overflow-y-auto pr-1' : ''
+                  }`}
+                >
+                  {visibleDemoAccounts.map((acc) => {
                     const isSelected = form.email === acc.email;
                     return (
                       <button
                         key={acc.email}
                         type="button"
                         onClick={() => fillDemo(acc)}
-                        className={`text-left px-2.5 py-2 rounded-xl border transition-all ${
+                        title={`${acc.label} (${acc.email}) — ${acc.hint}`}
+                        className={`text-left px-2.5 py-2 rounded-xl border transition-all flex items-center gap-2 ${
                           isSelected
                             ? 'bg-[#EBF5FF] dark:bg-[#102B54] border-[#009FE3] ring-1 ring-[#009FE3]/40'
                             : 'bg-slate-50/90 dark:bg-[#0E1E38] border-slate-200/80 dark:border-[#1B3154] hover:border-[#7CC9FF] dark:hover:border-[#009FE3]'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
-                            {acc.label}
-                          </span>
-                          <span
-                            className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap ${
-                              acc.isTeacher
-                                ? 'bg-[#0055B8]/12 text-[#0055B8] dark:bg-[#009FE3]/25 dark:text-[#7CD4FF]'
-                                : 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
-                            }`}
-                          >
-                            {acc.badge}
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                          {acc.hint}
+                        <img
+                          src={acc.avatar}
+                          alt={acc.label}
+                          className="w-7 h-7 rounded-full object-cover border border-slate-200 dark:border-[#25426E] flex-shrink-0 bg-white"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate">
+                              {acc.label}
+                            </span>
+                            <span
+                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap flex-shrink-0 ${
+                                acc.isTeacher
+                                  ? 'bg-[#0055B8]/12 text-[#0055B8] dark:bg-[#009FE3]/25 dark:text-[#7CD4FF]'
+                                  : 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                              }`}
+                            >
+                              {acc.badge}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            {acc.hint}
+                          </div>
                         </div>
                       </button>
                     );
@@ -545,7 +735,7 @@ export default function LoginPage() {
                 >
                   {showMoreAccounts
                     ? tr('Thu gọn danh sách demo ▲', 'Hide extra demo accounts ▲')
-                    : tr('Xem thêm 4 tài khoản SV test nâng cao ▼', 'Show 4 more test student accounts ▼')}
+                    : tr('Xem đủ 20 tài khoản demo (5 GV · 15 SV) ▼', 'Show all 20 demo accounts (5 Lec · 15 Stu) ▼')}
                 </button>
               </div>
             </div>

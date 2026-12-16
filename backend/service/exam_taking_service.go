@@ -188,17 +188,18 @@ func (s *examTakingService) GetAvailableExams(ctx context.Context, studentID uin
 		stats := qStatsMap[exam.ID]
 
 		item := dto.AvailableExamItem{
-			ID:            exam.ID,
-			ExamCode:      exam.ExamCode,
-			Title:         exam.Title,
-			Description:   exam.Description,
-			Duration:      exam.Duration,
-			StartTime:     exam.StartTime,
-			EndTime:       exam.EndTime,
-			QuestionCount: stats.Count,
-			TotalPoints:   stats.Points,
-			ExamStatus:    examTimeStatus,
-			AttemptStatus: attemptStatus,
+			ID:               exam.ID,
+			ExamCode:         exam.ExamCode,
+			Title:            exam.Title,
+			Description:      exam.Description,
+			Duration:         exam.Duration,
+			StartTime:        exam.StartTime,
+			EndTime:          exam.EndTime,
+			RequiresPassword: strings.TrimSpace(exam.AccessPassword) != "",
+			QuestionCount:    stats.Count,
+			TotalPoints:      stats.Points,
+			ExamStatus:       examTimeStatus,
+			AttemptStatus:    attemptStatus,
 		}
 		if hasAttempt {
 			attemptID := attempt.ID
@@ -237,7 +238,7 @@ func (s *examTakingService) LookupExam(ctx context.Context, studentID uint, quer
 			}
 			return nil, fmt.Errorf("failed to verify classroom enrollment: %w", err)
 		}
-		if member == nil {
+		if member == nil || member.Status != models.MemberStatusApproved {
 			return nil, ErrExamNotEnrolled
 		}
 	}
@@ -298,7 +299,7 @@ func (s *examTakingService) LookupExam(ctx context.Context, studentID uint, quer
 
 func (s *examTakingService) StartExam(ctx context.Context, studentID, examID uint, req dto.StartExamRequest) (*dto.StartExamResponse, error) {
 	now := time.Now()
-	attempt, exam, _, err := s.examRepo.StartAttemptAtomic(ctx, examID, studentID, req.Confirmed, now)
+	attempt, exam, _, err := s.examRepo.StartAttemptAtomic(ctx, examID, studentID, req.Confirmed, req.AccessPassword, now)
 	if err != nil {
 		return nil, err
 	}
@@ -424,7 +425,7 @@ func (s *examTakingService) SaveAnswers(ctx context.Context, studentID, attemptI
 }
 
 func (s *examTakingService) RecordViolation(ctx context.Context, studentID, attemptID uint, req dto.ViolationRequest) (*dto.ViolationResponse, error) {
-	attempt, autoSubmitted, err := s.examRepo.RecordViolationAtomic(ctx, attemptID, studentID, s.examCfg.MaxViolations)
+	attempt, autoSubmitted, err := s.examRepo.RecordViolationAtomic(ctx, attemptID, studentID, s.examCfg.MaxViolations, req.Reason)
 	if err != nil {
 		return nil, err
 	}
@@ -779,6 +780,7 @@ func (s *examTakingService) GetExamSchedule(ctx context.Context, userID uint, ro
 			StartTime:        exam.StartTime,
 			EndTime:          exam.EndTime,
 			Status:           exam.Status,
+			RequiresPassword: strings.TrimSpace(exam.AccessPassword) != "",
 			ClassroomID:      exam.ClassroomID,
 			ClassroomName:    className,
 			ClassroomCode:    classCode,

@@ -273,16 +273,20 @@ func (s *appealService) ResolveAppeal(ctx context.Context, appealID, teacherID u
 		respPtr = &resp
 	}
 	now := time.Now()
-	appeal, err := s.appealRepo.UpdateAppealStatusAtomic(ctx, appealID, teacherID, models.AppealStatusResolved, respPtr, now)
+	appeal, err := s.appealRepo.ResolveAppealAtomic(ctx, appealID, teacherID, respPtr, req.NewScore, now)
 	if err != nil {
 		return nil, err
 	}
 
 	if s.notifSvc != nil {
+		msg := "Đơn phúc khảo của bạn đã được chấp thuận: " + appeal.Title
+		if appeal.OldScore != nil && appeal.NewScore != nil {
+			msg = fmt.Sprintf("Đơn phúc khảo của bạn đã được chấp thuận (Điểm: %.2f → %.2f): %s", *appeal.OldScore, *appeal.NewScore, appeal.Title)
+		}
 		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
 			UserID:    appeal.StudentID,
 			Title:     "Cập nhật đơn phúc khảo",
-			Message:   "Đơn phúc khảo của bạn đã được chấp thuận: " + appeal.Title,
+			Message:   msg,
 			TargetURL: fmt.Sprintf("/student/history/%d", appeal.SubmissionID),
 		})
 	}

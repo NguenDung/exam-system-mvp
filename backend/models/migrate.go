@@ -11,6 +11,7 @@ func Migrate(db *gorm.DB) error {
 		&User{},
 		&Classroom{},
 		&ClassroomMember{},
+		&ClassAnnouncement{},
 		&Exam{},
 		&Question{},
 		&QuestionBankItem{},
@@ -58,6 +59,21 @@ func Migrate(db *gorm.DB) error {
 		ON classroom_members (classroom_id, student_id)
 	`).Error; err != nil {
 		return fmt.Errorf("create unique index idx_classroom_members_class_student: %w", err)
+	}
+
+	if err := db.Exec(`
+		UPDATE classroom_members
+		SET status = 'approved'
+		WHERE status IS NULL OR status = ''
+	`).Error; err != nil {
+		return fmt.Errorf("backfill classroom_members status: %w", err)
+	}
+
+	if err := db.Exec(`
+		CREATE INDEX IF NOT EXISTS idx_class_announcements_class_pin_created
+		ON class_announcements (classroom_id, is_pinned DESC, created_at DESC)
+	`).Error; err != nil {
+		return fmt.Errorf("create index idx_class_announcements_class_pin_created: %w", err)
 	}
 
 	if err := db.Exec(`

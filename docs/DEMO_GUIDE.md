@@ -16,7 +16,7 @@ docker compose up --build
 
 Theo [`docker-compose.yml`](../docker-compose.yml) và [`frontend/nginx.conf`](../frontend/nginx.conf):
 - **PostgreSQL 15** (`exam_mvp_postgres`): cổng `5432`, DB `exam_mvp`, user/pass `postgres` / `postgres`, dữ liệu lưu trong volume `postgres_data`.
-- **Backend Go** (`exam_mvp_backend`): cổng `8081`, chạy ở `APP_ENV=production`, tự động migrate DB, seed dữ liệu mẫu và ghi log JSON ra `logs/app.log` (volume `backend_logs`).
+- **Backend Go** (`exam_mvp_backend`): cổng `8081`, chạy ở `APP_ENV=production` + `GIN_MODE=release` + `LOG_TO_STDOUT=false`. **Không in log ra CLI/stdout**; toàn bộ log HTTP, truy vấn chậm GORM và hệ thống được lưu trữ dạng JSON kèm `trace_id` ra tệp **`backend/logs/app.log`** (tự xoay vòng 10 MB × 5 bản sao lưu, bind-mount trực tiếp ra máy host để mở xem ngay, cộng thêm bảng `audit_logs` trong PostgreSQL). Mặc định trong `docker-compose.yml` cũng bật `RESET_DEMO_DATA_ON_START=true`: mỗi lần khởi động lại backend (`docker compose restart backend` hoặc bật lại stack Docker), hệ thống tự động khôi phục nguyên vẹn 20 tài khoản, 9 lớp học phần, 14 thông báo lớp, 15 đề thi và 57 câu kho mẫu bất kể bạn đã tạo/sửa/xóa gì khi test. *(Nếu muốn giữ lại dữ liệu test qua các lần restart, chạy `$env:RESET_DEMO_DATA_ON_START="false"; docker compose up -d`; nếu cần bật tạm log ra CLI khi debug, thêm `$env:LOG_TO_STDOUT="true"`.)*
 - **Frontend Nginx** (`exam_mvp_frontend`): cổng mặc định `5173` (ánh xạ `${FRONTEND_PORT:-5173}:80` — tránh xung đột dải cổng Hyper-V/WinNAT trên Windows, có thể đổi nhanh qua biến `FRONTEND_PORT`), phục vụ React SPA và reverse-proxy `/api/` cũng như `/swagger/` tới `http://backend:8081`.
 
 Kiểm tra trạng thái healthy của các container (chờ `postgres` và `backend` báo `healthy`):
@@ -85,38 +85,64 @@ npm run dev
 
 ### Bảng tài khoản demo & bộ dữ liệu mẫu QA (theo `backend/models/seed.go`)
 
-Tất cả tài khoản seed đều dùng chung mật khẩu **`123456`**. Trên trang `/login` có sẵn nút điền nhanh cho **4 tài khoản chính** và mục mở rộng thêm **4 tài khoản phụ (`SV3–SV6`)**:
+Tất cả tài khoản seed đều dùng chung mật khẩu **`123456`**. Hệ thống tự nạp idempotent **20 tài khoản** (**5 Giảng viên + 15 Sinh viên**); trên trang `/login` bấm **"Xem đủ 20 tài khoản demo (5 GV · 15 SV)"** để lọc nhanh theo vai trò và điền 1-click, đồng thời có thể tra cứu theo Khoa / Chuyên ngành / Niên khóa (`K68`, `K69`, `K70`) trong **Danh bạ trường (`/directory`)**:
 
-| Nhãn trên Login | Email | Mật khẩu | Họ và tên | Mã số | Role / Admin | Kịch bản test khuyến nghị |
+| Nhãn | Email | Mật khẩu | Họ và tên | Mã số | Khoa · Chuyên ngành · Khóa | Kịch bản test khuyến nghị |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Giảng viên 1** | `teacher@test.com` | `123456` | Nguyễn Văn Giáo | `GV001` | `teacher` (`is_admin=true`) | Admin gốc; quản lý lớp `WEB2026`, `DB2026`, 6 đề đủ trạng thái, 18 câu kho |
-| **Giảng viên 2** | `teacher2@test.com` | `123456` | Đặng Thu Hương | `GV002` | `teacher` (`is_admin=false`) | Test cô lập dữ liệu (IDOR) với GV1; lớp `SEC2026`, đề `SEC-LIVE`, 4 câu kho |
-| **Sinh viên 1** | `student@test.com` | `123456` | Trần Thị Học | `SV2026001` | `student` | Thuộc `WEB2026`, `DB2026`; có bài nộp + đơn phúc khảo `PENDING` ở `NET-DONE` |
-| **Sinh viên 2** | `student2@test.com` | `123456` | Lê Văn Minh | `SV2026002` | `student` | Thuộc cả 3 lớp; có bài nộp cảnh báo **2 lần vi phạm** ở `NET-DONE` |
-| **Sinh viên 3** | `student3@test.com` | `123456` | Phạm Thị Lan | `SV2026003` | `student` | Thuộc `WEB2026`, **chưa vào `DB2026`** (test chặn lớp + tự nhập mã `DB2026`) |
-| **Sinh viên 4** | `student4@test.com` | `123456` | Hoàng Quốc Bảo | `SV2026004` | `student` | Thuộc `SEC2026`; có bài nộp **đình chỉ (3 vi phạm)** ở `SEC-LIVE` |
-| **Sinh viên 5** | `student5@test.com` | `123456` | Vũ Ngọc Mai | `SV2026005` | `student` | **Tài khoản sạch** (chưa vào lớp nào, chưa thi bài nào) — test luồng mới từ đầu |
-| **Sinh viên 6** | `student6@test.com` | `123456` | Nguyễn Đức Anh | `SV2026006` | `student` | Thuộc `DB2026` — test sổ điểm lớp và thêm/xóa thành viên |
+| **Giảng viên 1** | `teacher@test.com` | `123456` | Nguyễn Minh Tuấn | `GV001` | Khoa CNTT · Hệ thống & Mạng (`is_admin=true`) | Admin gốc; quản lý `WEB2026`, `DB2026`, `DSA2026`, **`LOAD2026` (14 SV)**, **`HONOR2026` (2 SV chờ duyệt)**, 9 đề (gồm `STRESS-2026`, `WEB-PASS`), 27 câu kho |
+| **Giảng viên 2** | `teacher2@test.com` | `123456` | Đặng Thu Hương | `GV002` | Khoa CNTT · An toàn thông tin | Test cô lập dữ liệu (IDOR); lớp `SEC2026`, đề `SEC-LIVE`, 6 câu kho |
+| **Giảng viên 3** | `teacher3@test.com` | `123456` | Phạm Quang Dũng | `GV003` | Khoa AI & KHDL · Học máy & KHDL | Lớp `AI2026`, đề `AI-GK`, đề công khai `AI-TEST`, 8 câu kho |
+| **Giảng viên 4** | `teacher4@test.com` | `123456` | Trần Quốc Khánh | `GV004` | Khoa CNTT · KTPM & Cloud | Lớp **`SE2026` bật duyệt (3 SV chờ)**, đề **`SE-GK` (pass `SE2026`)**, đề nháp `CLOUD-DRAFT`, 8 câu kho |
+| **Giảng viên 5** | `teacher5@test.com` | `123456` | Lê Thị Hồng Nhung | `GV005` | Khoa Vi điện tử & KTMT · HĐH & Mạng | Lớp **`OS2026` đã khóa ghi danh**, đề `OS-CK` (5 bài nộp + 2 phúc khảo), 8 câu kho |
+| **Sinh viên 1** | `student@test.com` | `123456` | Trần Thu Hà | `SV2026001` | Khoa CNTT · ICT · `K68` | Thuộc 7 lớp; có bài điểm A+ (`DSA-CK`) + phúc khảo `PENDING` ở `NET-DONE`; vào ngay `STRESS-2026`, `WEB-PASS` |
+| **Sinh viên 2** | `student2@test.com` | `123456` | Lê Văn Minh | `SV2026002` | Khoa CNTT · ICT · `K68` | Thuộc 7 lớp; có cảnh báo **2 lần vi phạm** ở `NET-DONE`, điểm B+ (`DSA-CK`) và 8.5 (`OS-CK`) |
+| **Sinh viên 3** | `student3@test.com` | `123456` | Phạm Thị Lan | `SV2026003` | Khoa CNTT · HTTT · `K68` | Thuộc `WEB2026`, `DSA2026`, `OS2026`, `LOAD2026`; có phúc khảo `REJECTED` ở `DSA-CK`, **chưa vào `DB2026`** |
+| **Sinh viên 4** | `student4@test.com` | `123456` | Hoàng Quốc Bảo | `SV2026004` | Khoa CNTT · CS · `K68` | Có bài nộp **đình chỉ (3 vi phạm)** ở `SEC-LIVE` và đơn phúc khảo `PENDING` ở `OS-CK` |
+| **Sinh viên 5** | `student5@test.com` | `123456` | Vũ Ngọc Mai | `SV2026005` | Khoa CNTT · CyberSec · `K69` | **Tài khoản sạch** (chưa vào lớp nào, chưa thi) — test Link mời `?join=...`, test bị chặn vào `OS2026` đã khóa |
+| **Sinh viên 6** | `student6@test.com` | `123456` | Nguyễn Đức Anh | `SV2026006` | Khoa CNTT · ICT · `K68` | Thuộc 7 lớp; đạt **10.0/10** ở `DSA-CK` |
+| **Sinh viên 7** | `student7@test.com` | `123456` | Đỗ Khánh Linh | `SV2026007` | Khoa AI & KHDL · AI · `K69` | Thuộc `AI2026`, `LOAD2026`; **đang chờ duyệt `SE2026`** (test banner chờ duyệt & bị chặn vào `SE-GK`) |
+| **Sinh viên 8** | `student8@test.com` | `123456` | Bùi Gia Huy | `SV2026008` | Khoa CNTT · SE · `K68` | Thuộc 6 lớp; điểm 4.0 + phúc khảo `PENDING` ở `DSA-CK`, 3.5 ở `OS-CK` |
+| **Sinh viên 9** | `student9@test.com` | `123456` | Ngô Phương Thảo | `SV2026009` | Khoa AI & KHDL · DS · `K69` | Thuộc `DB2026`, `AI2026`, `LOAD2026` |
+| **Sinh viên 10** | `student10@test.com` | `123456` | Trương Hoàng Nam | `SV2026010` | Khoa CNTT · CyberSec · `K70` | Thuộc `SEC2026`, `DSA2026`, `OS2026`, `LOAD2026`; 10.0 `SEC-LIVE` & 3.0 `DSA-CK` |
+| **Sinh viên 11** | `student11@test.com` | `123456` | Đinh Tuấn Kiệt | `SV2026011` | Khoa CNTT · SE · `K69` | Thuộc 8 lớp (toàn bộ các lớp CNTT & `LOAD2026`); thuận tiện test tải đa đề |
+| **Sinh viên 12** | `student12@test.com` | `123456` | Nguyễn Thanh Trúc | `SV2026012` | Khoa AI & KHDL · AI · `K70` | Thuộc `WEB2026`, `AI2026`, `SE2026`, `LOAD2026`; **đang chờ duyệt `HONOR2026`** |
+| **Sinh viên 13** | `student13@test.com` | `123456` | Phan Minh Đức | `SV2026013` | Khoa Vi điện tử & KTMT · CE · `K68` | Thuộc 7 lớp; đạt **10.0/10** ở `OS-CK` (có phúc khảo `RESOLVED`) |
+| **Sinh viên 14** | `student14@test.com` | `123456` | Võ Thị Quỳnh Anh | `SV2026014` | Khoa CNTT · IS · `K70` | Thuộc `WEB2026`, `DB2026`, `SEC2026`, `AI2026`, `LOAD2026`; **đang chờ duyệt `SE2026`** |
+| **Sinh viên 15** | `student15@test.com` | `123456` | Lý Quang Vinh | `SV2026015` | Khoa Vi điện tử & KTMT · Mạng & Nhúng · `K70` | Thuộc `WEB2026`, `OS2026`, `LOAD2026`; **đang chờ duyệt cả `SE2026` và `HONOR2026`** |
 
-**3 Lớp học phần mẫu:**
-- `WEB2026` — *Lập trình Web & Mạng máy tính (K68)* (`teacher@test.com`) — SV1, SV2, SV3
-- `DB2026` — *Cơ sở dữ liệu & SQL Nâng cao* (`teacher@test.com`) — SV1, SV2, SV6
-- `SEC2026` — *An toàn thông tin cơ bản* (`teacher2@test.com`) — SV4, SV2
+**9 Lớp học phần mẫu (phủ đủ 3 chế độ ghi danh + 14 Thông báo lớp 1 chiều):**
+- `WEB2026` — *Lập trình Web & Mạng máy tính (K68)* (`GV001`, mở tự do) — **10 SV** · 3 thông báo lớp
+- `DB2026` — *Cơ sở dữ liệu & SQL Nâng cao* (`GV001`, mở tự do) — **7 SV** · 1 thông báo lớp
+- `SEC2026` — *An toàn thông tin cơ bản* (`GV002`, mở tự do) — **6 SV** · 1 thông báo lớp
+- `AI2026` — *Nhập môn Trí tuệ nhân tạo & Học máy* (`GV003`, mở tự do) — **8 SV** · 2 thông báo lớp
+- `DSA2026` — *Cấu trúc dữ liệu & Giải thuật* (`GV001`, mở tự do) — **8 SV** · 1 thông báo lớp
+- `SE2026` — *Kỹ thuật phần mềm & Kiến trúc Cloud* (`GV004`, **bật duyệt thành viên**) — **6 SV chính thức + 3 SV chờ duyệt** (SV7, SV14, SV15) · 2 thông báo lớp
+- `OS2026` — *Hệ điều hành & Mạng nâng cao* (`GV005`, **đã khóa ghi danh**) — **7 SV** · 1 thông báo lớp *(test chặn SV5 tự nhập mã -> `403 CLASSROOM_ENROLLMENT_LOCKED`)*
+- `LOAD2026` — *Phòng thi Tổng hợp K68–K70 (Stress Test)* (`GV001`, mở tự do) — **14 SV** (tất cả trừ SV5) · 2 thông báo lớp *(test tải đồng thời nhiều người thi)*
+- `HONOR2026` — *Lớp Tài năng CNTT K68–K70 (Xét duyệt)* (`GV001`, **bật duyệt thành viên**) — **5 SV chính thức + 2 SV chờ duyệt** (SV12, SV15) · 1 thông báo lớp
 
-**7 Đề thi mẫu phủ đủ mọi trạng thái & tình huống kiểm thử:**
+**15 Đề thi mẫu phủ đủ mọi trạng thái & tình huống kiểm thử (90 câu hỏi đề · 21 bài nộp · 6 phúc khảo):**
 
-| Mã đề | Giảng viên | Lớp | Trạng thái | Thời lượng / Số câu | Mục đích demo / test bug |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`IT2026`** | GV1 | Công khai | **Đang mở** | 15p · 5 câu | Đề công khai vào thi ngay (đáp án: `C, B, D, B, C`) |
-| **`WEB-GK`** | GV1 | `WEB2026` | **Đang mở** | 30p · 8 câu | Test phân quyền lớp (SV5 bị chặn) & khóa sửa khi ca thi đang mở |
-| **`DB-CK`** | GV1 | `DB2026` | **Sắp mở** (+2 ngày) | 45p · 6 câu | Test lịch thi sắp tới, chặn thi sớm, GV vẫn sửa được trước giờ mở |
-| **`SQL-DRAFT`** | GV1 | `DB2026` | **Bản nháp** | 30p · 4 câu | Test soạn câu, ngăn kéo lấy từ Kho, Dán nhanh Live Preview & Xuất bản |
-| **`EMPTY-DRAFT`** | GV1 | Công khai | **Bản nháp trống** | 20p · 0 câu | Test 3 thẻ bắt đầu, chặn Xuất bản đề 0 câu, nhận câu từ Kho câu hỏi |
-| **`NET-DONE`** | GV1 | `WEB2026` | **Đã kết thúc** | 20p · 6 câu | Có sẵn 3 bài nộp + 2 phúc khảo (`PENDING`/`RESOLVED`), test khóa sửa, bảng điểm, CSV, Dùng lại đề |
-| **`SEC-LIVE`** | GV2 | `SEC2026` | **Đang mở** | 25p · 5 câu | Test cô lập quyền giữa GV1/GV2 và bài nộp bị đình chỉ 3 vi phạm (SV4) |
+| Mã đề | Giảng viên | Lớp | Trạng thái | Thời lượng / Số câu | Mật khẩu phòng | Mục đích demo / test bug |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`IT2026`** | GV1 | Công khai | **Đang mở** | 15p · 5 câu | — | Đề công khai vào thi ngay (đáp án: `C, B, D, B, C`) |
+| **`STRESS-2026`** | GV1 | `LOAD2026` | **Đang mở** | 60p · 10 câu | — | **Ca kiểm thử tải 14 SV thi đồng thời**, autosave, nộp bài đồng thời & Fullscreen |
+| **`WEB-GK`** | GV1 | `WEB2026` | **Đang mở** | 30p · 8 câu | — | Test phân quyền lớp (SV5 bị chặn) & khóa sửa khi ca thi đang mở |
+| **`WEB-PASS`** | GV1 | `WEB2026` | **Đang mở** | 30p · 6 câu | **`CMC2026`** | Test xác thực **Mật khẩu phòng thi** trước khi vào phòng |
+| **`DB-CK`** | GV1 | `DB2026` | **Sắp mở** (+2 ngày) | 45p · 6 câu | — | Test lịch thi sắp tới, chặn thi sớm, GV vẫn sửa được trước giờ mở |
+| **`SQL-DRAFT`** | GV1 | `DB2026` | **Bản nháp** | 30p · 4 câu | — | Test soạn câu, ngăn kéo lấy từ Kho, Dán nhanh Live Preview & Xuất bản |
+| **`EMPTY-DRAFT`** | GV1 | Công khai | **Bản nháp trống** | 20p · 0 câu | — | Test 3 thẻ bắt đầu, chặn Xuất bản đề 0 câu, nhận câu từ Kho câu hỏi |
+| **`NET-DONE`** | GV1 | `WEB2026` | **Đã kết thúc** | 20p · 6 câu | — | Có sẵn **6 bài nộp + 2 phúc khảo** (`PENDING`/`RESOLVED`), test bảng điểm, CSV, Dùng lại đề |
+| **`DSA-CK`** | GV1 | `DSA2026` | **Đã kết thúc** | 60p · 10 câu | — | Có sẵn **8 bài nộp đủ phổ điểm (10 → 3) + 2 phúc khảo** — test GPA & Sổ điểm lớp |
+| **`SEC-LIVE`** | GV2 | `SEC2026` | **Đang mở** | 25p · 5 câu | — | Test cô lập quyền GV1/GV2, bài nộp đình chỉ 3 vi phạm (SV4) & 10.0 (SV10) |
+| **`AI-GK`** | GV3 | `AI2026` | **Đang mở** | 45p · 8 câu | — | Đề đang mở chuyên ngành AI của GV3 dành riêng cho lớp `AI2026` |
+| **`AI-TEST`** | GV3 | Công khai | **Đang mở** | 20p · 6 câu | — | Đề luyện tập công khai về AI & Khoa học dữ liệu cho mọi tài khoản |
+| **`SE-GK`** | GV4 | `SE2026` | **Đang mở** | 45p · 6 câu | **`SE2026`** | Test kết hợp **Mật khẩu phòng thi** + **chặn 3 SV đang chờ duyệt (`pending`)** |
+| **`CLOUD-DRAFT`** | GV4 | `SE2026` | **Bản nháp** | 30p · 4 câu | — | Đề nháp của GV4 về Docker/K8s/CI-CD để test soạn & xuất bản độc lập |
+| **`OS-CK`** | GV5 | `OS2026` | **Đã kết thúc** | 45p · 6 câu | — | Có sẵn **5 bài nộp + 2 phúc khảo** (`PENDING`/`RESOLVED`) cho GV5 |
 
 **Kho câu hỏi & Tệp mẫu tải lên:**
-- **22 câu hỏi mẫu** (18 câu của GV1 thuộc 6 chủ đề: *Mạng máy tính, Lập trình Web, Cơ sở dữ liệu, Cấu trúc dữ liệu, Hệ điều hành, An toàn thông tin*; 4 câu của GV2 thuộc *An toàn thông tin, Mật mã học*) đủ 3 mức độ *Dễ / Trung bình / Khó*.
+- **57 câu hỏi mẫu** trải đều cả **5 Giảng viên** (27 câu của GV1, 6 câu của GV2, 8 câu của GV3, 8 câu của GV4, 8 câu của GV5) trên **10 chủ đề** (*Mạng máy tính, Lập trình Web, Cơ sở dữ liệu, Cấu trúc dữ liệu, Hệ điều hành, An toàn thông tin, Mật mã học, Kỹ thuật phần mềm, DevOps & Cloud, Trí tuệ nhân tạo, Khoa học dữ liệu*) đủ 3 mức độ *Dễ / Trung bình / Khó*.
 - Tệp văn bản mẫu sẵn để test nút **Tải file `.txt`** trong modal Dán nhanh: [`docs/sample-questions-import.txt`](sample-questions-import.txt).
 
 ---
@@ -157,7 +183,7 @@ npm run build
 ```
 
 **Cách đọc kết quả:**
-- `npm run lint` (`oxlint`): quét **34 file với 104 rules**, kết quả chuẩn là **`0 errors`** (hiện có một số cảnh báo `warnings` của React Compiler về `set-state-in-effect`/`only-export-components`, không chặn build).
+- `npm run lint` (`oxlint --deny-warnings`): quét toàn bộ frontend với 104 rules, kết quả chuẩn là **`0 warnings, 0 errors`**.
 - `npm run build` (`vite build`): transform **110 modules** và xuất bundle production ra `frontend/dist/` thành công.
 
 ---
@@ -244,20 +270,24 @@ Kết quả kỳ vọng (`HTTP/1.1 400 Bad Request`):
 
 ---
 
-### B3. Đối chiếu `trace_id` trong Server Log
+### B3. Đối chiếu `trace_id` trong hệ thống lưu trữ Log (`backend/logs/app.log`)
 
-Tìm lại các request vừa bắn bằng `X-Trace-ID`:
+Hệ thống mặc định tắt log ra CLI (`LOG_TO_STDOUT=false`, `GIN_MODE=release`) và ghi toàn bộ log JSON có xoay vòng vào tệp **`backend/logs/app.log`** (cả khi chạy Docker Compose nhờ bind-mount `./backend/logs:/app/logs` lẫn chạy Local):
 
-- **Nếu chạy Docker Compose:**
-  ```powershell
-  docker compose logs backend | Select-String "demo-trace-vi-001"
-  ```
-- **Nếu chạy Local (`backend/logs/app.log`):**
+- **Tra cứu nhanh theo `X-Trace-ID`:**
   ```powershell
   Select-String -Path backend\logs\app.log -Pattern "demo-trace-vi-001"
   ```
+- **Xem 20 dòng log mới nhất:**
+  ```powershell
+  Get-Content backend\logs\app.log -Tail 20
+  ```
+- **Kiểm chứng CLI hoàn toàn sạch (không hiện log trên stdout trong Docker):**
+  ```powershell
+  docker compose logs backend
+  ```
 
-Bạn sẽ thấy bản ghi log JSON có cùng `"trace_id":"demo-trace-vi-001"`, `"request_id":"demo-trace-vi-001"`, `"method":"POST"`, `"path":"/api/auth/login"`, `"status":401`, `"latency_ms":...`, `"level":"WARN"`.
+Bạn sẽ thấy bản ghi log JSON trong `backend/logs/app.log` có cùng `"trace_id":"demo-trace-vi-001"`, `"request_id":"demo-trace-vi-001"`, `"method":"POST"`, `"path":"/api/auth/login"`, `"status":401`, `"latency_ms":...`, `"level":"WARN"`.
 
 ---
 
@@ -301,7 +331,7 @@ Bạn sẽ thấy bản ghi log JSON có cùng `"trace_id":"demo-trace-vi-001"`,
    - Chọn đáp án cho các câu hỏi (góc trên hiện `Đã lưu tự động`), thử bấm **Đặt cờ câu này** → bấm **Nộp bài** (hoặc **Hoàn thành & Nộp bài**) → trong modal *Xác nhận nộp bài thi*, bấm **Xác nhận nộp bài**.
 4. **GV xem bảng điểm, sửa điểm & xuất CSV (chống CSV Formula Injection):**
    - Quay lại cửa sổ GV → **Ngân hàng đề thi** → bấm **Bảng điểm** trên thẻ đề thi (hoặc vào **Chi tiết & Soạn đề** → tab **Bảng điểm**).
-   - Bấm **Sửa điểm** trên dòng của `Trần Thị Học` → nhập **Điểm số mới \*** và **Ghi chú của giảng viên (Lý do sửa điểm)** → bấm **Lưu điểm số**.
+   - Bấm **Sửa điểm** trên dòng của `Trần Thu Hà` → nhập **Điểm số mới \*** và **Ghi chú của giảng viên (Lý do sửa điểm)** → bấm **Lưu điểm số**.
    - Bấm **Xuất CSV** (hoặc vào **Lớp học phần** → **Vào lớp học** → tab **Sổ điểm tổng hợp** → bấm **Xuất Excel (CSV)** / **Tải bảng điểm CSV (Excel)**).
    - **Kết quả kỳ vọng:** Tải xuống file `.csv` có UTF-8 BOM (mở Excel không lỗi font tiếng Việt); hàm `sanitizeCSVCell` ở backend/frontend tự thêm dấu `'` trước mọi ô bắt đầu bằng `=`, `+`, `-`, `@`, tab hoặc CR để chống lỗ hổng **CSV Formula Injection**.
 5. **SV xem Bảng điểm & CPA:**

@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -34,6 +35,7 @@ type StudentHistoryFilter struct {
 type AppealRepository interface {
 	CreateAppealAtomic(ctx context.Context, appeal *models.Appeal) error
 	UpdateAppealStatusAtomic(ctx context.Context, appealID, teacherID uint, newStatus string, teacherResponse *string, now time.Time) (*models.Appeal, error)
+	ResolveAppealAtomic(ctx context.Context, appealID, teacherID uint, teacherResponse *string, newScore *float64, now time.Time) (*models.Appeal, error)
 	ListTeacherAppealsByExam(ctx context.Context, filter ExamAppealsFilter) ([]dto.TeacherAppealItem, int64, error)
 	GetTeacherAppealDetail(ctx context.Context, appealID, teacherID uint) (*dto.TeacherAppealDetailResponse, error)
 	GetStudentHistory(ctx context.Context, filter StudentHistoryFilter) ([]dto.StudentHistoryItem, int64, error)
@@ -118,6 +120,122 @@ func (r *gormAppealRepository) UpdateAppealStatusAtomic(
 	return &updated, nil
 }
 
+func (r *gormAppealRepository) ResolveAppealAtomic(
+	ctx context.Context,
+	appealID, teacherID uint,
+	teacherResponse *string,
+	newScore *float64,
+	now time.Time,
+) (*models.Appeal, error) {
+	if newScore != nil && *newScore < 0 {
+		return nil, apperror.ErrInvalidScore
+	}
+
+	var updated models.Appeal
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existing models.Appeal
+		if err := tx.First(&existing, appealID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrAppealNotFound
+			}
+			return err
+		}
+		if existing.TeacherID != teacherID {
+			return apperror.ErrAppealNotFound
+		}
+		if existing.Status == models.AppealStatusRejected || existing.Status == models.AppealStatusResolved {
+			return apperror.ErrAppealClosed
+		}
+
+		updates := map[string]interface{}{
+			"status":     models.AppealStatusResolved,
+			"updated_at": now,
+		}
+		if teacherResponse != nil {
+			updates["teacher_response"] = *teacherResponse
+			updates["responded_at"] = now
+		}
+
+		var attempt models.ExamAttempt
+		var oldScore float64
+		if newScore != nil {
+			var maxPoints float64
+			if err := tx.Model(&models.Question{}).
+				Where("exam_id = ?", existing.ExamID).
+				Select("COALESCE(SUM(points), 0)").
+				Scan(&maxPoints).Error; err != nil {
+				return err
+			}
+			if maxPoints > 0 && *newScore > maxPoints+1e-6 {
+				return apperror.ErrScoreExceedsMaxPoints.WithArgs(maxPoints)
+			}
+
+			if err := lockForUpdate(tx).First(&attempt, existing.SubmissionID).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return apperror.ErrSubmissionNotFound
+				}
+				return err
+			}
+			oldScore = attempt.Score
+			updates["old_score"] = oldScore
+			updates["new_score"] = *newScore
+		}
+
+		res := tx.Model(&models.Appeal{}).
+			Where("id = ? AND teacher_id = ? AND status NOT IN ?", appealID, teacherID, []string{models.AppealStatusRejected, models.AppealStatusResolved}).
+			Updates(updates)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return apperror.ErrAppealClosed
+		}
+
+		if newScore != nil {
+			noteLine := fmt.Sprintf("Phúc khảo #%d: điều chỉnh điểm %.2f -> %.2f", appealID, oldScore, *newScore)
+			nextNote := strings.TrimSpace(attempt.TeacherNote)
+			if nextNote == "" {
+				nextNote = noteLine
+			} else {
+				nextNote = nextNote + "\n" + noteLine
+			}
+			if err := tx.Model(&models.ExamAttempt{}).
+				Where("id = ?", attempt.ID).
+				Updates(map[string]interface{}{
+					"score":        *newScore,
+					"teacher_note": nextNote,
+				}).Error; err != nil {
+				return err
+			}
+			if err := tx.Create(&models.AuditLog{
+				ActorID:   teacherID,
+				Action:    "RESOLVE_APPEAL",
+				TargetID:  attempt.ID,
+				Details:   fmt.Sprintf("Chấp thuận phúc khảo #%d: điều chỉnh điểm từ %.2f thành %.2f", appealID, oldScore, *newScore),
+				CreatedAt: now,
+			}).Error; err != nil {
+				return err
+			}
+		} else {
+			if err := tx.Create(&models.AuditLog{
+				ActorID:   teacherID,
+				Action:    "RESOLVE_APPEAL",
+				TargetID:  existing.SubmissionID,
+				Details:   fmt.Sprintf("Chấp thuận phúc khảo #%d (giữ nguyên điểm)", appealID),
+				CreatedAt: now,
+			}).Error; err != nil {
+				return err
+			}
+		}
+
+		return tx.First(&updated, appealID).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
 func (r *gormAppealRepository) ListTeacherAppealsByExam(ctx context.Context, filter ExamAppealsFilter) ([]dto.TeacherAppealItem, int64, error) {
 	var exam models.Exam
 	if err := r.db.WithContext(ctx).Where("id = ? AND teacher_id = ?", filter.ExamID, filter.TeacherID).First(&exam).Error; err != nil {
@@ -145,7 +263,7 @@ func (r *gormAppealRepository) ListTeacherAppealsByExam(ctx context.Context, fil
 	err := db.Select(`
 		ap.id, ap.submission_id, ap.student_id, u.full_name AS student_name,
 		u.email AS student_email, e.title AS exam_title, ap.title, ap.content,
-		ap.status, ap.created_at, ea.score
+		ap.status, ap.created_at, ea.score, ap.old_score, ap.new_score
 	`).
 		Joins("JOIN exams e ON e.id = ap.exam_id").
 		Joins("JOIN exam_attempts ea ON ea.id = ap.submission_id").

@@ -14,6 +14,8 @@ type UserDirectoryFilter struct {
 	Query      string
 	Role       string
 	Department string
+	Major      string
+	Cohort     string
 	Page       int
 	PageSize   int
 }
@@ -182,9 +184,15 @@ func (r *gormUserRepository) FindDirectory(ctx context.Context, filter UserDirec
 	if filter.Department != "" {
 		db = db.Where("LOWER(department) LIKE ?", "%"+filter.Department+"%")
 	}
+	if filter.Major != "" {
+		db = db.Where("LOWER(major) LIKE ?", "%"+filter.Major+"%")
+	}
+	if filter.Cohort != "" {
+		db = db.Where("LOWER(cohort) = ?", filter.Cohort)
+	}
 	if filter.Query != "" {
 		term := "%" + filter.Query + "%"
-		db = db.Where("LOWER(full_name) LIKE ? OR LOWER(email) LIKE ? OR LOWER(student_code) LIKE ? OR LOWER(department) LIKE ?", term, term, term, term)
+		db = db.Where("LOWER(full_name) LIKE ? OR LOWER(email) LIKE ? OR LOWER(student_code) LIKE ? OR LOWER(department) LIKE ? OR LOWER(major) LIKE ? OR LOWER(cohort) LIKE ?", term, term, term, term, term, term)
 	}
 
 	var total int64
@@ -202,7 +210,7 @@ func (r *gormUserRepository) FindDirectory(ctx context.Context, filter UserDirec
 	}
 
 	var users []models.User
-	err := db.Order("full_name ASC, id ASC").
+	err := db.Order("CASE WHEN role = 'teacher' THEN 0 ELSE 1 END ASC, CASE WHEN student_code = '' THEN 1 ELSE 0 END ASC, student_code ASC, full_name ASC, id ASC").
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Find(&users).Error
@@ -230,7 +238,7 @@ func (r *gormUserRepository) FindStudentsForTeacher(ctx context.Context, teacher
 
 	if query != "" {
 		term := "%" + query + "%"
-		db = db.Where("LOWER(full_name) LIKE ? OR LOWER(email) LIKE ? OR LOWER(student_code) LIKE ? OR LOWER(department) LIKE ?", term, term, term, term)
+		db = db.Where("LOWER(full_name) LIKE ? OR LOWER(email) LIKE ? OR LOWER(student_code) LIKE ? OR LOWER(department) LIKE ? OR LOWER(major) LIKE ? OR LOWER(cohort) LIKE ?", term, term, term, term, term, term)
 	}
 
 	var total int64
@@ -246,7 +254,7 @@ func (r *gormUserRepository) FindStudentsForTeacher(ctx context.Context, teacher
 	}
 
 	var users []models.User
-	err := db.Order("full_name ASC, id ASC").
+	err := db.Order("CASE WHEN student_code = '' THEN 1 ELSE 0 END ASC, student_code ASC, full_name ASC, id ASC").
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Find(&users).Error

@@ -21,6 +21,7 @@ var (
 	ErrUserNotFound               = apperror.ErrUserNotFound
 	ErrEmptyFullName              = apperror.ErrEmptyFullName
 	ErrInvalidPassword            = apperror.ErrInvalidPassword
+	ErrInvalidCurrentPassword     = apperror.ErrInvalidCurrentPassword
 	ErrCannotChangeOwnRole        = apperror.ErrCannotChangeOwnRole
 	ErrCannotDemotePrimaryTeacher = apperror.ErrCannotDemotePrimaryTeacher
 	ErrTeacherHasOwnedResources   = apperror.ErrTeacherHasOwnedResources
@@ -30,6 +31,7 @@ var (
 type UserService interface {
 	GetProfile(ctx context.Context, userID uint) (*models.User, error)
 	UpdateProfile(ctx context.Context, userID uint, req dto.UpdateProfileRequest) (*models.User, error)
+	RevokeAllSessions(ctx context.Context, userID uint) error
 	GetDirectory(ctx context.Context, query dto.DirectoryQuery) ([]dto.UserDirectoryItem, int64, error)
 	UpdateUserRole(ctx context.Context, actorID uint, actorIsAdmin bool, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error)
 }
@@ -88,10 +90,22 @@ func (s *userService) UpdateProfile(ctx context.Context, userID uint, req dto.Up
 	if req.Department != nil {
 		updates["department"] = strings.TrimSpace(*req.Department)
 	}
+	if req.Major != nil {
+		updates["major"] = strings.TrimSpace(*req.Major)
+	}
+	if req.Cohort != nil {
+		updates["cohort"] = strings.TrimSpace(*req.Cohort)
+	}
 	if req.StudentCode != nil {
 		updates["student_code"] = strings.TrimSpace(*req.StudentCode)
 	}
 	if req.Password != nil && strings.TrimSpace(*req.Password) != "" {
+		if req.CurrentPassword != nil {
+			if strings.TrimSpace(*req.CurrentPassword) == "" ||
+				bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(*req.CurrentPassword)) != nil {
+				return nil, ErrInvalidCurrentPassword
+			}
+		}
 		pass := *req.Password
 		if !validator.IsValidPassword(pass) {
 			return nil, ErrInvalidPassword
@@ -115,12 +129,42 @@ func (s *userService) UpdateProfile(ctx context.Context, userID uint, req dto.Up
 	return s.GetProfile(ctx, userID)
 }
 
+func (s *userService) RevokeAllSessions(ctx context.Context, userID uint) error {
+	user, err := s.userRepo.FindByID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrUserNotFound
+		}
+		return fmt.Errorf("failed to fetch user for session revocation: %w", err)
+	}
+
+	updates := map[string]interface{}{
+		"token_version":     gorm.Expr("token_version + 1"),
+		"active_session_id": "",
+	}
+	if err := s.userRepo.UpdateFields(ctx, user, updates); err != nil {
+		return fmt.Errorf("failed to revoke user sessions: %w", err)
+	}
+
+	_ = s.userRepo.CreateAuditLog(ctx, &models.AuditLog{
+		ActorID:   userID,
+		Action:    "REVOKE_ALL_SESSIONS",
+		TargetID:  userID,
+		Details:   fmt.Sprintf("User %s revoked all active sessions", user.Email),
+		CreatedAt: time.Now(),
+	})
+
+	return nil
+}
+
 func (s *userService) GetDirectory(ctx context.Context, query dto.DirectoryQuery) ([]dto.UserDirectoryItem, int64, error) {
 	query.Normalize(20)
 	users, total, err := s.userRepo.FindDirectory(ctx, repository.UserDirectoryFilter{
 		Query:      strings.ToLower(strings.TrimSpace(query.Query)),
 		Role:       strings.TrimSpace(query.Role),
 		Department: strings.ToLower(strings.TrimSpace(query.Department)),
+		Major:      strings.ToLower(strings.TrimSpace(query.Major)),
+		Cohort:     strings.ToLower(strings.TrimSpace(query.Cohort)),
 		Page:       query.Page,
 		PageSize:   query.EffectivePageSize(),
 	})
@@ -139,6 +183,8 @@ func (s *userService) GetDirectory(ctx context.Context, query dto.DirectoryQuery
 			AvatarURL:   u.AvatarURL,
 			Bio:         u.Bio,
 			Department:  u.Department,
+			Major:       u.Major,
+			Cohort:      u.Cohort,
 			StudentCode: u.StudentCode,
 		})
 	}

@@ -163,17 +163,19 @@ func (s *examService) CreateExam(ctx context.Context, teacherID uint, req dto.Cr
 	}
 
 	desc := strings.TrimSpace(req.Description)
+	accessPwd := strings.TrimSpace(req.AccessPassword)
 	for attempt := 0; attempt < maxCodeGenerateAttempts; attempt++ {
 		exam := models.Exam{
-			TeacherID:   teacherID,
-			ExamCode:    utils.GenerateExamCode(),
-			Title:       title,
-			Description: desc,
-			Duration:    duration,
-			StartTime:   req.StartTime,
-			EndTime:     req.EndTime,
-			Status:      "draft",
-			ClassroomID: classroomID,
+			TeacherID:      teacherID,
+			ExamCode:       utils.GenerateExamCode(),
+			Title:          title,
+			Description:    desc,
+			Duration:       duration,
+			StartTime:      req.StartTime,
+			EndTime:        req.EndTime,
+			Status:         "draft",
+			AccessPassword: accessPwd,
+			ClassroomID:    classroomID,
 		}
 		if err := s.examRepo.CreateExam(ctx, &exam); err != nil {
 			if isUniqueConstraintError(err) {
@@ -181,6 +183,7 @@ func (s *examService) CreateExam(ctx context.Context, teacherID uint, req dto.Cr
 			}
 			return nil, err
 		}
+		exam.ExposePasswordForTeacher()
 		return &exam, nil
 	}
 	return nil, apperror.ErrCodeGenerationFailed
@@ -281,17 +284,23 @@ func (s *examService) CloneExam(ctx context.Context, teacherID, sourceExamID uin
 		}
 	}
 
+	clonePwd := ""
+	if req.AccessPassword != nil {
+		clonePwd = strings.TrimSpace(*req.AccessPassword)
+	}
+
 	for attempt := 0; attempt < maxCodeGenerateAttempts; attempt++ {
 		clone := &models.Exam{
-			TeacherID:   teacherID,
-			ExamCode:    utils.GenerateExamCode(),
-			Title:       title,
-			Description: description,
-			Duration:    duration,
-			StartTime:   startTime,
-			EndTime:     endTime,
-			Status:      "draft",
-			ClassroomID: classroomID,
+			TeacherID:      teacherID,
+			ExamCode:       utils.GenerateExamCode(),
+			Title:          title,
+			Description:    description,
+			Duration:       duration,
+			StartTime:      startTime,
+			EndTime:        endTime,
+			Status:         "draft",
+			AccessPassword: clonePwd,
+			ClassroomID:    classroomID,
 		}
 		created, err := s.examRepo.CloneExamAtomic(ctx, teacherID, sourceExamID, clone)
 		if err != nil {
@@ -300,6 +309,7 @@ func (s *examService) CloneExam(ctx context.Context, teacherID, sourceExamID uin
 			}
 			return nil, err
 		}
+		created.ExposePasswordForTeacher()
 		return created, nil
 	}
 	return nil, apperror.ErrCodeGenerationFailed
@@ -319,6 +329,7 @@ func (s *examService) GetExam(ctx context.Context, teacherID, examID uint) (*mod
 	if count, err := s.examRepo.CountAttemptsByExamID(ctx, exam.ID); err == nil {
 		exam.AttemptCount = count
 	}
+	exam.ExposePasswordForTeacher()
 	return exam, nil
 }
 
@@ -332,6 +343,7 @@ func (s *examService) ListExams(ctx context.Context, teacherID uint, query dto.P
 		ids := make([]uint, len(exams))
 		for i := range exams {
 			ids[i] = exams[i].ID
+			exams[i].ExposePasswordForTeacher()
 		}
 		if counts, cErr := s.examRepo.CountAttemptsByExamIDs(ctx, ids); cErr == nil {
 			for i := range exams {
@@ -423,10 +435,20 @@ func (s *examService) UpdateExam(ctx context.Context, teacherID, examID uint, re
 		}
 	}
 
+	if req.AccessPassword != nil {
+		updates["access_password"] = strings.TrimSpace(*req.AccessPassword)
+	}
+
 	if len(updates) == 0 && exam.Status == "draft" {
+		exam.ExposePasswordForTeacher()
 		return exam, nil
 	}
-	return s.examRepo.UpdateExamAtomic(ctx, teacherID, examID, updates, checkPublish)
+	updated, err := s.examRepo.UpdateExamAtomic(ctx, teacherID, examID, updates, checkPublish)
+	if err != nil {
+		return nil, err
+	}
+	updated.ExposePasswordForTeacher()
+	return updated, nil
 }
 
 func (s *examService) DeleteExam(ctx context.Context, teacherID, examID uint) error {
@@ -434,7 +456,12 @@ func (s *examService) DeleteExam(ctx context.Context, teacherID, examID uint) er
 }
 
 func (s *examService) PublishExam(ctx context.Context, teacherID, examID uint) (*models.Exam, error) {
-	return s.examRepo.PublishExamAtomic(ctx, teacherID, examID)
+	published, err := s.examRepo.PublishExamAtomic(ctx, teacherID, examID)
+	if err != nil {
+		return nil, err
+	}
+	published.ExposePasswordForTeacher()
+	return published, nil
 }
 
 func (s *examService) AddQuestions(ctx context.Context, teacherID, examID uint, questionsDTO []dto.QuestionDTO) ([]models.Question, error) {
@@ -965,6 +992,8 @@ func (s *examService) ListStudents(ctx context.Context, teacherID uint, query dt
 			Email:       u.Email,
 			StudentCode: u.StudentCode,
 			Department:  u.Department,
+			Major:       u.Major,
+			Cohort:      u.Cohort,
 			AvatarURL:   u.AvatarURL,
 			ExamsTaken:  examsTakenMap[u.ID],
 			CreatedAt:   u.CreatedAt,
@@ -1005,6 +1034,10 @@ func (s *examService) CreateStudent(ctx context.Context, teacherID uint, req dto
 		Email:              email,
 		PasswordHash:       string(hash),
 		Role:               models.RoleStudent,
+		StudentCode:        strings.TrimSpace(req.StudentCode),
+		Department:         strings.TrimSpace(req.Department),
+		Major:              strings.TrimSpace(req.Major),
+		Cohort:             strings.TrimSpace(req.Cohort),
 		TokenVersion:       1,
 		CreatedByTeacherID: &tid,
 	}
@@ -1068,6 +1101,18 @@ func (s *examService) UpdateStudent(ctx context.Context, teacherID uint, isAdmin
 		// Revoke all active sessions when student password is reset (2A).
 		updates["token_version"] = gorm.Expr("token_version + 1")
 		updates["active_session_id"] = ""
+	}
+	if req.StudentCode != nil {
+		updates["student_code"] = strings.TrimSpace(*req.StudentCode)
+	}
+	if req.Department != nil {
+		updates["department"] = strings.TrimSpace(*req.Department)
+	}
+	if req.Major != nil {
+		updates["major"] = strings.TrimSpace(*req.Major)
+	}
+	if req.Cohort != nil {
+		updates["cohort"] = strings.TrimSpace(*req.Cohort)
 	}
 
 	if len(updates) > 0 {

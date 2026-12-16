@@ -53,6 +53,7 @@ const (
 	defaultLogFilePath                = ""
 	defaultLogMaxSizeMB               = 10
 	defaultLogMaxBackups              = 5
+	defaultLogToStdout                = false
 	minProductionJWTSecretLength      = 32
 )
 
@@ -145,6 +146,7 @@ type LogConfig struct {
 	FilePath   string
 	MaxSizeMB  int
 	MaxBackups int
+	ToStdout   bool
 }
 
 // IsProduction reports whether the application is running in production mode.
@@ -300,6 +302,7 @@ func LoadFromEnv() *Config {
 			FilePath:   getEnvString("LOG_FILE_PATH", defaultLogFilePath),
 			MaxSizeMB:  getEnvPositiveInt("LOG_MAX_SIZE_MB", defaultLogMaxSizeMB),
 			MaxBackups: getEnvNonNegativeInt("LOG_MAX_BACKUPS", defaultLogMaxBackups),
+			ToStdout:   getEnvBool("LOG_TO_STDOUT", defaultLogToStdout),
 		},
 	}
 }

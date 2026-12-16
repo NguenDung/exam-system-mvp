@@ -14,6 +14,7 @@ type CreateExamRequest struct {
 	StartTime       time.Time `json:"start_time" binding:"required"`
 	EndTime         time.Time `json:"end_time" binding:"required"`
 	ClassroomID     *uint     `json:"classroom_id" binding:"omitempty,gt=0"`
+	AccessPassword  string    `json:"access_password" binding:"omitempty,max=50"`
 }
 
 type UpdateExamRequest struct {
@@ -25,6 +26,7 @@ type UpdateExamRequest struct {
 	EndTime         *time.Time `json:"end_time"`
 	Status          *string    `json:"status" binding:"omitempty,oneof=draft published"`
 	ClassroomID     *uint      `json:"classroom_id" binding:"omitempty,gte=0"`
+	AccessPassword  *string    `json:"access_password" binding:"omitempty,max=50"`
 }
 
 type CloneExamRequest struct {
@@ -35,6 +37,7 @@ type CloneExamRequest struct {
 	StartTime       *time.Time `json:"start_time"`
 	EndTime         *time.Time `json:"end_time"`
 	ClassroomID     *uint      `json:"classroom_id" binding:"omitempty,gte=0"`
+	AccessPassword  *string    `json:"access_password" binding:"omitempty,max=50"`
 }
 
 type QuestionDTO struct {
@@ -157,15 +160,23 @@ type UpdateScoreRequest struct {
 }
 
 type CreateStudentRequest struct {
-	FullName string `json:"full_name" binding:"required,max=100"`
-	Email    string `json:"email" binding:"required,max=255"`
-	Password string `json:"password" binding:"required,password"`
+	FullName    string `json:"full_name" binding:"required,max=100"`
+	Email       string `json:"email" binding:"required,max=255"`
+	Password    string `json:"password" binding:"required,password"`
+	StudentCode string `json:"student_code" binding:"omitempty,max=50"`
+	Department  string `json:"department" binding:"omitempty,max=120"`
+	Major       string `json:"major" binding:"omitempty,max=120"`
+	Cohort      string `json:"cohort" binding:"omitempty,max=50"`
 }
 
 type UpdateStudentRequest struct {
-	FullName string  `json:"full_name" binding:"omitempty,max=100"`
-	Email    string  `json:"email" binding:"omitempty,max=255"`
-	Password *string `json:"password" binding:"omitempty,optional_password"`
+	FullName    string  `json:"full_name" binding:"omitempty,max=100"`
+	Email       string  `json:"email" binding:"omitempty,max=255"`
+	Password    *string `json:"password" binding:"omitempty,optional_password"`
+	StudentCode *string `json:"student_code" binding:"omitempty,max=50"`
+	Department  *string `json:"department" binding:"omitempty,max=120"`
+	Major       *string `json:"major" binding:"omitempty,max=120"`
+	Cohort      *string `json:"cohort" binding:"omitempty,max=50"`
 }
 
 type LookupExamQuery struct {
@@ -251,6 +262,8 @@ type StudentListItem struct {
 	Email       string    `json:"email"`
 	StudentCode string    `json:"student_code"`
 	Department  string    `json:"department"`
+	Major       string    `json:"major"`
+	Cohort      string    `json:"cohort"`
 	AvatarURL   string    `json:"avatar_url"`
 	ExamsTaken  int       `json:"exams_taken"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -261,10 +274,11 @@ type AvailableExamItem struct {
 	ExamCode      string              `json:"exam_code"`
 	Title         string              `json:"title"`
 	Description   string              `json:"description"`
-	Duration      int                 `json:"duration"`
-	StartTime     time.Time           `json:"start_time"`
-	EndTime       time.Time           `json:"end_time"`
-	QuestionCount int64               `json:"question_count"`
+	Duration         int                 `json:"duration"`
+	StartTime        time.Time           `json:"start_time"`
+	EndTime          time.Time           `json:"end_time"`
+	RequiresPassword bool                `json:"requires_password"`
+	QuestionCount    int64               `json:"question_count"`
 	TotalPoints   float64             `json:"total_points"`
 	ExamStatus    string              `json:"exam_status"`
 	AttemptStatus string              `json:"attempt_status"`
@@ -341,6 +355,7 @@ type ExamScheduleItem struct {
 	StartTime        time.Time `json:"start_time"`
 	EndTime          time.Time `json:"end_time"`
 	Status           string    `json:"status"`
+	RequiresPassword bool      `json:"requires_password"`
 	ClassroomID      *uint     `json:"classroom_id"`
 	ClassroomName    string    `json:"classroom_name"`
 	ClassroomCode    string    `json:"classroom_code"`

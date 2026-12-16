@@ -34,13 +34,21 @@ var (
 type ClassroomService interface {
 	CreateClass(ctx context.Context, teacherID uint, req dto.CreateClassRequest) (*models.Classroom, error)
 	UpdateClass(ctx context.Context, teacherID, classID uint, req dto.UpdateClassRequest) (*models.Classroom, error)
+	RotateClassCode(ctx context.Context, teacherID, classID uint) (*models.Classroom, error)
 	DeleteClass(ctx context.Context, teacherID, classID uint) error
 	AddMember(ctx context.Context, teacherID, classID uint, req dto.AddClassMemberRequest) (*dto.MemberInfo, error)
+	ApproveMember(ctx context.Context, teacherID, classID, studentID uint) error
+	ApproveAllMembers(ctx context.Context, teacherID, classID uint) (int, error)
+	RejectMember(ctx context.Context, teacherID, classID, studentID uint) error
 	RemoveMember(ctx context.Context, teacherID, classID, studentID uint) error
-	JoinClass(ctx context.Context, studentID uint, req dto.JoinClassRequest) (*models.Classroom, error)
-	ListClasses(ctx context.Context, userID uint, role string, query dto.PaginationQuery) ([]dto.ClassListItem, int64, error)
+	JoinClass(ctx context.Context, studentID uint, req dto.JoinClassRequest) (*models.Classroom, string, error)
+	ListClasses(ctx context.Context, userID uint, role string, query dto.PaginationQuery) ([]dto.ClassListItem, []dto.ClassListItem, int64, error)
 	GetClassDetail(ctx context.Context, userID uint, role string, classID uint) (*dto.ClassDetailResponse, error)
 	GetClassGradebook(ctx context.Context, teacherID, classID uint) (*dto.ClassGradebookResponse, error)
+	ListAnnouncements(ctx context.Context, userID uint, role string, classID uint) ([]dto.ClassAnnouncementItem, error)
+	CreateAnnouncement(ctx context.Context, teacherID, classID uint, req dto.CreateAnnouncementRequest) (*dto.ClassAnnouncementItem, error)
+	UpdateAnnouncement(ctx context.Context, teacherID, classID, announcementID uint, req dto.UpdateAnnouncementRequest) (*dto.ClassAnnouncementItem, error)
+	DeleteAnnouncement(ctx context.Context, teacherID, classID, announcementID uint) error
 }
 
 type classroomService struct {
@@ -84,10 +92,12 @@ func (s *classroomService) CreateClass(ctx context.Context, teacherID uint, req 
 	desc := strings.TrimSpace(req.Description)
 	for attempt := 0; attempt < maxCodeGenerateAttempts; attempt++ {
 		class := models.Classroom{
-			Name:        name,
-			Code:        randomClassCode(),
-			Description: desc,
-			TeacherID:   teacherID,
+			Name:               name,
+			Code:               randomClassCode(),
+			Description:        desc,
+			TeacherID:          teacherID,
+			IsEnrollmentLocked: req.IsEnrollmentLocked,
+			RequireApproval:    req.RequireApproval,
 		}
 		if err := s.classRepo.Create(ctx, &class); err != nil {
 			if isUniqueConstraintError(err) {
@@ -123,6 +133,12 @@ func (s *classroomService) UpdateClass(ctx context.Context, teacherID, classID u
 	if req.Description != nil {
 		updates["description"] = strings.TrimSpace(*req.Description)
 	}
+	if req.IsEnrollmentLocked != nil {
+		updates["is_enrollment_locked"] = *req.IsEnrollmentLocked
+	}
+	if req.RequireApproval != nil {
+		updates["require_approval"] = *req.RequireApproval
+	}
 
 	if len(updates) > 0 {
 		if err := s.classRepo.Update(ctx, class, updates); err != nil {
@@ -131,6 +147,34 @@ func (s *classroomService) UpdateClass(ctx context.Context, teacherID, classID u
 	}
 
 	return s.classRepo.FindByID(ctx, classID)
+}
+
+func (s *classroomService) RotateClassCode(ctx context.Context, teacherID, classID uint) (*models.Classroom, error) {
+	class, err := s.classRepo.FindByID(ctx, classID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrClassroomNotFound
+		}
+		return nil, fmt.Errorf("failed to find classroom: %w", err)
+	}
+	if class.TeacherID != teacherID {
+		return nil, ErrClassroomNotFound
+	}
+
+	for attempt := 0; attempt < maxCodeGenerateAttempts; attempt++ {
+		nextCode := randomClassCode()
+		if nextCode == class.Code {
+			continue
+		}
+		if err := s.classRepo.Update(ctx, class, map[string]interface{}{"code": nextCode}); err != nil {
+			if isUniqueConstraintError(err) {
+				continue
+			}
+			return nil, err
+		}
+		return s.classRepo.FindByID(ctx, classID)
+	}
+	return nil, apperror.ErrCodeGenerationFailed
 }
 
 func (s *classroomService) DeleteClass(ctx context.Context, teacherID, classID uint) error {
@@ -178,18 +222,29 @@ func (s *classroomService) AddMember(ctx context.Context, teacherID, classID uin
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, fmt.Errorf("failed to check classroom membership: %w", err)
 	}
+	now := time.Now()
+	var member models.ClassroomMember
 	if err == nil && existing != nil {
-		return nil, ErrStudentAlreadyInClass
-	}
-
-	member := models.ClassroomMember{
-		ClassroomID: class.ID,
-		StudentID:   student.ID,
-		JoinedAt:    time.Now(),
-	}
-
-	if err := s.classRepo.AddMember(ctx, &member); err != nil {
-		return nil, err
+		if existing.Status == models.MemberStatusPending {
+			if _, aErr := s.classRepo.ApproveMember(ctx, class.ID, student.ID, now); aErr != nil {
+				return nil, aErr
+			}
+			member = *existing
+			member.Status = models.MemberStatusApproved
+			member.JoinedAt = now
+		} else {
+			return nil, ErrStudentAlreadyInClass
+		}
+	} else {
+		member = models.ClassroomMember{
+			ClassroomID: class.ID,
+			StudentID:   student.ID,
+			Status:      models.MemberStatusApproved,
+			JoinedAt:    now,
+		}
+		if err := s.classRepo.AddMember(ctx, &member); err != nil {
+			return nil, err
+		}
 	}
 
 	if s.notifSvc != nil {
@@ -209,45 +264,153 @@ func (s *classroomService) AddMember(ctx context.Context, teacherID, classID uin
 		AvatarURL:   student.AvatarURL,
 		Bio:         student.Bio,
 		Department:  student.Department,
+		Major:       student.Major,
+		Cohort:      student.Cohort,
 		StudentCode: student.StudentCode,
+		Status:      models.MemberStatusApproved,
 		JoinedAt:    member.JoinedAt,
 	}, nil
+}
+
+func (s *classroomService) ApproveMember(ctx context.Context, teacherID, classID, studentID uint) error {
+	class, err := s.classRepo.FindByID(ctx, classID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrClassroomNotFound
+		}
+		return fmt.Errorf("failed to find classroom: %w", err)
+	}
+	if class.TeacherID != teacherID {
+		return ErrClassroomNotFound
+	}
+
+	rows, err := s.classRepo.ApproveMember(ctx, classID, studentID, time.Now())
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return apperror.ErrPendingMemberNotFound
+	}
+
+	if s.notifSvc != nil {
+		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
+			UserID:    studentID,
+			Title:     "Yêu cầu vào lớp đã được duyệt",
+			Message:   fmt.Sprintf("Giảng viên đã duyệt bạn tham gia lớp học phần \"%s\".", class.Name),
+			TargetURL: fmt.Sprintf("/classes/%d", class.ID),
+		})
+	}
+	return nil
+}
+
+func (s *classroomService) ApproveAllMembers(ctx context.Context, teacherID, classID uint) (int, error) {
+	class, err := s.classRepo.FindByID(ctx, classID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return 0, ErrClassroomNotFound
+		}
+		return 0, fmt.Errorf("failed to find classroom: %w", err)
+	}
+	if class.TeacherID != teacherID {
+		return 0, ErrClassroomNotFound
+	}
+
+	approvedIDs, err := s.classRepo.ApproveAllPendingMembers(ctx, classID, time.Now())
+	if err != nil {
+		return 0, err
+	}
+
+	if s.notifSvc != nil {
+		for _, sid := range approvedIDs {
+			s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
+				UserID:    sid,
+				Title:     "Yêu cầu vào lớp đã được duyệt",
+				Message:   fmt.Sprintf("Giảng viên đã duyệt bạn tham gia lớp học phần \"%s\".", class.Name),
+				TargetURL: fmt.Sprintf("/classes/%d", class.ID),
+			})
+		}
+	}
+	return len(approvedIDs), nil
+}
+
+func (s *classroomService) RejectMember(ctx context.Context, teacherID, classID, studentID uint) error {
+	class, err := s.classRepo.FindByID(ctx, classID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrClassroomNotFound
+		}
+		return fmt.Errorf("failed to find classroom: %w", err)
+	}
+	if class.TeacherID != teacherID {
+		return ErrClassroomNotFound
+	}
+
+	rows, err := s.classRepo.RejectPendingMember(ctx, classID, studentID)
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return apperror.ErrPendingMemberNotFound
+	}
+
+	if s.notifSvc != nil {
+		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
+			UserID:    studentID,
+			Title:     "Yêu cầu vào lớp chưa được duyệt",
+			Message:   fmt.Sprintf("Giảng viên đã từ chối yêu cầu tham gia lớp học phần \"%s\".", class.Name),
+			TargetURL: "/classes",
+		})
+	}
+	return nil
 }
 
 func (s *classroomService) RemoveMember(ctx context.Context, teacherID, classID, studentID uint) error {
 	return s.classRepo.RemoveMemberAtomic(ctx, teacherID, classID, studentID)
 }
 
-func (s *classroomService) JoinClass(ctx context.Context, studentID uint, req dto.JoinClassRequest) (*models.Classroom, error) {
+func (s *classroomService) JoinClass(ctx context.Context, studentID uint, req dto.JoinClassRequest) (*models.Classroom, string, error) {
 	code := strings.ToUpper(strings.TrimSpace(req.Code))
 	if code == "" {
-		return nil, ErrEmptyClassCode
+		return nil, "", ErrEmptyClassCode
 	}
 
 	class, err := s.classRepo.FindByCode(ctx, code)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrClassroomCodeNotFound
+			return nil, "", ErrClassroomCodeNotFound
 		}
-		return nil, fmt.Errorf("failed to lookup classroom code: %w", err)
+		return nil, "", fmt.Errorf("failed to lookup classroom code: %w", err)
 	}
 
 	existing, err := s.classRepo.FindMember(ctx, class.ID, studentID)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, fmt.Errorf("failed to check classroom membership: %w", err)
+		return nil, "", fmt.Errorf("failed to check classroom membership: %w", err)
 	}
 	if err == nil && existing != nil {
-		return nil, ErrAlreadyJoinedClass
+		if existing.Status == models.MemberStatusPending {
+			return nil, "", apperror.ErrJoinRequestPending
+		}
+		return nil, "", ErrAlreadyJoinedClass
+	}
+
+	if class.IsEnrollmentLocked {
+		return nil, "", apperror.ErrClassroomEnrollmentLocked
+	}
+
+	status := models.MemberStatusApproved
+	if class.RequireApproval {
+		status = models.MemberStatusPending
 	}
 
 	member := models.ClassroomMember{
 		ClassroomID: class.ID,
 		StudentID:   studentID,
+		Status:      status,
 		JoinedAt:    time.Now(),
 	}
 
 	if err := s.classRepo.AddMember(ctx, &member); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	student, _ := s.userRepo.FindByID(ctx, studentID)
@@ -257,21 +420,31 @@ func (s *classroomService) JoinClass(ctx context.Context, studentID uint, req dt
 	}
 
 	if s.notifSvc != nil {
-		s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
-			UserID:    class.TeacherID,
-			Title:     "Thành viên mới tham gia lớp",
-			Message:   fmt.Sprintf("Sinh viên %s đã tham gia lớp \"%s\".", studentName, class.Name),
-			TargetURL: fmt.Sprintf("/classes/%d", class.ID),
-		})
+		if status == models.MemberStatusPending {
+			s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
+				UserID:    class.TeacherID,
+				Title:     "Yêu cầu tham gia lớp chờ duyệt",
+				Message:   fmt.Sprintf("Sinh viên %s xin tham gia lớp \"%s\" (đang chờ duyệt).", studentName, class.Name),
+				TargetURL: fmt.Sprintf("/classes/%d?tab=members", class.ID),
+			})
+		} else {
+			s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
+				UserID:    class.TeacherID,
+				Title:     "Thành viên mới tham gia lớp",
+				Message:   fmt.Sprintf("Sinh viên %s đã tham gia lớp \"%s\".", studentName, class.Name),
+				TargetURL: fmt.Sprintf("/classes/%d?tab=members", class.ID),
+			})
+		}
 	}
 
-	return class, nil
+	return class, status, nil
 }
 
-func (s *classroomService) ListClasses(ctx context.Context, userID uint, role string, query dto.PaginationQuery) ([]dto.ClassListItem, int64, error) {
+func (s *classroomService) ListClasses(ctx context.Context, userID uint, role string, query dto.PaginationQuery) ([]dto.ClassListItem, []dto.ClassListItem, int64, error) {
 	query.Normalize(20)
 
 	var classes []models.Classroom
+	var pendingRaw []models.Classroom
 	var total int64
 	var err error
 
@@ -279,39 +452,113 @@ func (s *classroomService) ListClasses(ctx context.Context, userID uint, role st
 		classes, total, err = s.classRepo.FindByTeacherIDPaginated(ctx, userID, query.Page, query.EffectivePageSize())
 	} else {
 		classes, total, err = s.classRepo.FindEnrolledByStudentIDPaginated(ctx, userID, query.Page, query.EffectivePageSize())
+		if err == nil {
+			pendingRaw, _ = s.classRepo.FindPendingByStudentID(ctx, userID)
+		}
 	}
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
 
-	classIDs := make([]uint, 0, len(classes))
+	classIDs := make([]uint, 0, len(classes)+len(pendingRaw))
 	for _, cl := range classes {
 		classIDs = append(classIDs, cl.ID)
 	}
+	for _, cl := range pendingRaw {
+		classIDs = append(classIDs, cl.ID)
+	}
+
 	memberCounts, err := s.classRepo.CountMembersByClassIDs(ctx, classIDs)
 	if err != nil {
-		return nil, 0, fmt.Errorf("failed to count classroom members: %w", err)
+		return nil, nil, 0, fmt.Errorf("failed to count classroom members: %w", err)
 	}
 	examCounts, err := s.classRepo.CountExamsByClassIDs(ctx, classIDs)
 	if err != nil {
-		return nil, 0, fmt.Errorf("failed to count classroom exams: %w", err)
+		return nil, nil, 0, fmt.Errorf("failed to count classroom exams: %w", err)
+	}
+	annCounts, _ := s.classRepo.CountAnnouncementsByClassIDs(ctx, classIDs)
+
+	var pendingCounts map[uint]int64
+	if role == models.RoleTeacher {
+		pendingCounts, _ = s.classRepo.CountPendingMembersByClassIDs(ctx, classIDs)
 	}
 
 	items := make([]dto.ClassListItem, 0, len(classes))
 	for _, cl := range classes {
 		items = append(items, dto.ClassListItem{
-			ID:          cl.ID,
-			Name:        cl.Name,
-			Code:        cl.Code,
-			Description: cl.Description,
-			TeacherID:   cl.TeacherID,
-			TeacherName: cl.Teacher.FullName,
-			MemberCount: memberCounts[cl.ID],
-			ExamCount:   examCounts[cl.ID],
-			CreatedAt:   cl.CreatedAt,
+			ID:                 cl.ID,
+			Name:               cl.Name,
+			Code:               cl.Code,
+			Description:        cl.Description,
+			TeacherID:          cl.TeacherID,
+			TeacherName:        cl.Teacher.FullName,
+			IsEnrollmentLocked: cl.IsEnrollmentLocked,
+			RequireApproval:    cl.RequireApproval,
+			MemberCount:        memberCounts[cl.ID],
+			PendingMemberCount: pendingCounts[cl.ID],
+			ExamCount:          examCounts[cl.ID],
+			AnnouncementCount:  annCounts[cl.ID],
+			MembershipStatus:   models.MemberStatusApproved,
+			CreatedAt:          cl.CreatedAt,
 		})
 	}
-	return items, total, nil
+
+	var pendingItems []dto.ClassListItem
+	for _, cl := range pendingRaw {
+		pendingItems = append(pendingItems, dto.ClassListItem{
+			ID:                 cl.ID,
+			Name:               cl.Name,
+			Code:               cl.Code,
+			Description:        cl.Description,
+			TeacherID:          cl.TeacherID,
+			TeacherName:        cl.Teacher.FullName,
+			IsEnrollmentLocked: cl.IsEnrollmentLocked,
+			RequireApproval:    cl.RequireApproval,
+			MemberCount:        memberCounts[cl.ID],
+			ExamCount:          examCounts[cl.ID],
+			MembershipStatus:   models.MemberStatusPending,
+			CreatedAt:          cl.CreatedAt,
+		})
+	}
+
+	return items, pendingItems, total, nil
+}
+
+func mapMemberInfo(m models.ClassroomMember) dto.MemberInfo {
+	status := m.Status
+	if status == "" {
+		status = models.MemberStatusApproved
+	}
+	return dto.MemberInfo{
+		ID:          m.ID,
+		StudentID:   m.StudentID,
+		FullName:    m.Student.FullName,
+		Email:       m.Student.Email,
+		AvatarURL:   m.Student.AvatarURL,
+		Bio:         m.Student.Bio,
+		Department:  m.Student.Department,
+		Major:       m.Student.Major,
+		Cohort:      m.Student.Cohort,
+		StudentCode: m.Student.StudentCode,
+		Status:      status,
+		JoinedAt:    m.JoinedAt,
+	}
+}
+
+func mapAnnouncementItem(a models.ClassAnnouncement) dto.ClassAnnouncementItem {
+	return dto.ClassAnnouncementItem{
+		ID:               a.ID,
+		ClassroomID:      a.ClassroomID,
+		TeacherID:        a.TeacherID,
+		TeacherName:      a.Teacher.FullName,
+		TeacherAvatarURL: a.Teacher.AvatarURL,
+		Title:            a.Title,
+		Content:          a.Content,
+		AttachmentURL:    a.AttachmentURL,
+		IsPinned:         a.IsPinned,
+		CreatedAt:        a.CreatedAt,
+		UpdatedAt:        a.UpdatedAt,
+	}
 }
 
 func (s *classroomService) GetClassDetail(ctx context.Context, userID uint, role string, classID uint) (*dto.ClassDetailResponse, error) {
@@ -335,7 +582,7 @@ func (s *classroomService) GetClassDetail(ctx context.Context, userID uint, role
 			}
 			return nil, fmt.Errorf("failed to verify classroom enrollment: %w", err)
 		}
-		if member == nil {
+		if member == nil || member.Status != models.MemberStatusApproved {
 			return nil, ErrStudentNotEnrolled
 		}
 	}
@@ -347,17 +594,24 @@ func (s *classroomService) GetClassDetail(ctx context.Context, userID uint, role
 
 	members := make([]dto.MemberInfo, 0, len(rawMembers))
 	for _, m := range rawMembers {
-		members = append(members, dto.MemberInfo{
-			ID:          m.ID,
-			StudentID:   m.StudentID,
-			FullName:    m.Student.FullName,
-			Email:       m.Student.Email,
-			AvatarURL:   m.Student.AvatarURL,
-			Bio:         m.Student.Bio,
-			Department:  m.Student.Department,
-			StudentCode: m.Student.StudentCode,
-			JoinedAt:    m.JoinedAt,
-		})
+		members = append(members, mapMemberInfo(m))
+	}
+
+	var pendingMembers []dto.MemberInfo
+	if role == models.RoleTeacher {
+		rawPending, pErr := s.classRepo.GetPendingMembersWithStudent(ctx, classID)
+		if pErr == nil && len(rawPending) > 0 {
+			pendingMembers = make([]dto.MemberInfo, 0, len(rawPending))
+			for _, m := range rawPending {
+				pendingMembers = append(pendingMembers, mapMemberInfo(m))
+			}
+		}
+	}
+
+	rawAnnouncements, _ := s.classRepo.ListAnnouncements(ctx, classID)
+	announcements := make([]dto.ClassAnnouncementItem, 0, len(rawAnnouncements))
+	for _, a := range rawAnnouncements {
+		announcements = append(announcements, mapAnnouncementItem(a))
 	}
 
 	exams, err := s.classRepo.GetClassExams(ctx, classID)
@@ -372,16 +626,22 @@ func (s *classroomService) GetClassDetail(ctx context.Context, userID uint, role
 			}
 		}
 		exams = publishedExams
+	} else {
+		for i := range exams {
+			exams[i].ExposePasswordForTeacher()
+		}
 	}
 
 	return &dto.ClassDetailResponse{
 		Class: dto.ClassDetailClass{
-			ID:          class.ID,
-			Name:        class.Name,
-			Code:        class.Code,
-			Description: class.Description,
-			TeacherID:   class.TeacherID,
-			CreatedAt:   class.CreatedAt,
+			ID:                 class.ID,
+			Name:               class.Name,
+			Code:               class.Code,
+			Description:        class.Description,
+			TeacherID:          class.TeacherID,
+			IsEnrollmentLocked: class.IsEnrollmentLocked,
+			RequireApproval:    class.RequireApproval,
+			CreatedAt:          class.CreatedAt,
 		},
 		Teacher: dto.ClassDetailTeacher{
 			ID:         class.Teacher.ID,
@@ -390,9 +650,12 @@ func (s *classroomService) GetClassDetail(ctx context.Context, userID uint, role
 			AvatarURL:  class.Teacher.AvatarURL,
 			Bio:        class.Teacher.Bio,
 			Department: class.Teacher.Department,
+			Major:      class.Teacher.Major,
 		},
-		Members: members,
-		Exams:   exams,
+		Members:        members,
+		PendingMembers: pendingMembers,
+		Announcements:  announcements,
+		Exams:          exams,
 	}, nil
 }
 
@@ -548,6 +811,8 @@ func (s *classroomService) GetClassGradebook(ctx context.Context, teacherID, cla
 			Email:          m.Student.Email,
 			StudentCode:    m.Student.StudentCode,
 			Department:     m.Student.Department,
+			Major:          m.Student.Major,
+			Cohort:         m.Student.Cohort,
 			AvatarURL:      m.Student.AvatarURL,
 			ExamScores:     examScores,
 			AverageScore:   avgScore,
@@ -578,4 +843,189 @@ func (s *classroomService) GetClassGradebook(ctx context.Context, teacherID, cla
 		Students:  students,
 		Summary:   summary,
 	}, nil
+}
+
+func isValidAttachmentURL(raw string) bool {
+	if raw == "" {
+		return true
+	}
+	lower := strings.ToLower(raw)
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
+}
+
+func (s *classroomService) ListAnnouncements(ctx context.Context, userID uint, role string, classID uint) ([]dto.ClassAnnouncementItem, error) {
+	class, err := s.classRepo.FindByID(ctx, classID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrClassroomNotFound
+		}
+		return nil, err
+	}
+	if role == models.RoleTeacher {
+		if class.TeacherID != userID {
+			return nil, ErrClassroomAccessDenied
+		}
+	} else {
+		member, err := s.classRepo.FindMember(ctx, classID, userID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, ErrStudentNotEnrolled
+			}
+			return nil, err
+		}
+		if member == nil || member.Status != models.MemberStatusApproved {
+			return nil, ErrStudentNotEnrolled
+		}
+	}
+
+	list, err := s.classRepo.ListAnnouncements(ctx, classID)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]dto.ClassAnnouncementItem, 0, len(list))
+	for _, a := range list {
+		items = append(items, mapAnnouncementItem(a))
+	}
+	return items, nil
+}
+
+func (s *classroomService) CreateAnnouncement(ctx context.Context, teacherID, classID uint, req dto.CreateAnnouncementRequest) (*dto.ClassAnnouncementItem, error) {
+	class, err := s.classRepo.FindByID(ctx, classID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrClassroomNotFound
+		}
+		return nil, err
+	}
+	if class.TeacherID != teacherID {
+		return nil, ErrClassroomNotFound
+	}
+
+	title := strings.TrimSpace(req.Title)
+	content := strings.TrimSpace(req.Content)
+	if title == "" || content == "" {
+		return nil, apperror.ErrInvalidAnnouncement
+	}
+	attURL := strings.TrimSpace(req.AttachmentURL)
+	if !isValidAttachmentURL(attURL) {
+		return nil, apperror.ErrInvalidAttachmentURL
+	}
+
+	ann := models.ClassAnnouncement{
+		ClassroomID:   class.ID,
+		TeacherID:     teacherID,
+		Title:         title,
+		Content:       content,
+		AttachmentURL: attURL,
+		IsPinned:      req.IsPinned,
+	}
+	if err := s.classRepo.CreateAnnouncement(ctx, &ann); err != nil {
+		return nil, err
+	}
+
+	loaded, err := s.classRepo.FindAnnouncementByID(ctx, ann.ID)
+	if err == nil && loaded != nil {
+		ann = *loaded
+	}
+
+	if s.notifSvc != nil {
+		if studentIDs, idErr := s.classRepo.GetApprovedStudentIDs(ctx, class.ID); idErr == nil {
+			for _, sid := range studentIDs {
+				s.notifSvc.CreateNotification(ctx, dto.CreateNotificationInput{
+					UserID:    sid,
+					Title:     fmt.Sprintf("Thông báo mới · %s", class.Name),
+					Message:   ann.Title,
+					TargetURL: fmt.Sprintf("/classes/%d?tab=announcements", class.ID),
+				})
+			}
+		}
+	}
+
+	item := mapAnnouncementItem(ann)
+	return &item, nil
+}
+
+func (s *classroomService) UpdateAnnouncement(ctx context.Context, teacherID, classID, announcementID uint, req dto.UpdateAnnouncementRequest) (*dto.ClassAnnouncementItem, error) {
+	class, err := s.classRepo.FindByID(ctx, classID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrClassroomNotFound
+		}
+		return nil, err
+	}
+	if class.TeacherID != teacherID {
+		return nil, ErrClassroomNotFound
+	}
+
+	ann, err := s.classRepo.FindAnnouncementByID(ctx, announcementID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, apperror.ErrAnnouncementNotFound
+		}
+		return nil, err
+	}
+	if ann.ClassroomID != classID || ann.TeacherID != teacherID {
+		return nil, apperror.ErrAnnouncementNotFound
+	}
+
+	updates := map[string]interface{}{}
+	if req.Title != nil {
+		t := strings.TrimSpace(*req.Title)
+		if t == "" {
+			return nil, apperror.ErrInvalidAnnouncement
+		}
+		updates["title"] = t
+	}
+	if req.Content != nil {
+		c := strings.TrimSpace(*req.Content)
+		if c == "" {
+			return nil, apperror.ErrInvalidAnnouncement
+		}
+		updates["content"] = c
+	}
+	if req.AttachmentURL != nil {
+		u := strings.TrimSpace(*req.AttachmentURL)
+		if !isValidAttachmentURL(u) {
+			return nil, apperror.ErrInvalidAttachmentURL
+		}
+		updates["attachment_url"] = u
+	}
+	if req.IsPinned != nil {
+		updates["is_pinned"] = *req.IsPinned
+	}
+
+	if len(updates) > 0 {
+		if err := s.classRepo.UpdateAnnouncement(ctx, ann, updates); err != nil {
+			return nil, err
+		}
+	}
+
+	loaded, err := s.classRepo.FindAnnouncementByID(ctx, announcementID)
+	if err != nil {
+		return nil, err
+	}
+	item := mapAnnouncementItem(*loaded)
+	return &item, nil
+}
+
+func (s *classroomService) DeleteAnnouncement(ctx context.Context, teacherID, classID, announcementID uint) error {
+	class, err := s.classRepo.FindByID(ctx, classID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrClassroomNotFound
+		}
+		return err
+	}
+	if class.TeacherID != teacherID {
+		return ErrClassroomNotFound
+	}
+
+	rows, err := s.classRepo.DeleteAnnouncement(ctx, classID, announcementID)
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return apperror.ErrAnnouncementNotFound
+	}
+	return nil
 }

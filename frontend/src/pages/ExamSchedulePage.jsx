@@ -173,9 +173,16 @@ export default function ExamSchedulePage() {
       >
         <div>
           <div className="flex items-start justify-between gap-2.5 mb-2.5">
-            <span className="text-xs font-mono font-bold px-2.5 py-0.5 bg-[#EBF5FF] text-[#0055B8] border border-[#CBE6FF] dark:bg-[#0F264A] dark:text-[#7CD4FF] dark:border-[#1E3F73] rounded-lg">
-              {item.exam_code}
-            </span>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-xs font-mono font-bold px-2.5 py-0.5 bg-[#EBF5FF] text-[#0055B8] border border-[#CBE6FF] dark:bg-[#0F264A] dark:text-[#7CD4FF] dark:border-[#1E3F73] rounded-lg">
+                {item.exam_code}
+              </span>
+              {item.requires_password && (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800 whitespace-nowrap">
+                  {tr('Có mật khẩu', 'Password')}
+                </span>
+              )}
+            </div>
             {renderCountdown(item)}
           </div>
 
@@ -295,6 +302,7 @@ export default function ExamSchedulePage() {
                   ) : (
                     <Link
                       to={`/student/exam/${item.id}/take`}
+                      state={{ requiresPassword: Boolean(item.requires_password), examTitle: item.title }}
                       className="btn-primary btn-sm w-full font-bold"
                     >
                       {tr('Vào phòng thi ngay', 'Enter Exam Room')}

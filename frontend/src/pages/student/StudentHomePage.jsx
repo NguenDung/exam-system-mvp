@@ -7,7 +7,8 @@ import { getServerNowMs } from '../../api/axios';
 import Spinner from '../../components/Spinner';
 import PaginationBar from '../../components/PaginationBar';
 import { CmcHeroBanner, CmcBannerCarousel } from '../../components/CmcBrand';
-import { getTimeGreeting, getCmcShowcaseSlides } from '../../utils/classTheme';
+import { getTimeGreeting } from '../../utils/classTheme';
+import { getCmcNewsSlides } from '../../data/cmcUniversityInfo';
 
 const STATUS_LABELS = {
   not_attempted: { labelVi: 'Chưa thi', labelEn: 'Not attempted', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700' },
@@ -54,7 +55,7 @@ export default function StudentHomePage() {
   const navigate = useNavigate();
 
   const resolveMessage = (msg) => (msg && typeof msg === 'object' ? tr(msg.vi, msg.en) : msg);
-  const showcaseSlides = useMemo(() => getCmcShowcaseSlides(lang), [lang]);
+  const newsSlides = useMemo(() => getCmcNewsSlides(lang), [lang]);
 
   const [quickMode, setQuickMode] = useState('exam'); // 'exam' | 'class'
   const [code, setCode] = useState('');
@@ -83,6 +84,9 @@ export default function StudentHomePage() {
   const [classes, setClasses] = useState([]);
 
   const [startingExam, setStartingExam] = useState(null);
+  const [examPassword, setExamPassword] = useState('');
+  const [showExamPassword, setShowExamPassword] = useState(false);
+  const [startModalError, setStartModalError] = useState('');
   const [startingLoading, setStartingLoading] = useState(false);
   const [actionError, setActionError] = useState('');
   const [nowMs, setNowMs] = useState(() => getServerNowMs());
@@ -219,23 +223,60 @@ export default function StudentHomePage() {
     }
   };
 
-  const handleStartExam = async (examId, confirmed = true) => {
+  const openStartModal = (examObj) => {
+    setExamPassword('');
+    setShowExamPassword(false);
+    setStartModalError('');
+    setStartingExam(examObj);
+  };
+
+  const closeStartModal = () => {
+    setStartingExam(null);
+    setExamPassword('');
+    setShowExamPassword(false);
+    setStartModalError('');
+  };
+
+  const handleStartExam = async (examId, confirmed = true, password = '') => {
     setStartingLoading(true);
+    setStartModalError('');
     try {
-      const { data } = await studentAPI.startExam(examId, { confirmed });
+      const reqPayload = { confirmed };
+      if (password && password.trim()) {
+        reqPayload.access_password = password.trim();
+      }
+      const { data } = await studentAPI.startExam(examId, reqPayload);
       if (data.auto_submitted || data.attempt?.status === 'completed') {
+        closeStartModal();
         navigate(`/student/attempts/${data.attempt.id}/result`, { replace: true });
         return;
       }
+      // Best-effort Fullscreen entry inside user gesture before navigating into exam room
+      try {
+        if (document.documentElement?.requestFullscreen && !document.fullscreenElement) {
+          await document.documentElement.requestFullscreen();
+        }
+      } catch {
+        // ExamTakingPage will display a clean Fullscreen Gate if browser blocked it
+      }
+      closeStartModal();
       navigate(`/student/exam/${examId}/take`);
     } catch (err) {
       const payload = err.response?.data;
       if (payload?.attempt?.id && payload?.attempt?.status === 'completed') {
+        closeStartModal();
         navigate(`/student/attempts/${payload.attempt.id}/result`, { replace: true });
+        return;
+      }
+      if (payload?.code === 'EXAM_INVALID_PASSWORD') {
+        setStartModalError(
+          payload?.error || tr('Mật khẩu phòng thi không chính xác. Vui lòng kiểm tra lại.', 'Incorrect exam room password. Please try again.')
+        );
         return;
       }
       setNowMs(getServerNowMs());
       fetchAvailable(examPage);
+      closeStartModal();
       setActionError(
         payload?.error || {
           vi: 'Không thể bắt đầu bài thi',
@@ -245,7 +286,6 @@ export default function StudentHomePage() {
       setTimeout(() => setActionError(''), 6000);
     } finally {
       setStartingLoading(false);
-      setStartingExam(null);
     }
   };
 
@@ -373,14 +413,6 @@ export default function StudentHomePage() {
         variant="student"
         backgroundImage="/brand/cmc-student-hero.jpg"
         floatingBadge="CMC University · CUni 2026"
-        quickLinks={[
-          { label: tr('Lịch thi tuần này', 'This Week’s Schedule'), onClick: () => navigate('/schedule') },
-          { label: tr('Lớp học phần', 'Courses'), onClick: () => navigate('/classes') },
-          { label: tr('Bảng điểm & GPA', 'Grades & GPA'), onClick: () => navigate('/student/grades') },
-          { label: tr('Lịch sử & Phúc khảo', 'History & Appeals'), onClick: () => navigate('/student/history') },
-          { label: tr('Danh bạ & Liên hệ', 'Directory & Contact'), onClick: () => navigate('/directory') },
-          { label: tr('Cổng Đào tạo IU ↗', 'IU Academic Portal ↗'), href: 'https://iu.cmcu.edu.vn/sinhvien/login/sinhvien' },
-        ]}
         actions={
           <>
             {!availableLoading && tabCounts.actionable > 0 && (
@@ -559,6 +591,11 @@ export default function StudentHomePage() {
                       <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${lookupStatusCfg.badgeClass}`}>
                         {tr(lookupStatusCfg.labelVi, lookupStatusCfg.labelEn)}
                       </span>
+                      {lookupResult.exam?.requires_password && (
+                        <span className="px-2 py-0.5 rounded text-[11px] font-semibold border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800">
+                          {tr('Có mật khẩu', 'Password')}
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-4 text-xs text-slate-600 dark:text-slate-400 flex-wrap pt-1">
                       <span>{tr('Thời lượng:', 'Duration:')} <strong>{lookupResult.exam?.duration} {tr('phút', 'min')}</strong></span>
@@ -571,7 +608,7 @@ export default function StudentHomePage() {
                     {effectiveLookupAttemptStatus === 'not_attempted' && liveLookupExamStatus === 'open' && (
                       <button
                         onClick={() =>
-                          setStartingExam({
+                          openStartModal({
                             ...lookupResult.exam,
                             question_count: lookupResult.question_count ?? lookupResult.exam?.question_count,
                             total_points: lookupResult.total_points ?? lookupResult.exam?.total_points,
@@ -797,6 +834,11 @@ export default function StudentHomePage() {
                                 {tr(STATUS_LABELS.expired.labelVi, STATUS_LABELS.expired.labelEn)}
                               </span>
                             )}
+                            {ex.requires_password && (
+                              <span className="px-2 py-0.5 rounded text-[11px] font-semibold border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800">
+                                {tr('Có mật khẩu', 'Password')}
+                              </span>
+                            )}
                           </div>
                           <span className="font-mono text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
                             {ex.exam_code}
@@ -852,7 +894,7 @@ export default function StudentHomePage() {
                       <div className="pt-3.5 border-t border-slate-100 dark:border-slate-800 mt-3">
                         {isNotAttempted && isExamOpen && (
                           <button
-                            onClick={() => setStartingExam(ex)}
+                            onClick={() => openStartModal(ex)}
                             className="w-full btn-primary text-xs py-2"
                           >
                             {tr('Bắt đầu làm bài', 'Start Exam')}
@@ -984,46 +1026,7 @@ export default function StudentHomePage() {
 
         {/* Right Column: Widgets (1 Col) */}
         <div className="space-y-5">
-          {/* Widget 1: Personal Performance / Stats */}
-          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
-            <h3 className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-3">
-              {tr('Tiến độ học tập', 'Learning Progress')}
-            </h3>
-            <div className="grid grid-cols-2 gap-3 mb-4">
-              <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-center">
-                <div className="text-2xl font-bold text-slate-900 dark:text-slate-100">{stats.totalCompleted}</div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">{tr('Bài đã hoàn thành', 'Exams Completed')}</div>
-              </div>
-              <div className="p-3 rounded-lg bg-blue-50/60 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900 text-center">
-                <div className="text-2xl font-bold text-blue-700 dark:text-blue-300">{stats.avgScore}</div>
-                <div className="text-[11px] text-blue-600 dark:text-blue-400 font-medium mt-0.5">{tr('Điểm trung bình', 'Average Score')}</div>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-600 dark:text-slate-300 font-medium">{tr('Tỷ lệ đạt', 'Pass Rate')} (&ge; 5.0):</span>
-                <span className="font-bold text-slate-800 dark:text-slate-200">{stats.passRate}%</span>
-              </div>
-              <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
-                <div
-                  className="bg-gradient-to-r from-[#0055B8] to-[#009FE3] h-full rounded-full transition-all duration-500"
-                  style={{ width: `${stats.passRate}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800">
-              <Link
-                to="/student/grades"
-                className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900 text-blue-700 dark:text-blue-300 text-xs font-semibold transition-colors border border-blue-200 dark:border-blue-800"
-              >
-                <span>{tr('Xem bảng điểm & GPA tích lũy', 'View Transcript & Cumulative GPA')} &rarr;</span>
-              </Link>
-            </div>
-          </div>
-
-          {/* Widget 2: Upcoming Schedule */}
+          {/* Widget 1: Upcoming Schedule */}
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
@@ -1100,48 +1103,70 @@ export default function StudentHomePage() {
               </div>
             )}
           </div>
-          {/* Widget 4: Animated CMC University Campus Highlights Carousel */}
-          <div className="rounded-2xl border border-[#CBE6FF] dark:border-[#1A355C] bg-gradient-to-b from-[#001F4A] to-[#00337A] text-white shadow-md shadow-[#0055B8]/15 p-3 space-y-3">
+          {/* Widget 4: Real CMC University News & Events Bulletin */}
+          <div className="rounded-2xl border border-[#CBE6FF] dark:border-[#1A355C] bg-gradient-to-b from-[#001F4A] to-[#00337A] text-white shadow-md shadow-[#0055B8]/15 p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <img
+                  src="/brand/cmc-icon.png"
+                  alt="CMC University"
+                  className="w-4 h-4 object-contain brightness-0 invert flex-shrink-0"
+                />
+                <span className="text-[11px] font-bold tracking-wider uppercase text-[#7CD4FF] truncate">
+                  {tr('Bản tin CMC University', 'CMC University News')}
+                </span>
+              </div>
+              <a
+                href="https://cmcu.edu.vn/tin-tuc-su-kien/"
+                target="_blank"
+                rel="noreferrer"
+                className="text-[10px] font-semibold text-sky-200 hover:text-white whitespace-nowrap"
+              >
+                cmcu.edu.vn &#8599;
+              </a>
+            </div>
+
             <CmcBannerCarousel
-              slides={showcaseSlides}
-              heightClass="h-36"
-              intervalMs={4800}
+              slides={newsSlides}
+              heightClass="h-44"
+              intervalMs={5600}
               compact
             />
-            <div className="px-1 pb-1 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <img
-                    src="/brand/cmc-icon.png"
-                    alt="CMC University"
-                    className="w-5 h-5 object-contain brightness-0 invert"
-                  />
-                  <span className="text-[11px] font-bold tracking-wider uppercase text-[#7CD4FF]">
-                    CUni Digital Exam
-                  </span>
-                </div>
-                <span className="w-2 h-2 rounded-full bg-[#38BDF8] animate-pulse" />
-              </div>
-              <p className="text-xs text-sky-100/90 leading-relaxed">
-                {tr(
-                  'Hệ thống khảo thí số chuẩn đại học công nghệ CMC — lưu bài tự động, chấm điểm minh bạch và xem lại lịch sử bất cứ lúc nào.',
-                  'CMC University’s digital examination platform — automatic answer saving, transparent grading, and anytime history review.'
-                )}
-              </p>
-              <div className="pt-1 flex items-center gap-2">
-                <Link
-                  to="/schedule"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-[11px] font-semibold text-white transition-colors"
+
+            {/* Complementary Headlines List from cmcu.edu.vn */}
+            <div className="space-y-1.5 pt-0.5">
+              {newsSlides.slice(3, 6).map((item) => (
+                <a
+                  key={item.id}
+                  href={item.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block px-2.5 py-2 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 transition-colors"
                 >
-                  {tr('Lịch thi tuần này', 'Weekly schedule')} &rarr;
-                </Link>
-                <Link
-                  to="/profile"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-transparent hover:bg-white/10 text-[11px] font-medium text-sky-200 transition-colors"
-                >
-                  {tr('Đổi bìa hồ sơ', 'Change cover')}
-                </Link>
-              </div>
+                  <div className="text-[11px] font-semibold text-white leading-snug line-clamp-2">
+                    {item.title}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 mt-1 text-[10px] text-sky-200/80">
+                    <span className="truncate">{item.tag}</span>
+                    <span className="font-mono flex-shrink-0">{item.date}</span>
+                  </div>
+                </a>
+              ))}
+            </div>
+
+            <div className="pt-1 flex items-center justify-between gap-2 border-t border-white/10">
+              <Link
+                to="/schedule"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-[11px] font-semibold text-white transition-colors"
+              >
+                {tr('Lịch thi tuần này', 'Weekly schedule')} &rarr;
+              </Link>
+              <Link
+                to="/profile"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-transparent hover:bg-white/10 text-[11px] font-medium text-sky-200 transition-colors"
+              >
+                {tr('Đổi bìa hồ sơ', 'Change cover')}
+              </Link>
             </div>
           </div>
         </div>
@@ -1152,9 +1177,18 @@ export default function StudentHomePage() {
         const modalLiveStatus = resolveLiveExamStatus(startingExam, startingExam.exam_status, nowMs);
         const canStartNow = modalLiveStatus === 'open';
         const modalQuestionCount = startingExam.question_count ?? startingExam.questions_count;
+        const requiresPassword = Boolean(startingExam.requires_password);
+        const submitDisabled = startingLoading || (requiresPassword && !examPassword.trim());
         return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 p-6 shadow-xl border border-slate-200 dark:border-slate-800 space-y-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!canStartNow || submitDisabled) return;
+              handleStartExam(startingExam.id, true, examPassword);
+            }}
+            className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 p-6 shadow-xl border border-slate-200 dark:border-slate-800 space-y-4"
+          >
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">{tr('Xác nhận vào phòng thi', 'Confirm Entering Exam Room')}</h2>
             <div className="text-xs text-slate-600 dark:text-slate-300 space-y-2 bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-lg border border-slate-200 dark:border-slate-700">
               <p>{tr('Môn thi:', 'Exam:')} <strong className="text-slate-900 dark:text-slate-100">{startingExam.title}</strong></p>
@@ -1168,24 +1202,60 @@ export default function StudentHomePage() {
                 </strong>
               </p>
               {canStartNow ? (
-                <p className="text-amber-800 dark:text-amber-400 font-medium pt-1 border-t border-slate-200 dark:border-slate-700">
+                <p className="text-amber-800 dark:text-amber-400 font-medium pt-1.5 border-t border-slate-200 dark:border-slate-700 leading-relaxed">
                   {tr(
-                    'Lưu ý: Đồng hồ tính giờ sẽ bắt đầu đếm ngược ngay khi bạn xác nhận vào thi. Hãy đảm bảo kết nối mạng ổn định.',
-                    'Note: The countdown timer starts immediately once you confirm. Please ensure a stable internet connection.'
+                    'Lưu ý: Phòng thi sẽ tự động bật chế độ Toàn màn hình (Fullscreen) và đếm ngược ngay khi bạn bắt đầu. Thoát toàn màn hình hoặc chuyển tab sẽ bị ghi nhận vi phạm quy chế.',
+                    'Note: The exam room enforces Fullscreen mode and starts the timer immediately. Exiting fullscreen or switching tabs will be logged as a proctoring violation.'
                   )}
                 </p>
               ) : (
-                <p className="text-rose-700 dark:text-rose-400 font-semibold pt-1 border-t border-slate-200 dark:border-slate-700">
+                <p className="text-rose-700 dark:text-rose-400 font-semibold pt-1.5 border-t border-slate-200 dark:border-slate-700">
                   {modalLiveStatus === 'not_started_yet'
                     ? tr('Ca thi này chưa đến giờ mở đề.', 'This exam session has not opened yet.')
                     : tr('Ca thi này đã kết thúc, không thể bắt đầu làm bài.', 'This exam session has ended and can no longer be started.')}
                 </p>
               )}
             </div>
+
+            {canStartNow && requiresPassword && (
+              <div className="space-y-1.5">
+                <label htmlFor="start-exam-password" className="label">
+                  {tr('Mật khẩu phòng thi *', 'Exam Room Password *')}
+                </label>
+                <div className="relative">
+                  <input
+                    id="start-exam-password"
+                    type={showExamPassword ? 'text' : 'password'}
+                    value={examPassword}
+                    onChange={(e) => {
+                      setExamPassword(e.target.value);
+                      if (startModalError) setStartModalError('');
+                    }}
+                    placeholder={tr('Nhập mật khẩu do giảng viên cung cấp...', 'Enter password provided by your instructor...')}
+                    className="input pr-16 font-mono"
+                    autoFocus
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowExamPassword((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline"
+                  >
+                    {showExamPassword ? tr('Ẩn', 'Hide') : tr('Hiện', 'Show')}
+                  </button>
+                </div>
+                {startModalError && (
+                  <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                    {startModalError}
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
               <button
                 type="button"
-                onClick={() => setStartingExam(null)}
+                onClick={closeStartModal}
                 disabled={startingLoading}
                 className="btn-secondary text-xs"
               >
@@ -1193,16 +1263,15 @@ export default function StudentHomePage() {
               </button>
               {canStartNow && (
                 <button
-                  type="button"
-                  onClick={() => handleStartExam(startingExam.id)}
-                  disabled={startingLoading}
-                  className="btn-primary text-xs"
+                  type="submit"
+                  disabled={submitDisabled}
+                  className="btn-primary text-xs disabled:opacity-50"
                 >
-                  {startingLoading ? <Spinner size="sm" /> : tr('Bắt đầu làm bài', 'Start Exam')}
+                  {startingLoading ? <Spinner size="sm" /> : tr('Vào phòng thi (Toàn màn hình)', 'Enter Exam (Fullscreen)')}
                 </button>
               )}
             </div>
-          </div>
+          </form>
         </div>
         );
       })()}

@@ -18,21 +18,6 @@ function toLocalDatetimeInputValue(isoString) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function StatusBadge({ status }) {
-  const { tr } = useLanguage();
-  return (
-    <span
-      className={`px-2.5 py-0.5 rounded-md text-xs font-medium border ${
-        status === 'published'
-          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
-          : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
-      }`}
-    >
-      {status === 'published' ? tr('Đã xuất bản', 'Published') : tr('Bản nháp', 'Draft')}
-    </span>
-  );
-}
-
 function getExamPhase(exam, nowMs) {
   if (exam.status !== 'published') return 'draft';
   const startMs = exam.start_time ? new Date(exam.start_time).getTime() : NaN;
@@ -85,6 +70,7 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
     end_time: toLocalDatetimeInputValue(exam.end_time),
     is_published: exam.status === 'published',
     classroom_id: exam.classroom_id || '',
+    access_password: exam.access_password || '',
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -136,6 +122,12 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
       const prevClassId = exam.classroom_id || 0;
       if (nextClassId !== prevClassId) {
         payload.classroom_id = nextClassId;
+      }
+
+      const nextPwd = form.access_password.trim();
+      const prevPwd = (exam.access_password || '').trim();
+      if (nextPwd !== prevPwd) {
+        payload.access_password = nextPwd;
       }
 
       const { data } = await teacherAPI.updateExam(exam.id, payload);
@@ -238,6 +230,19 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
                 required
               />
             </div>
+          </div>
+          <div>
+            <label className="label">{tr('Mật khẩu phòng thi (tùy chọn)', 'Exam Room Password (optional)')}</label>
+            <input
+              name="access_password"
+              type="text"
+              maxLength={50}
+              value={form.access_password}
+              onChange={handleChange}
+              disabled={isEditLocked}
+              placeholder={tr('Để trống nếu không đặt / muốn gỡ mật khẩu', 'Leave empty for no password')}
+              className="input font-mono disabled:opacity-60 disabled:cursor-not-allowed"
+            />
           </div>
           <div className="flex items-center gap-2 pt-1">
             <input
@@ -432,34 +437,17 @@ export default function TeacherExamsPage() {
         variant="teacher"
         backgroundImage="/brand/cmc-teacher-hero.jpg"
         floatingBadge={tr('AI University · Khảo thí số', 'AI University · Digital Testing')}
-        quickLinks={[
-          { label: tr('Kho câu hỏi', 'Question Bank'), onClick: () => navigate('/teacher/question-bank') },
-          { label: tr('Lớp học phần', 'Classes'), onClick: () => navigate('/classes') },
-          { label: tr('Lịch thi', 'Exam Schedule'), onClick: () => navigate('/schedule') },
-          { label: tr('Tài khoản sinh viên', 'Student Accounts'), onClick: () => navigate('/teacher/students') },
-          { label: tr('Danh bạ trường', 'Campus Directory'), onClick: () => navigate('/directory') },
-          { label: tr('Cổng Đào tạo IU ↗', 'IU Academic Portal ↗'), href: 'https://iu.cmcu.edu.vn/sinhvien/login/sinhvien' },
-        ]}
         actions={
-          <>
-            <button
-              type="button"
-              onClick={() => setShowCreateModal(true)}
-              className="cmc-btn-white inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md shadow-[#00204A]/25 transition-all hover:-translate-y-0.5 active:scale-[0.98]"
-            >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.4}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-              </svg>
-              <span>{tr('Tạo đề thi mới', 'Create New Exam')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/teacher/question-bank')}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-sm border border-white/25 text-white font-semibold text-xs sm:text-sm transition-all"
-            >
-              <span>{tr('Mở Kho câu hỏi', 'Open Question Bank')}</span>
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={() => setShowCreateModal(true)}
+            className="cmc-btn-white inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md shadow-[#00204A]/25 transition-all hover:-translate-y-0.5 active:scale-[0.98]"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.4}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+            </svg>
+            <span>{tr('Tạo đề thi mới', 'Create New Exam')}</span>
+          </button>
         }
         stats={[
           {
@@ -665,22 +653,25 @@ export default function TeacherExamsPage() {
                         <h3 className="font-semibold text-slate-900 dark:text-slate-100 text-base hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors truncate">
                           {exam.title}
                         </h3>
-                        <StatusBadge status={exam.status} />
-                        {isLiveNow && (
-                          <span className="px-2 py-0.5 rounded text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
-                            {tr('Đang diễn ra', 'Live')}
-                          </span>
-                        )}
-                        {isUpcoming && (
-                          <span className="px-2 py-0.5 rounded text-xs font-semibold bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
-                            {tr('Sắp mở', 'Upcoming')}
-                          </span>
-                        )}
-                        {isEnded && (
-                          <span className="px-2 py-0.5 rounded text-xs font-semibold bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
-                            {tr('Đã kết thúc', 'Ended')}
-                          </span>
-                        )}
+                        <span
+                          className={`px-2.5 py-0.5 rounded-md text-xs font-semibold border ${
+                            isDraft
+                              ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
+                              : isLiveNow
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                                : isUpcoming
+                                  ? 'bg-sky-50 text-[#0055B8] border-[#CBE6FF] dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800'
+                          }`}
+                        >
+                          {isDraft
+                            ? tr('Bản nháp', 'Draft')
+                            : isLiveNow
+                              ? tr('Đang diễn ra', 'Live Now')
+                              : isUpcoming
+                                ? tr('Sắp mở', 'Upcoming')
+                                : tr('Đã kết thúc', 'Ended')}
+                        </span>
                         <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                           {assignedClass
                             ? tr(`Lớp: ${assignedClass.name}`, `Class: ${assignedClass.name}`)

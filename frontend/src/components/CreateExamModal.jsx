@@ -123,6 +123,7 @@ export default function CreateExamModal({
     start_time: initialTimes.start_time,
     end_time: initialTimes.end_time,
     classroom_id: defaultClassroomStr,
+    access_password: '',
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -171,6 +172,7 @@ export default function CreateExamModal({
             : prev.classroom_id,
         start_time: prev.start_time,
         end_time: prev.end_time,
+        access_password: prev.access_password,
       }));
       autoFilledRef.current = null;
       return;
@@ -212,6 +214,7 @@ export default function CreateExamModal({
         !prev.end_time || (prevAuto && prev.end_time === prevAuto.end_time) || activeSchedulePreset === 'now_7d'
           ? nextAuto.end_time
           : prev.end_time,
+      access_password: prev.access_password,
     }));
     autoFilledRef.current = nextAuto;
   };
@@ -268,6 +271,7 @@ export default function CreateExamModal({
             start_time: new Date(form.start_time).toISOString(),
             end_time: new Date(form.end_time).toISOString(),
             classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : null,
+            access_password: form.access_password.trim(),
           };
           const { data } = await teacherAPI.createExam(payload);
           createdExam = data.exam;
@@ -285,6 +289,7 @@ export default function CreateExamModal({
           start_time: new Date(form.start_time).toISOString(),
           end_time: new Date(form.end_time).toISOString(),
           classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : 0,
+          access_password: form.access_password.trim(),
         };
         const { data } = await teacherAPI.cloneExam(parseInt(sourceExamId, 10), clonePayload);
         onCreated(data.exam);
@@ -296,6 +301,7 @@ export default function CreateExamModal({
           start_time: new Date(form.start_time).toISOString(),
           end_time: new Date(form.end_time).toISOString(),
           classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : null,
+          access_password: form.access_password.trim(),
         };
         const { data } = await teacherAPI.createExam(payload);
         onCreated(data.exam);
@@ -625,6 +631,25 @@ export default function CreateExamModal({
                 />
               </div>
             </div>
+          </div>
+
+          <div>
+            <label className="label">{tr('Mật khẩu phòng thi (tùy chọn)', 'Exam Room Password (optional)')}</label>
+            <input
+              name="access_password"
+              type="text"
+              maxLength={50}
+              value={form.access_password}
+              onChange={handleChange}
+              className="input font-mono"
+              placeholder={tr('Để trống nếu không yêu cầu mật khẩu vào thi', 'Leave empty if no room password is required')}
+            />
+            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+              {tr(
+                'Nếu đặt mật khẩu, sinh viên phải nhập đúng mật khẩu mới mở được đề thi (không hỏi lại khi F5 tiếp tục làm bài).',
+                'If set, students must enter this password to start the exam (not re-asked when resuming).'
+              )}
+            </p>
           </div>
 
           <div>

@@ -25,7 +25,8 @@ type HealthResponse struct {
 }
 
 type StartExamRequest struct {
-	Confirmed bool `json:"confirmed" example:"true"`
+	Confirmed      bool   `json:"confirmed" example:"true"`
+	AccessPassword string `json:"access_password" binding:"omitempty,max=100"`
 }
 
 type SaveAnswersResponse struct {
@@ -77,13 +78,15 @@ type DirectoryResponse struct {
 }
 
 type ClassesListResponse struct {
-	Classes    []ClassListItem `json:"classes"`
-	Pagination PaginationMeta  `json:"pagination"`
+	Classes        []ClassListItem `json:"classes"`
+	PendingClasses []ClassListItem `json:"pending_classes,omitempty"`
+	Pagination     PaginationMeta  `json:"pagination"`
 }
 
 type ClassEnvelope struct {
-	Message string            `json:"message,omitempty"`
-	Class   *models.Classroom `json:"class"`
+	Message          string            `json:"message,omitempty"`
+	Class            *models.Classroom `json:"class"`
+	MembershipStatus string            `json:"membership_status,omitempty"`
 }
 
 type AppealEnvelope struct {
@@ -203,6 +206,8 @@ type ClassMemberStudentSummary struct {
 	Email       string `json:"email"`
 	StudentCode string `json:"student_code"`
 	Department  string `json:"department"`
+	Major       string `json:"major"`
+	Cohort      string `json:"cohort"`
 	AvatarURL   string `json:"avatar_url"`
 }
 

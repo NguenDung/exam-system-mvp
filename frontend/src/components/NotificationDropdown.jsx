@@ -255,7 +255,7 @@ export default function NotificationDropdown() {
 
           <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
             {notifications.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+              <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400 px-4">
                 {tr('Không có thông báo nào.', 'No notifications yet.')}
               </div>
             ) : (

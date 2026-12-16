@@ -22,12 +22,26 @@ function getStatusLabel(status, tr) {
   }
 }
 
+function getStatusBadgeClass(status) {
+  switch (status) {
+    case 'RESOLVED':
+      return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300';
+    case 'REJECTED':
+      return 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300';
+    case 'REPLIED':
+      return 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300';
+    default:
+      return 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300';
+  }
+}
+
 function AppealDetailModal({ appealId, onClose, onUpdated }) {
   const { locale, tr } = useLanguage();
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [response, setResponse] = useState('');
+  const [newScore, setNewScore] = useState('');
   const [working, setWorking] = useState(false);
 
   const loadAppeal = useCallback(async () => {
@@ -37,6 +51,7 @@ function AppealDetailModal({ appealId, onClose, onUpdated }) {
       const { data } = await teacherAPI.getAppeal(appealId);
       setDetail(data);
       setResponse(data.appeal.teacher_response || '');
+      setNewScore('');
     } catch (requestError) {
       setError(requestError.response?.data?.error || tr('Không thể tải chi tiết phúc khảo.', 'Unable to load appeal details.'));
     } finally {
@@ -57,11 +72,41 @@ function AppealDetailModal({ appealId, onClose, onUpdated }) {
   }, [loadAppeal]);
 
   const updateAppeal = async (action) => {
+    const trimmedResp = response.trim();
+    if (!trimmedResp) {
+      setError(
+        tr(
+          'Vui lòng nhập nội dung giải trình hoặc kết luận xử lý trước khi xác nhận.',
+          'Please enter a written explanation or decision before submitting.'
+        )
+      );
+      return;
+    }
+
+    const payload = { response: trimmedResp };
+    if (action === 'resolve' && newScore !== '') {
+      const parsed = parseFloat(newScore);
+      const maxScore = Number(detail?.submission?.max_score || 0);
+      if (Number.isNaN(parsed) || parsed < 0) {
+        setError(tr('Điểm điều chỉnh phải là số không âm.', 'Adjusted score must be non-negative.'));
+        return;
+      }
+      if (maxScore > 0 && parsed > maxScore + 1e-6) {
+        setError(
+          tr(
+            `Điểm điều chỉnh không được vượt quá điểm tối đa của đề (${maxScore.toFixed(2)}).`,
+            `Adjusted score cannot exceed the exam maximum (${maxScore.toFixed(2)}).`
+          )
+        );
+        return;
+      }
+      payload.new_score = parsed;
+    }
+
     setWorking(true);
     setError('');
     try {
-      const payload = response.trim() ? { response: response.trim() } : {};
-      if (action === 'reply') await teacherAPI.replyAppeal(appealId, { response: response.trim() });
+      if (action === 'reply') await teacherAPI.replyAppeal(appealId, { response: trimmedResp });
       if (action === 'reject') await teacherAPI.rejectAppeal(appealId, payload);
       if (action === 'resolve') await teacherAPI.resolveAppeal(appealId, payload);
       onUpdated();
@@ -110,10 +155,17 @@ function AppealDetailModal({ appealId, onClose, onUpdated }) {
                 <p className="text-xs text-slate-500">{detail.student.email}</p>
               </div>
               <div>
-                <p className="text-xs text-slate-500">{tr('Điểm số bài thi', 'Exam Score')}</p>
-                <p className="text-base font-bold text-slate-900">
-                  {Number(detail.submission.score).toFixed(2)} / {Number(detail.submission.max_score).toFixed(2)}
-                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{tr('Điểm số bài thi', 'Exam Score')}</p>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <p className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    {Number(detail.submission.score).toFixed(2)} / {Number(detail.submission.max_score).toFixed(2)}
+                  </p>
+                  {detail.appeal.old_score !== undefined && detail.appeal.old_score !== null && detail.appeal.new_score !== undefined && detail.appeal.new_score !== null && (
+                    <span className="inline-flex items-center rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-[11px] font-semibold">
+                      {Number(detail.appeal.old_score).toFixed(2)} → {Number(detail.appeal.new_score).toFixed(2)}
+                    </span>
+                  )}
+                </div>
               </div>
               <div>
                 <p className="text-xs text-slate-500">{tr('Thời gian làm bài', 'Attempt Duration')}</p>
@@ -174,36 +226,101 @@ function AppealDetailModal({ appealId, onClose, onUpdated }) {
             )}
 
             {canRespond && (
-              <section className="space-y-3 border-t border-slate-200 pt-4">
-                <label htmlFor="appeal-response" className="label">{tr('Nội dung phản hồi thí sinh', 'Response to student')}</label>
-                <textarea
-                  id="appeal-response"
-                  value={response}
-                  onChange={(event) => setResponse(event.target.value)}
-                  rows={3}
-                  maxLength={2000}
-                  className="input resize-y"
-                  placeholder={tr('Nhập nội dung giải trình hoặc kết luận phúc khảo...', 'Enter your explanation or appeal decision...')}
-                />
-                {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-                <div className="flex flex-wrap justify-end gap-2 pt-1">
-                  <button disabled={working} onClick={() => updateAppeal('reject')} className="btn-danger btn-sm">
-                    {tr('Từ chối phúc khảo', 'Reject Appeal')}
-                  </button>
-                  <button disabled={working} onClick={() => updateAppeal('resolve')} className="btn-secondary btn-sm">
-                    {tr('Chấp thuận', 'Resolve')}
-                  </button>
+              <section className="space-y-4 border-t border-slate-200 dark:border-slate-800 pt-4">
+                <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-800/70 bg-emerald-50/60 dark:bg-emerald-950/25 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <label htmlFor="appeal-new-score" className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                      {tr('Điều chỉnh điểm bài làm sau phúc khảo (tùy chọn)', 'Adjust Exam Score After Appeal (optional)')}
+                    </label>
+                    <span className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80">
+                      {tr(
+                        `Hiện tại: ${Number(detail.submission.score).toFixed(2)} · Tối đa: ${Number(detail.submission.max_score).toFixed(2)}`,
+                        `Current: ${Number(detail.submission.score).toFixed(2)} · Max: ${Number(detail.submission.max_score).toFixed(2)}`
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <input
+                      id="appeal-new-score"
+                      type="number"
+                      step="0.25"
+                      min="0"
+                      max={detail.submission.max_score > 0 ? detail.submission.max_score : 10000}
+                      value={newScore}
+                      onChange={(event) => {
+                        setNewScore(event.target.value);
+                        if (error) setError('');
+                      }}
+                      className="input sm:w-44 bg-white dark:bg-slate-900"
+                      placeholder={tr('Giữ nguyên điểm', 'Keep current score')}
+                    />
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                      {tr(
+                        'Chỉ áp dụng khi bấm "Chấp thuận". Hệ thống sẽ tự cập nhật bảng điểm, lưu lịch sử điểm cũ → mới và ghi Audit Log.',
+                        'Applied only on "Approve". Automatically updates the gradebook, records old → new score, and writes an Audit Log.'
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="appeal-response" className="label">
+                    {tr('Kết luận & Lý do xử lý gửi thí sinh *', 'Decision & Explanation for Student *')}
+                  </label>
+                  <textarea
+                    id="appeal-response"
+                    value={response}
+                    onChange={(event) => {
+                      setResponse(event.target.value);
+                      if (error) setError('');
+                    }}
+                    rows={3}
+                    maxLength={2000}
+                    className="input resize-y"
+                    placeholder={tr(
+                      'Bắt buộc nhập lý do chấp thuận hoặc từ chối phúc khảo để minh bạch với sinh viên...',
+                      'Required: explain your decision clearly for the student...'
+                    )}
+                  />
+                </div>
+
+                {error && <p role="alert" className="text-sm text-red-600 dark:text-rose-400">{error}</p>}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <button
+                    type="button"
                     disabled={working || !response.trim()}
                     onClick={() => updateAppeal('reply')}
-                    className="btn-primary btn-sm"
+                    className="btn-secondary btn-sm disabled:opacity-50"
+                    title={tr('Gửi phản hồi trao đổi nhưng chưa chốt kết quả phúc khảo', 'Send an interim reply without closing the appeal')}
                   >
-                    {working ? <Spinner size="sm" /> : tr('Gửi phản hồi', 'Send Reply')}
+                    {tr('Phản hồi tạm (chưa đóng)', 'Interim Reply')}
                   </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={working || !response.trim()}
+                      onClick={() => updateAppeal('reject')}
+                      className="btn-danger btn-sm disabled:opacity-50"
+                    >
+                      {tr('Từ chối phúc khảo', 'Reject Appeal')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={working || !response.trim()}
+                      onClick={() => updateAppeal('resolve')}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors disabled:opacity-50 inline-flex items-center gap-1.5"
+                    >
+                      {working ? <Spinner size="sm" /> : null}
+                      {newScore !== ''
+                        ? tr('Chấp thuận & Cập nhật điểm', 'Approve & Update Score')
+                        : tr('Chấp thuận phúc khảo', 'Approve Appeal')}
+                    </button>
+                  </div>
                 </div>
               </section>
             )}
-            {error && detail && <p role="alert" className="text-sm text-red-600">{error}</p>}
+            {error && detail && !canRespond && <p role="alert" className="text-sm text-red-600 dark:text-rose-400">{error}</p>}
           </div>
         )}
       </div>
@@ -332,9 +449,14 @@ export default function ExamAppealsTab({ examId }) {
                       {new Date(item.created_at).toLocaleDateString(locale)}
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <span className="rounded px-2.5 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800">
+                      <span className={`inline-block rounded px-2.5 py-0.5 text-xs font-semibold ${getStatusBadgeClass(item.status)}`}>
                         {getStatusLabel(item.status, tr)}
                       </span>
+                      {item.old_score !== undefined && item.old_score !== null && item.new_score !== undefined && item.new_score !== null && (
+                        <div className="mt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                          {Number(item.old_score).toFixed(2)} → {Number(item.new_score).toFixed(2)}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right">
                       <button onClick={() => setSelectedAppeal(item.id)} className="btn-secondary btn-sm">

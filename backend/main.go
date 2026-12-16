@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,6 +15,8 @@ import (
 	"exam-system-mvp/logger"
 	"exam-system-mvp/models"
 	"exam-system-mvp/server"
+
+	"github.com/gin-gonic/gin"
 )
 
 // @title Online Exam System API
@@ -31,12 +34,23 @@ func main() {
 		cfg.Log.FilePath = "logs/app.log"
 	}
 
+	// Keep CLI/stdout silent by default: suppress Gin debug route dumps and write all
+	// structured JSON logs to the rotating log file (unless LOG_TO_STDOUT=true).
+	if strings.TrimSpace(os.Getenv("GIN_MODE")) == "" {
+		gin.SetMode(gin.ReleaseMode)
+	}
+	if !cfg.Log.ToStdout {
+		gin.DefaultWriter = io.Discard
+		gin.DefaultErrorWriter = io.Discard
+	}
+
 	appLogger, closeLog, err := logger.New(logger.Options{
-		Level:      cfg.Log.Level,
-		Format:     cfg.Log.Format,
-		FilePath:   cfg.Log.FilePath,
-		MaxSizeMB:  cfg.Log.MaxSizeMB,
-		MaxBackups: cfg.Log.MaxBackups,
+		Level:         cfg.Log.Level,
+		Format:        cfg.Log.Format,
+		FilePath:      cfg.Log.FilePath,
+		MaxSizeMB:     cfg.Log.MaxSizeMB,
+		MaxBackups:    cfg.Log.MaxBackups,
+		DisableStdout: !cfg.Log.ToStdout,
 	})
 	if err != nil {
 		slog.Error("Failed to initialize logger", slog.Any("error", err))
@@ -61,8 +75,19 @@ func main() {
 		appLogger.Error("Database migration failed", slog.Any("error", err))
 		os.Exit(1)
 	}
+	seedDemoEnabled := !strings.EqualFold(strings.TrimSpace(os.Getenv("SEED_DEMO_DATASET")), "false")
+	resetDemoRaw := strings.ToLower(strings.TrimSpace(os.Getenv("RESET_DEMO_DATA_ON_START")))
+	resetDemoOnStart := resetDemoRaw == "true" || resetDemoRaw == "1" || resetDemoRaw == "yes"
+	if seedDemoEnabled && resetDemoOnStart {
+		appLogger.Warn("RESET_DEMO_DATA_ON_START is enabled: wiping database and restoring pristine demo snapshot")
+		if err := models.ResetAllData(db); err != nil {
+			appLogger.Error("Failed to reset demo database on startup", slog.Any("error", err))
+			os.Exit(1)
+		}
+	}
+
 	models.SeedData(db, cfg.Security.PrimaryTeacherEmail)
-	if !strings.EqualFold(strings.TrimSpace(os.Getenv("SEED_DEMO_DATASET")), "false") {
+	if seedDemoEnabled {
 		models.SeedDemoShowcaseData(db, cfg.Security.PrimaryTeacherEmail)
 	}
 

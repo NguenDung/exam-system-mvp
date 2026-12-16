@@ -162,6 +162,7 @@ var (
 var (
 	ErrUserNotFound               = clientErr("USER_NOT_FOUND", http.StatusNotFound, "err.user.not_found")
 	ErrEmptyFullName              = clientErr("USER_EMPTY_FULL_NAME", http.StatusBadRequest, "err.user.empty_full_name")
+	ErrInvalidCurrentPassword     = clientErr("USER_INVALID_CURRENT_PASSWORD", http.StatusBadRequest, "err.user.invalid_current_password")
 	ErrCannotChangeOwnRole        = clientErr("USER_CANNOT_CHANGE_OWN_ROLE", http.StatusForbidden, "err.user.cannot_change_own_role")
 	ErrCannotDemotePrimaryTeacher = clientErr("USER_CANNOT_DEMOTE_PRIMARY", http.StatusForbidden, "err.user.cannot_demote_primary")
 	ErrTeacherHasOwnedResources   = clientErr("USER_TEACHER_HAS_RESOURCES", http.StatusConflict, "err.user.teacher_has_resources")
@@ -181,8 +182,14 @@ var (
 	ErrEmptyClassName          = clientErr("CLASSROOM_EMPTY_NAME", http.StatusBadRequest, "err.classroom.empty_name")
 	ErrEmptyClassCode          = clientErr("CLASSROOM_EMPTY_CODE", http.StatusBadRequest, "err.classroom.empty_code")
 	ErrMissingStudentParam     = clientErr("CLASSROOM_MISSING_STUDENT_PARAM", http.StatusBadRequest, "err.classroom.missing_student")
-	ErrClassroomHasActiveExams = clientErr("CLASSROOM_HAS_ACTIVE_EXAMS", http.StatusConflict, "err.classroom.has_active_exams")
-	ErrMemberHasActiveExam     = clientErr("CLASSROOM_MEMBER_ACTIVE_EXAM", http.StatusConflict, "err.classroom.member_active_exam")
+	ErrClassroomHasActiveExams   = clientErr("CLASSROOM_HAS_ACTIVE_EXAMS", http.StatusConflict, "err.classroom.has_active_exams")
+	ErrMemberHasActiveExam       = clientErr("CLASSROOM_MEMBER_ACTIVE_EXAM", http.StatusConflict, "err.classroom.member_active_exam")
+	ErrClassroomEnrollmentLocked = clientErr("CLASSROOM_ENROLLMENT_LOCKED", http.StatusForbidden, "err.classroom.enrollment_locked")
+	ErrJoinRequestPending        = clientErr("CLASSROOM_JOIN_PENDING", http.StatusConflict, "err.classroom.join_pending")
+	ErrPendingMemberNotFound     = clientErr("CLASSROOM_PENDING_MEMBER_NOT_FOUND", http.StatusNotFound, "err.classroom.pending_not_found")
+	ErrAnnouncementNotFound      = clientErr("CLASSROOM_ANNOUNCEMENT_NOT_FOUND", http.StatusNotFound, "err.classroom.announcement_not_found")
+	ErrInvalidAnnouncement       = clientErr("CLASSROOM_INVALID_ANNOUNCEMENT", http.StatusBadRequest, "err.classroom.invalid_announcement")
+	ErrInvalidAttachmentURL      = clientErr("CLASSROOM_INVALID_ATTACHMENT_URL", http.StatusBadRequest, "err.classroom.invalid_attachment_url")
 )
 
 // Exam, Question & Attempt (Teacher) Error Catalog
@@ -219,6 +226,7 @@ var (
 // Exam Taking (Student) Error Catalog
 var (
 	ErrParticipationNotConfirmed = clientErr("EXAM_PARTICIPATION_NOT_CONFIRMED", http.StatusPreconditionRequired, "err.taking.not_confirmed")
+	ErrInvalidExamPassword       = clientErr("EXAM_INVALID_PASSWORD", http.StatusForbidden, "err.taking.invalid_password")
 	ErrExamCodeRequired          = clientErr("EXAM_CODE_REQUIRED", http.StatusBadRequest, "err.taking.code_required")
 	ErrExamNotFoundOrUnpublished = clientErr("EXAM_NOT_FOUND_OR_UNPUBLISHED", http.StatusNotFound, "err.taking.not_found_or_draft")
 	ErrExamNotPublished          = clientErr("EXAM_NOT_PUBLISHED", http.StatusConflict, "err.taking.not_published")

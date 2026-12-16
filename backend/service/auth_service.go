@@ -159,6 +159,8 @@ func (s *authService) Login(ctx context.Context, req dto.LoginRequest) (*dto.Log
 			AvatarURL:   user.AvatarURL,
 			Bio:         user.Bio,
 			Department:  user.Department,
+			Major:       user.Major,
+			Cohort:      user.Cohort,
 			StudentCode: user.StudentCode,
 		},
 		ExpiresAt: time.Now().Add(s.jwtCfg.Expiry).Unix(),

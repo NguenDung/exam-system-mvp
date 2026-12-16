@@ -8,6 +8,7 @@ export const authAPI = {
 export const profileAPI = {
   getProfile: () => api.get('/profile'),
   updateProfile: (data) => api.put('/profile', data),
+  revokeSessions: () => api.post('/profile/revoke-sessions'),
 };
 
 export const directoryAPI = {
@@ -19,10 +20,18 @@ export const classroomAPI = {
   get: (id) => api.get(`/classes/${id}`),
   create: (data) => api.post('/teacher/classes', data),
   update: (id, data) => api.put(`/teacher/classes/${id}`, data),
+  rotateCode: (id) => api.post(`/teacher/classes/${id}/rotate-code`),
   delete: (id) => api.delete(`/teacher/classes/${id}`),
   addMember: (id, data) => api.post(`/teacher/classes/${id}/members`, data),
+  approveMember: (id, studentId) => api.patch(`/teacher/classes/${id}/members/${studentId}/approve`),
+  approveAllMembers: (id) => api.post(`/teacher/classes/${id}/members/approve-all`),
+  rejectMember: (id, studentId) => api.delete(`/teacher/classes/${id}/members/${studentId}/reject`),
   removeMember: (id, studentId) => api.delete(`/teacher/classes/${id}/members/${studentId}`),
   getGradebook: (id) => api.get(`/teacher/classes/${id}/gradebook`),
+  listAnnouncements: (id) => api.get(`/classes/${id}/announcements`),
+  createAnnouncement: (id, data) => api.post(`/teacher/classes/${id}/announcements`, data),
+  updateAnnouncement: (id, announcementId, data) => api.put(`/teacher/classes/${id}/announcements/${announcementId}`, data),
+  deleteAnnouncement: (id, announcementId) => api.delete(`/teacher/classes/${id}/announcements/${announcementId}`),
   join: (code) => api.post('/student/classes/join', { code }),
 };
 

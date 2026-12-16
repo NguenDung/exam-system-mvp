@@ -1,6 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { getCmcUniversityData } from '../data/cmcUniversityInfo';
 import { useLanguage } from '../contexts/useLanguage';
+import { useAuth } from '../contexts/useAuth';
+import { getSupportQuickSuggestions, resolveSupportReply } from '../utils/cmcSupportBot';
 import { CmcLogoMark, CmcFullLogo } from './CmcBrand';
 import CmcConstellationCanvas from './CmcConstellationCanvas';
 import LanguageToggle from './LanguageToggle';
@@ -254,7 +257,7 @@ export function CmcCampusMapModal({ open, onClose, initialCampusId = null }) {
 /**
  * Iconic cmcu.edu.vn Top Blue Utility Ribbon sitting above the main navbar.
  */
-export function CmcTopUtilityBar({ clockText = '' }) {
+export function CmcTopUtilityBar() {
   const { tr } = useLanguage();
   const [mapOpen, setMapOpen] = useState(false);
 
@@ -311,14 +314,6 @@ export function CmcTopUtilityBar({ clockText = '' }) {
             >
               Hotline: 024 7101 9999
             </a>
-            {clockText && (
-              <>
-                <span className="text-white/30 hidden lg:inline">|</span>
-                <span className="hidden lg:inline font-mono font-semibold text-sky-100 whitespace-nowrap">
-                  {clockText}
-                </span>
-              </>
-            )}
             <span className="text-white/30">|</span>
             <LanguageToggle variant="topbar" />
           </div>
@@ -365,7 +360,7 @@ export function CmcTestimonialSlider() {
           type="button"
           onClick={goPrev}
           aria-label={tr('Cảm nhận trước', 'Previous testimonial')}
-          className="w-10 h-10 rounded-full bg-white hover:bg-sky-50 text-[#0083C8] shadow-md flex items-center justify-center flex-shrink-0 transition-transform hover:scale-105"
+          className="w-10 h-10 rounded-full bg-white hover:bg-sky-50 text-[#0083C8] dark:bg-white/15 dark:hover:bg-white/25 dark:text-white dark:border dark:border-white/30 shadow-md flex items-center justify-center flex-shrink-0 transition-transform hover:scale-105"
         >
           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
@@ -420,7 +415,9 @@ export function CmcTestimonialSlider() {
                   onClick={() => setIndex(idx)}
                   aria-label={tr(`Xem cảm nhận ${idx + 1}`, `View testimonial ${idx + 1}`)}
                   className={`h-1.5 rounded-full transition-all ${
-                    idx === index % count ? 'w-6 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/70'
+                    idx === index % count
+                      ? 'w-6 bg-white dark:bg-sky-300'
+                      : 'w-1.5 bg-white/40 hover:bg-white/70'
                   }`}
                 />
               ))}
@@ -432,7 +429,7 @@ export function CmcTestimonialSlider() {
           type="button"
           onClick={goNext}
           aria-label={tr('Cảm nhận tiếp theo', 'Next testimonial')}
-          className="w-10 h-10 rounded-full bg-white hover:bg-sky-50 text-[#0083C8] shadow-md flex items-center justify-center flex-shrink-0 transition-transform hover:scale-105"
+          className="w-10 h-10 rounded-full bg-white hover:bg-sky-50 text-[#0083C8] dark:bg-white/15 dark:hover:bg-white/25 dark:text-white dark:border dark:border-white/30 shadow-md flex items-center justify-center flex-shrink-0 transition-transform hover:scale-105"
         >
           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
@@ -856,25 +853,77 @@ export function CmcUniversityFooter({ variant = 'full' }) {
 }
 
 /**
- * Clean cmcu.edu.vn-style Cyan Online Support Widget (bottom-right corner, no AI ping clutter).
+ * Interactive cmcu.edu.vn-style Online Support & Smart Helpdesk Widget (bottom-right corner).
+ * Preserves the clean 4 quick-contact cards while adding a live role-aware VI/EN Q&A bot.
  */
 export function CmcFloatingSupportWidget() {
   const { lang, tr } = useLanguage();
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const { departments } = getCmcUniversityData(lang);
   const [open, setOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
+  const [inputValue, setInputValue] = useState('');
+  const [messages, setMessages] = useState([]);
+  const [showQuickChannels, setShowQuickChannels] = useState(true);
+  const messagesEndRef = useRef(null);
+  const msgSeqRef = useRef(0);
 
+  const role = user?.role || 'student';
   const officeDept = departments.find((d) => d.id === 'office') || departments[0];
   const osaDept = departments.find((d) => d.id === 'student-affairs') || departments[1];
   const hotline = officeDept?.phones?.[0]?.number || '024 7101 9999';
   const osaEmail = osaDept?.email || 'osa@cmcu.edu.vn';
+  const quickSuggestions = getSupportQuickSuggestions(role, lang);
+
+  useEffect(() => {
+    if (open && messages.length > 0) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [open, messages]);
+
+  const submitQuestion = (rawText) => {
+    const trimmed = String(rawText || '').trim();
+    if (!trimmed) return;
+    const reply = resolveSupportReply(trimmed, { role, lang });
+    msgSeqRef.current += 1;
+    const seq = msgSeqRef.current;
+    setMessages((prev) => [
+      ...prev,
+      { id: `u-${seq}`, sender: 'user', text: trimmed },
+      { id: `b-${seq}`, sender: 'bot', ...reply },
+    ]);
+    setInputValue('');
+    setShowQuickChannels(false);
+  };
+
+  const handleFormSubmit = (e) => {
+    e.preventDefault();
+    submitQuestion(inputValue);
+  };
+
+  const handleBotAction = (action) => {
+    if (action.type === 'ask') {
+      submitQuestion(action.target);
+      return;
+    }
+    if (action.type === 'map') {
+      setOpen(false);
+      setMapOpen(true);
+      return;
+    }
+    if (action.type === 'route') {
+      setOpen(false);
+      navigate(action.target);
+    }
+  };
 
   return (
     <>
       <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end gap-2.5">
         {open && (
-          <div className="w-80 max-w-[calc(100vw-2.5rem)] rounded-xl bg-white dark:bg-[#0B1628] border border-slate-200 dark:border-[#1E3A63] shadow-2xl overflow-hidden animate-scale-in">
-            <div className="bg-[#0082C8] text-white px-4 py-3 flex items-center justify-between gap-2">
+          <div className="w-[340px] sm:w-[368px] max-w-[calc(100vw-2rem)] rounded-xl bg-white dark:bg-[#0B1628] border border-slate-200 dark:border-[#1E3A63] shadow-2xl overflow-hidden animate-scale-in flex flex-col">
+            <div className="bg-[#0082C8] text-white px-4 py-3 flex items-center justify-between gap-2 flex-shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-full bg-white p-1.5 flex items-center justify-center flex-shrink-0 shadow-sm">
                   <img src="/brand/cmc-icon.png" alt="CMC" className="w-full h-full object-contain" />
@@ -882,79 +931,212 @@ export function CmcFloatingSupportWidget() {
                 <div className="min-w-0">
                   <div className="text-xs font-bold truncate flex items-center gap-1.5">
                     <span>{tr('Trường Đại học CMC', 'CMC University')}</span>
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full bg-emerald-500/25 border border-emerald-300/40 text-[9px] font-bold text-emerald-100">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/40 text-[9px] font-bold text-emerald-100">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
                       ONLINE
                     </span>
                   </div>
                   <div className="text-[10px] text-sky-100/90 truncate">
-                    {tr('Kênh hỗ trợ khảo thí & CTSV trực tuyến', 'Online Exam & Student Affairs Support')}
+                    {tr('Trợ lý khảo thí & CTSV trực tuyến', 'Exam Helpdesk & Student Affairs')}
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label={tr('Đóng hộp hỗ trợ', 'Close support box')}
-                className="text-white/80 hover:text-white text-lg leading-none px-1"
-              >
-                &times;
-              </button>
-            </div>
-
-            <div className="p-3.5 space-y-2.5 text-xs">
-              <div className="rounded-lg bg-[#F0F8FF] dark:bg-[#0F2342] border border-[#CBE6FF] dark:border-[#1E3F73] p-3 text-slate-700 dark:text-slate-200 leading-relaxed">
-                {tr(
-                  'Chào mừng bạn đến với Trường Đại học CMC! Cần hỗ trợ ca thi, mã lớp hay phúc khảo? Chọn kênh bên dưới:',
-                  'Welcome to CMC University! Need help with an exam session, class code, or score appeal? Choose a channel below:'
+              <div className="flex items-center gap-1 flex-shrink-0">
+                {messages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMessages([]);
+                      setShowQuickChannels(true);
+                    }}
+                    title={tr('Quay lại kênh liên hệ nhanh', 'Reset chat & show quick channels')}
+                    className="px-2 py-1 rounded-md bg-white/15 hover:bg-white/25 text-[10px] font-semibold text-white transition-colors"
+                  >
+                    {tr('Mục nhanh', 'Menu')}
+                  </button>
                 )}
-              </div>
-
-              <div className="space-y-1.5">
-                <a
-                  href={`tel:${hotline.replace(/\s+/g, '')}`}
-                  className="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-[#182A46] hover:border-[#009FE3] hover:bg-[#F0F8FF] dark:hover:bg-[#102038] transition-colors"
-                >
-                  <span className="font-semibold text-slate-700 dark:text-slate-200">
-                    {tr('Tổng đài Trường ĐH CMC', 'CMC University Hotline')}
-                  </span>
-                  <span className="font-mono font-bold text-[#0055B8] dark:text-[#56C8FF]">{hotline}</span>
-                </a>
-                <a
-                  href={`mailto:${osaEmail}`}
-                  className="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-[#182A46] hover:border-[#009FE3] hover:bg-[#F0F8FF] dark:hover:bg-[#102038] transition-colors"
-                >
-                  <span className="font-semibold text-slate-700 dark:text-slate-200">
-                    {tr('Phòng Công tác SV', 'Student Affairs (OSA)')}
-                  </span>
-                  <span className="font-mono font-semibold text-[#0055B8] dark:text-[#56C8FF]">{osaEmail}</span>
-                </a>
                 <button
                   type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    setMapOpen(true);
-                  }}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-[#182A46] hover:border-[#009FE3] hover:bg-[#F0F8FF] dark:hover:bg-[#102038] transition-colors text-left"
+                  onClick={() => setOpen(false)}
+                  aria-label={tr('Đóng hộp hỗ trợ', 'Close support box')}
+                  className="text-white/80 hover:text-white text-lg leading-none px-1"
                 >
-                  <span className="font-semibold text-slate-700 dark:text-slate-200">
-                    {tr('Xem bản đồ 5 cơ sở CMC', 'View 5-Campus Map')}
-                  </span>
-                  <span className="text-[#0055B8] dark:text-[#56C8FF] font-bold">&rarr;</span>
+                  &times;
                 </button>
-                <a
-                  href="https://iu.cmcu.edu.vn/sinhvien/login/sinhvien"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-[#182A46] hover:border-[#009FE3] hover:bg-[#F0F8FF] dark:hover:bg-[#102038] transition-colors"
-                >
-                  <span className="font-semibold text-slate-700 dark:text-slate-200">
-                    {tr('Mở Cổng Đào tạo IU', 'Open IU Academic Portal')}
-                  </span>
-                  <span className="text-[#0055B8] dark:text-[#56C8FF] font-bold">&#8599;</span>
-                </a>
               </div>
             </div>
+
+            <div className="p-3.5 space-y-3 text-xs max-h-[380px] overflow-y-auto">
+              {showQuickChannels && (
+                <>
+                  <div className="rounded-lg bg-[#F0F8FF] dark:bg-[#0F2342] border border-[#CBE6FF] dark:border-[#1E3F73] p-3 text-slate-700 dark:text-slate-200 leading-relaxed">
+                    {tr(
+                      'Chào mừng bạn đến với Trường Đại học CMC! Chọn kênh bên dưới hoặc gõ câu hỏi (SĐT, địa chỉ, phúc khảo, vào lớp, tái sử dụng đề...) để trợ lý hướng dẫn ngay:',
+                      'Welcome to CMC University! Choose a channel below or type any question (hotline, campuses, appeals, classes, reusing exams...) for instant guidance:'
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <a
+                      href={`tel:${hotline.replace(/\s+/g, '')}`}
+                      className="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-[#182A46] hover:border-[#009FE3] hover:bg-[#F0F8FF] dark:hover:bg-[#102038] transition-colors"
+                    >
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                        {tr('Tổng đài Trường ĐH CMC', 'CMC University Hotline')}
+                      </span>
+                      <span className="font-mono font-bold text-[#0055B8] dark:text-[#56C8FF]">{hotline}</span>
+                    </a>
+                    <a
+                      href={`mailto:${osaEmail}`}
+                      className="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-[#182A46] hover:border-[#009FE3] hover:bg-[#F0F8FF] dark:hover:bg-[#102038] transition-colors"
+                    >
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                        {tr('Phòng Công tác SV', 'Student Affairs (OSA)')}
+                      </span>
+                      <span className="font-mono font-semibold text-[#0055B8] dark:text-[#56C8FF]">{osaEmail}</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(false);
+                        setMapOpen(true);
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-[#182A46] hover:border-[#009FE3] hover:bg-[#F0F8FF] dark:hover:bg-[#102038] transition-colors text-left"
+                    >
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                        {tr('Xem bản đồ 5 cơ sở CMC', 'View 5-Campus Map')}
+                      </span>
+                      <span className="text-[#0055B8] dark:text-[#56C8FF] font-bold">&rarr;</span>
+                    </button>
+                    <a
+                      href="https://iu.cmcu.edu.vn/sinhvien/login/sinhvien"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-[#182A46] hover:border-[#009FE3] hover:bg-[#F0F8FF] dark:hover:bg-[#102038] transition-colors"
+                    >
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                        {tr('Mở Cổng Đào tạo IU', 'Open IU Academic Portal')}
+                      </span>
+                      <span className="text-[#0055B8] dark:text-[#56C8FF] font-bold">&#8599;</span>
+                    </a>
+                  </div>
+                </>
+              )}
+
+              {messages.length > 0 && (
+                <div className="space-y-2.5">
+                  {messages.map((msg) =>
+                    msg.sender === 'user' ? (
+                      <div key={msg.id} className="flex justify-end">
+                        <div className="max-w-[85%] px-3 py-2 rounded-2xl rounded-br-sm bg-[#0066B3] text-white font-medium leading-relaxed shadow-sm">
+                          {msg.text}
+                        </div>
+                      </div>
+                    ) : (
+                      <div key={msg.id} className="flex justify-start">
+                        <div className="max-w-[92%] px-3 py-2.5 rounded-2xl rounded-bl-sm bg-[#F0F8FF] dark:bg-[#0F2342] border border-[#CBE6FF] dark:border-[#1E3F73] text-slate-800 dark:text-slate-100 space-y-2 leading-relaxed">
+                          <p className="font-semibold text-[#002B5C] dark:text-sky-100">{msg.text}</p>
+                          {Array.isArray(msg.bullets) && msg.bullets.length > 0 && (
+                            <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300 list-disc pl-4">
+                              {msg.bullets.map((line, i) => (
+                                <li key={i}>{line}</li>
+                              ))}
+                            </ul>
+                          )}
+                          {Array.isArray(msg.actions) && msg.actions.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {msg.actions.map((act, idx) =>
+                                act.type === 'external' ? (
+                                  <a
+                                    key={idx}
+                                    href={act.target}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#0082C8] hover:bg-[#0066B3] text-white text-[11px] font-semibold transition-colors"
+                                  >
+                                    {act.label}
+                                  </a>
+                                ) : act.type === 'tel' ? (
+                                  <a
+                                    key={idx}
+                                    href={`tel:${act.target}`}
+                                    className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#0082C8] hover:bg-[#0066B3] text-white text-[11px] font-semibold transition-colors"
+                                  >
+                                    {act.label}
+                                  </a>
+                                ) : act.type === 'mailto' ? (
+                                  <a
+                                    key={idx}
+                                    href={`mailto:${act.target}`}
+                                    className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#0082C8] hover:bg-[#0066B3] text-white text-[11px] font-semibold transition-colors"
+                                  >
+                                    {act.label}
+                                  </a>
+                                ) : (
+                                  <button
+                                    key={idx}
+                                    type="button"
+                                    onClick={() => handleBotAction(act)}
+                                    className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#0082C8] hover:bg-[#0066B3] text-white text-[11px] font-semibold transition-colors"
+                                  >
+                                    {act.label}
+                                  </button>
+                                )
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  )}
+                  <div ref={messagesEndRef} />
+                </div>
+              )}
+
+              <div className="pt-1 border-t border-slate-100 dark:border-[#182A46]">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1.5">
+                  {tr('Hỏi nhanh trợ lý', 'Quick Questions')}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {quickSuggestions.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => submitQuestion(q)}
+                      className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-[#EBF5FF] dark:bg-[#102038] dark:hover:bg-[#163058] text-slate-700 hover:text-[#0055B8] dark:text-slate-200 dark:hover:text-[#7CD4FF] border border-slate-200/80 dark:border-[#1E3557] text-[11px] font-medium transition-colors text-left"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleFormSubmit}
+              className="px-3 py-2.5 bg-slate-50 dark:bg-[#081224] border-t border-slate-200 dark:border-[#182A46] flex items-center gap-2 flex-shrink-0"
+            >
+              <input
+                type="text"
+                value={inputValue}
+                onChange={(e) => setInputValue(e.target.value)}
+                placeholder={tr(
+                  'Nhập câu hỏi (VD: SĐT, phúc khảo, tái sử dụng đề...)',
+                  'Ask a question (e.g., hotline, appeal, reuse exam...)'
+                )}
+                className="flex-1 min-w-0 text-xs px-3 py-2 rounded-lg bg-white dark:bg-[#0F1E36] border border-slate-300 dark:border-[#1E3557] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#009FE3] focus:border-[#009FE3]"
+              />
+              <button
+                type="submit"
+                disabled={!inputValue.trim()}
+                aria-label={tr('Gửi câu hỏi', 'Send question')}
+                className="px-3 py-2 rounded-lg bg-[#0082C8] hover:bg-[#0066B3] disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold text-xs flex items-center justify-center transition-colors flex-shrink-0"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
+                </svg>
+              </button>
+            </form>
           </div>
         )}
 

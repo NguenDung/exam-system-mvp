@@ -124,7 +124,7 @@ export const CMC_STUDENT_QUOTES = [
     name: 'TRẦN ĐỨC HUY',
     role: 'Cựu học sinh THPT Hoàng Văn Thụ - Nam Định · Học bổng CMC Khai phóng 100%',
     initials: 'TH',
-    avatar: '/brand/cmc-student-it.jpg',
+    avatar: '/brand/student-avatar-huy.jpg',
   },
   {
     id: 'cntt-ojt',
@@ -134,7 +134,7 @@ export const CMC_STUDENT_QUOTES = [
     name: 'NGUYỄN MINH KHÔI',
     role: 'Sinh viên Khoa CNTT & Truyền thông · Trường Đại học CMC',
     initials: 'MK',
-    avatar: null,
+    avatar: '/brand/student-avatar-khoi.jpg',
   },
   {
     id: 'cuni-exam',
@@ -144,7 +144,7 @@ export const CMC_STUDENT_QUOTES = [
     name: 'LÊ THẢO LINH',
     role: 'Sinh viên Khóa K68 · Trường Đại học CMC',
     initials: 'TL',
-    avatar: null,
+    avatar: '/brand/student-avatar-linh.jpg',
   },
 ];
 
@@ -281,6 +281,97 @@ const IU_TRUST_BADGES_EN = [
   { label: 'Support 024 7101 9999', icon: 'phone' },
   { label: 'AI University Standard', icon: 'spark' },
 ];
+
+export const CMC_NEWS_SLIDES = [
+  {
+    id: 'cmc-graduation-2026',
+    image: '/brand/news-graduation-2026.jpg',
+    position: 'object-center',
+    tag: 'SỰ KIỆN NỔI BẬT',
+    tagEn: 'FEATURED EVENT',
+    date: '13/12/2026',
+    title: 'Lễ Tốt nghiệp năm 2026 Trường Đại học CMC: Accelerate your AI-X',
+    titleEn: 'CMC University Graduation Ceremony 2026: Accelerate your AI-X',
+    subtitle: 'Bứt phá năng lực, kiến tạo tương lai trong kỷ nguyên AI cùng thế hệ tân cử nhân CMC.',
+    subtitleEn: 'Accelerating skills and shaping the future in the AI era with CMC University graduates.',
+    href: 'https://cmcu.edu.vn/le-tot-nghiep-nam-2026-truong-dai-hoc-cmc-accelerate-your-ai-x-but-pha-nang-luc-kien-tao-tuong-lai-trong-ky-nguyen-ai/',
+  },
+  {
+    id: 'cmc-olp-2026',
+    image: '/brand/news-olp-2026.jpg',
+    position: 'object-center',
+    tag: 'THÀNH TÍCH SINH VIÊN',
+    tagEn: 'STUDENT ACHIEVEMENT',
+    date: '12/12/2026',
+    title: 'Đội tuyển CMC giành 02 Giải Nhì & 01 Giải Ba tại Olympic Tin học SV Việt Nam 2026',
+    titleEn: 'CMC Team Wins 2 Second Prizes & 1 Third Prize at Vietnam Student Informatics Olympiad 2026',
+    subtitle: 'Sinh viên Khoa CNTT & Truyền thông khẳng định bản lĩnh thuật toán tại đấu trường OLP’26.',
+    subtitleEn: 'IT & Communications students showcase algorithmic excellence at national OLP’26.',
+    href: 'https://cmcu.edu.vn/doi-tuyen-truong-dai-hoc-cmc-gat-hai-nhieu-giai-thuong-an-tuong-tai-ky-thi-olympic-tin-hoc-sinh-vien-viet-nam-2026/',
+  },
+  {
+    id: 'cmc-seminar-ai',
+    image: '/brand/news-seminar-ai.jpg',
+    position: 'object-center',
+    tag: 'KHOA CNTT & TRUYỀN THÔNG',
+    tagEn: 'IT & COMMUNICATIONS',
+    date: '15/12/2026',
+    title: 'Seminar khoa học: Hướng nghiên cứu mới về Học sâu & Thị giác máy tính',
+    titleEn: 'Scientific Seminar: Emerging Research in Deep Learning & Computer Vision',
+    subtitle: 'Kết nối giảng viên, chuyên gia và sinh viên nghiên cứu ứng dụng AI thực tiễn tại CMC.',
+    subtitleEn: 'Connecting lecturers, AI experts, and students on applied deep learning research.',
+    href: 'https://cmcu.edu.vn/kham-pha-nhung-huong-nghien-cuu-moi-ve-ung-dung-hoc-sau-va-thi-giac-may-tinh-tai-seminar-khoa-hoc-cua-truong-dai-hoc-cmc/',
+  },
+  {
+    id: 'cmc-tsinghua-ai',
+    image: '/brand/news-tsinghua-ai.jpg',
+    position: 'object-center',
+    tag: 'HỢP TÁC QUỐC TẾ',
+    tagEn: 'GLOBAL PARTNERSHIP',
+    date: '04/12/2026',
+    title: 'CMC hợp tác nghiên cứu AI & trao đổi sinh viên cùng Đại học Thanh Hoa (Tsinghua SIGS)',
+    titleEn: 'CMC & Tsinghua SIGS Partner on AI Research and Student Exchange',
+    subtitle: 'Mở rộng cơ hội thực tập nghiên cứu và giao lưu học thuật quốc tế cho sinh viên CMCU.',
+    subtitleEn: 'Expanding international AI research internships and academic mobility for CMC students.',
+    href: 'https://cmcu.edu.vn/truong-dai-hoc-cmc-hop-tac-nghien-cuu-ve-tri-tue-nhan-tao-mo-rong-co-hoi-trao-doi-sinh-vien-cung-truong-quoc-te-sau-dai-hoc-thanh-hoa-tham-quyen-tsinghua-sigs/',
+  },
+  {
+    id: 'cmc-ai-native',
+    image: '/brand/news-ai-native.jpg',
+    position: 'object-center',
+    tag: 'AI-NATIVE UNIVERSITY',
+    tagEn: 'AI-NATIVE UNIVERSITY',
+    date: '06/12/2026',
+    title: 'Hiệu trưởng Trường Đại học CMC chia sẻ mô hình Đại học AI-Native 2026',
+    titleEn: 'CMC University President Shares AI-Native University Model at 2026 Higher-Ed Forum',
+    subtitle: 'Tiên phong chuyển đổi số toàn diện từ giảng dạy, khảo thí trực tuyến đến vận hành đại học.',
+    subtitleEn: 'Pioneering end-to-end digital transformation across teaching, online exams, and operations.',
+    href: 'https://cmcu.edu.vn/hieu-truong-truong-dai-hoc-cmc-chia-se-ve-mo-hinh-dai-hoc-ai-native-tai-dien-dan-lanh-dao-ve-doi-moi-giao-duc-dai-hoc-2026/',
+  },
+  {
+    id: 'cmc-icai-2026',
+    image: '/brand/news-icai-2026.jpg',
+    position: 'object-center',
+    tag: 'HỘI NGHỊ ICAI 2026',
+    tagEn: 'ICAI 2026 CONFERENCE',
+    date: '03/12/2026',
+    title: 'ICAI 2026: Khi Trí tuệ nhân tạo định hình lại tương lai Đại học và Công nghiệp',
+    titleEn: 'ICAI 2026: How AI Reshapes the Future of Universities and Industry',
+    subtitle: 'Hội nghị Khoa học Quốc tế lần thứ 2 về AI quy tụ các diễn giả công nghệ hàng đầu.',
+    subtitleEn: 'The 2nd International Conference on AI bringing together leading global tech speakers.',
+    href: 'https://cmcu.edu.vn/icai-2026-khi-ai-dinh-hinh-lai-tuong-lai-dai-hoc-va-cong-nghiep/',
+  },
+];
+
+export function getCmcNewsSlides(lang = 'vi') {
+  if (lang !== 'en') return CMC_NEWS_SLIDES;
+  return CMC_NEWS_SLIDES.map((item) => ({
+    ...item,
+    tag: item.tagEn || item.tag,
+    title: item.titleEn || item.title,
+    subtitle: item.subtitleEn || item.subtitle,
+  }));
+}
 
 export function getCmcUniversityData(lang = 'vi') {
   if (lang === 'en') {

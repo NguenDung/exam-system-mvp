@@ -71,6 +71,7 @@ func IsValidPassword(password string) bool {
 }
 
 // IsValidAvatar accepts an empty value (clears the avatar), an absolute http/https URL,
+// a safe bundled static brand asset path (/brand/<file>.(png|jpg|jpeg|gif|webp)),
 // or a strict base64 data URI of a raster image (png/jpeg/gif/webp, no SVG).
 func IsValidAvatar(raw string) bool {
 	s := strings.TrimSpace(raw)
@@ -80,7 +81,32 @@ func IsValidAvatar(raw string) bool {
 	if len(s) >= 5 && strings.EqualFold(s[:5], "data:") {
 		return isValidImageDataURI(s)
 	}
+	if strings.HasPrefix(s, "/brand/") {
+		return isValidBrandAssetPath(s)
+	}
 	return isValidHTTPURL(s)
+}
+
+func isValidBrandAssetPath(s string) bool {
+	if len(s) > 255 {
+		return false
+	}
+	name := strings.TrimPrefix(s, "/brand/")
+	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") || strings.Contains(name, "..") {
+		return false
+	}
+	for _, r := range name {
+		isAlphaNum := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+		if !isAlphaNum && r != '-' && r != '_' && r != '.' {
+			return false
+		}
+	}
+	lower := strings.ToLower(name)
+	return strings.HasSuffix(lower, ".png") ||
+		strings.HasSuffix(lower, ".jpg") ||
+		strings.HasSuffix(lower, ".jpeg") ||
+		strings.HasSuffix(lower, ".webp") ||
+		strings.HasSuffix(lower, ".gif")
 }
 
 func isValidHTTPURL(s string) bool {

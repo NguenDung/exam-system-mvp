@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"exam-system-mvp/dto"
+	"exam-system-mvp/models"
 	"exam-system-mvp/response"
 	"exam-system-mvp/service"
 
@@ -161,6 +162,8 @@ func (h *ClassroomHandler) TeacherAddClassMember(c *gin.Context) {
 				Email:       member.Email,
 				StudentCode: member.StudentCode,
 				Department:  member.Department,
+				Major:       member.Major,
+				Cohort:      member.Cohort,
 				AvatarURL:   member.AvatarURL,
 			},
 		},
@@ -221,16 +224,205 @@ func (h *ClassroomHandler) StudentJoinClass(c *gin.Context) {
 		return
 	}
 
-	class, err := h.service.JoinClass(c.Request.Context(), userID, req)
+	class, membershipStatus, err := h.service.JoinClass(c.Request.Context(), userID, req)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	msgKey := "msg.classroom.joined"
+	if membershipStatus == models.MemberStatusPending {
+		msgKey = "msg.classroom.joined_pending"
+	}
+
+	response.OK(c, dto.ClassEnvelope{
+		Message:          response.T(c, msgKey),
+		Class:            class,
+		MembershipStatus: membershipStatus,
+	})
+}
+
+func (h *ClassroomHandler) TeacherRotateClassCode(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	classID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	class, err := h.service.RotateClassCode(c.Request.Context(), teacherID, classID)
 	if err != nil {
 		response.FromError(c, err)
 		return
 	}
 
 	response.OK(c, dto.ClassEnvelope{
-		Message: response.T(c, "msg.classroom.joined"),
+		Message: response.T(c, "msg.classroom.code_rotated"),
 		Class:   class,
 	})
+}
+
+func (h *ClassroomHandler) TeacherApproveClassMember(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	classID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+	studentID, ok := parseUintParam(c, "studentId")
+	if !ok {
+		return
+	}
+
+	if err := h.service.ApproveMember(c.Request.Context(), teacherID, classID, studentID); err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.MessageKey(c, "msg.classroom.member_approved")
+}
+
+func (h *ClassroomHandler) TeacherApproveAllClassMembers(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	classID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	count, err := h.service.ApproveAllMembers(c.Request.Context(), teacherID, classID)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.OK(c, gin.H{
+		"message":        response.T(c, "msg.classroom.members_approved_all"),
+		"approved_count": count,
+	})
+}
+
+func (h *ClassroomHandler) TeacherRejectClassMember(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	classID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+	studentID, ok := parseUintParam(c, "studentId")
+	if !ok {
+		return
+	}
+
+	if err := h.service.RejectMember(c.Request.Context(), teacherID, classID, studentID); err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.MessageKey(c, "msg.classroom.member_rejected")
+}
+
+func (h *ClassroomHandler) ListClassAnnouncements(c *gin.Context) {
+	userIDVal, _ := c.Get("user_id")
+	userID := userIDVal.(uint)
+	roleVal, _ := c.Get("role")
+	role := roleVal.(string)
+
+	classID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	items, err := h.service.ListAnnouncements(c.Request.Context(), userID, role, classID)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.OK(c, dto.AnnouncementsListResponse{Announcements: items})
+}
+
+func (h *ClassroomHandler) TeacherCreateAnnouncement(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	classID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	var req dto.CreateAnnouncementRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+
+	ann, err := h.service.CreateAnnouncement(c.Request.Context(), teacherID, classID, req)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.Created(c, dto.AnnouncementEnvelope{
+		Message:      response.T(c, "msg.classroom.announcement_created"),
+		Announcement: ann,
+	})
+}
+
+func (h *ClassroomHandler) TeacherUpdateAnnouncement(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	classID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+	announcementID, ok := parseUintParam(c, "announcementId")
+	if !ok {
+		return
+	}
+
+	var req dto.UpdateAnnouncementRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+
+	ann, err := h.service.UpdateAnnouncement(c.Request.Context(), teacherID, classID, announcementID, req)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.OK(c, dto.AnnouncementEnvelope{
+		Message:      response.T(c, "msg.classroom.announcement_updated"),
+		Announcement: ann,
+	})
+}
+
+func (h *ClassroomHandler) TeacherDeleteAnnouncement(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	classID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+	announcementID, ok := parseUintParam(c, "announcementId")
+	if !ok {
+		return
+	}
+
+	if err := h.service.DeleteAnnouncement(c.Request.Context(), teacherID, classID, announcementID); err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.MessageKey(c, "msg.classroom.announcement_deleted")
 }
 
 // ListClasses godoc
@@ -256,15 +448,16 @@ func (h *ClassroomHandler) ListClasses(c *gin.Context) {
 	}
 	query.Normalize(20)
 
-	items, total, err := h.service.ListClasses(c.Request.Context(), userID, role, query)
+	items, pendingItems, total, err := h.service.ListClasses(c.Request.Context(), userID, role, query)
 	if err != nil {
 		response.FromError(c, err)
 		return
 	}
 
 	response.OK(c, dto.ClassesListResponse{
-		Classes:    items,
-		Pagination: dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
+		Classes:        items,
+		PendingClasses: pendingItems,
+		Pagination:     dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
 	})
 }
 

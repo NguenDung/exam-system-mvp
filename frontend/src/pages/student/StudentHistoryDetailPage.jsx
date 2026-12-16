@@ -1,19 +1,182 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useLanguage } from '../../contexts/useLanguage';
+import { getServerNowMs } from '../../api/axios';
 import { studentAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 
 const OPTIONS = ['A', 'B', 'C', 'D'];
+const APPEAL_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const APPEAL_STATUS = {
-  PENDING: { vi: 'Chờ xử lý', en: 'Pending' },
-  REPLIED: { vi: 'Đã phản hồi', en: 'Replied' },
-  REJECTED: { vi: 'Đã từ chối', en: 'Rejected' },
-  RESOLVED: { vi: 'Đã xử lý', en: 'Resolved' },
+  PENDING: { vi: 'Chờ xử lý', en: 'Pending', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:border dark:border-amber-800' },
+  REPLIED: { vi: 'Đã phản hồi', en: 'Replied', cls: 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300 dark:border dark:border-sky-800' },
+  REJECTED: { vi: 'Đã từ chối', en: 'Rejected', cls: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 dark:border dark:border-rose-800' },
+  RESOLVED: { vi: 'Đã chấp thuận', en: 'Approved', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border dark:border-emerald-800' },
 };
 
 function formatDate(value, locale) {
   return value ? new Date(value).toLocaleString(locale) : '-';
+}
+
+function StudentDetailAppealModal({ detail, onClose, onSubmitted }) {
+  const { tr } = useLanguage();
+  const [selectedQuestions, setSelectedQuestions] = useState([]);
+  const [title, setTitle] = useState('');
+  const [content, setContent] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const toggleQuestionRef = (qNum) => {
+    setSelectedQuestions((prev) => {
+      const exists = prev.includes(qNum);
+      const next = exists ? prev.filter((n) => n !== qNum) : [...prev, qNum].sort((a, b) => a - b);
+      if (next.length > 0 && (!title.trim() || title.startsWith('Phúc khảo Câu') || title.startsWith('Appeal Question'))) {
+        const listStr = next.map((n) => `${n}`).join(', ');
+        setTitle(tr(`Phúc khảo Câu ${listStr}`, `Appeal Question ${listStr}`));
+      }
+      return next;
+    });
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const trimmed = content.trim();
+    if (trimmed.length < 10 || trimmed.length > 1000) {
+      setError(tr('Nội dung phúc khảo phải từ 10 đến 1000 ký tự.', 'Appeal content must be between 10 and 1000 characters.'));
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    try {
+      await studentAPI.createAppeal({
+        submission_id: detail.submission_id,
+        title: title.trim() || tr('Đề nghị phúc khảo điểm bài thi', 'Grade Appeal Request'),
+        content: trimmed,
+      });
+      onSubmitted();
+    } catch (requestError) {
+      setError(requestError.response?.data?.error || tr('Không thể gửi đơn phúc khảo.', 'Failed to submit appeal.'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="detail-appeal-modal-title"
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 space-y-4"
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+          <div>
+            <h2 id="detail-appeal-modal-title" className="text-base font-bold text-slate-900 dark:text-slate-100">
+              {tr('Gửi đơn phúc khảo bài thi', 'Submit Exam Grade Appeal')}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {detail.exam.title} · {tr('Điểm hiện tại:', 'Current score:')}{' '}
+              <strong className="text-slate-800 dark:text-slate-200">
+                {Number(detail.score).toFixed(2)} / {Number(detail.max_score).toFixed(2)}
+              </strong>
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none"
+            aria-label={tr('Đóng', 'Close')}
+          >
+            &times;
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {detail.answers?.length > 0 && (
+            <div>
+              <span className="label">{tr('Chọn nhanh câu hỏi cần phúc khảo (tùy chọn)', 'Quick-select question(s) to reference (optional)')}</span>
+              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-1">
+                {detail.answers.map((ans, idx) => {
+                  const qNum = idx + 1;
+                  const active = selectedQuestions.includes(qNum);
+                  const isWrong = ans.is_correct === false;
+                  return (
+                    <button
+                      key={ans.question_id}
+                      type="button"
+                      onClick={() => toggleQuestionRef(qNum)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                        active
+                          ? 'bg-[#0055B8] text-white border-[#0055B8]'
+                          : isWrong
+                            ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800 hover:bg-rose-100'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {tr(`Câu ${qNum}`, `Q${qNum}`)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="detail-appeal-title" className="label">{tr('Tiêu đề đơn phúc khảo', 'Appeal Subject')}</label>
+            <input
+              id="detail-appeal-title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              maxLength={255}
+              className="input"
+              placeholder={tr('Ví dụ: Đề nghị kiểm tra lại đáp án Câu 3', 'e.g. Please review the answer key for Question 3')}
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between">
+              <label htmlFor="detail-appeal-content" className="label">{tr('Nội dung trình bày *', 'Explanation *')}</label>
+              <span className="text-[11px] text-slate-400">{content.trim().length}/1000</span>
+            </div>
+            <textarea
+              id="detail-appeal-content"
+              rows={4}
+              value={content}
+              onChange={(e) => {
+                setContent(e.target.value);
+                if (error) setError('');
+              }}
+              maxLength={1000}
+              className="input resize-y"
+              placeholder={tr(
+                'Nêu rõ số thứ tự câu hỏi và căn cứ chuyên môn để giảng viên đối chiếu (tối thiểu 10 ký tự)...',
+                'Clearly describe the question number(s) and your reasoning for the instructor (at least 10 characters)...'
+              )}
+              required
+            />
+          </div>
+
+          <p className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/80 rounded-lg px-3 py-2">
+            {tr(
+              'Lưu ý: Mỗi bài thi chỉ được gửi tối đa 1 đơn phúc khảo trong vòng 14 ngày sau khi kết thúc ca thi.',
+              'Note: Only 1 appeal is allowed per submission within 14 days after the exam ends.'
+            )}
+          </p>
+
+          {error && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400 font-medium">{error}</p>}
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <button type="button" onClick={onClose} disabled={submitting} className="btn-secondary btn-sm">
+              {tr('Hủy bỏ', 'Cancel')}
+            </button>
+            <button type="submit" disabled={submitting} className="btn-primary btn-sm">
+              {submitting ? <Spinner size="sm" /> : null} {tr('Gửi đơn phúc khảo', 'Submit Appeal')}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
 }
 
 export default function StudentHistoryDetailPage() {
@@ -23,6 +186,8 @@ export default function StudentHistoryDetailPage() {
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [showAppealModal, setShowAppealModal] = useState(false);
+  const [appealNotice, setAppealNotice] = useState('');
 
   const resolveMessage = (msg) => (msg && typeof msg === 'object' ? tr(msg.vi, msg.en) : msg);
 
@@ -70,10 +235,15 @@ export default function StudentHistoryDetailPage() {
   if (!detail) return null;
 
   const showCorrectAnswers = Boolean(detail.show_correct_answers);
+  const hasAppeal = (detail.appeals?.length || 0) > 0;
+  const examEndMs = detail.exam?.end_time ? new Date(detail.exam.end_time).getTime() : NaN;
+  const withinAppealWindow =
+    showCorrectAnswers && !Number.isNaN(examEndMs) && getServerNowMs() <= examEndMs + APPEAL_WINDOW_MS;
+  const canSubmitAppeal = withinAppealWindow && !hasAppeal;
 
   return (
     <div className="space-y-6">
-      <div>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         <button
           type="button"
           onClick={() => navigate('/student/history')}
@@ -82,7 +252,23 @@ export default function StudentHistoryDetailPage() {
           <span>&larr;</span>
           <span>{tr('Quay lại lịch sử bài làm', 'Back to Exam History')}</span>
         </button>
+
+        {canSubmitAppeal && (
+          <button
+            type="button"
+            onClick={() => setShowAppealModal(true)}
+            className="btn-primary btn-sm inline-flex items-center gap-1.5"
+          >
+            <span>{tr('Gửi đơn phúc khảo', 'Submit Grade Appeal')}</span>
+          </button>
+        )}
       </div>
+
+      {appealNotice && (
+        <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200 font-medium">
+          {appealNotice}
+        </div>
+      )}
 
       {/* CMC Branded Submission Summary Banner */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#002259] via-[#0055B8] to-[#009FE3] text-white p-6 shadow-xl shadow-[#0055B8]/20 border border-white/15 space-y-4">
@@ -260,15 +446,27 @@ export default function StudentHistoryDetailPage() {
           <div className="space-y-3">
             {detail.appeals.map((appeal) => (
               <div key={appeal.id} className="rounded-lg border border-slate-200 dark:border-slate-750 p-4 bg-slate-50 dark:bg-slate-800/50">
-                <div className="flex flex-wrap justify-between gap-2 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                   <strong className="text-slate-900 dark:text-slate-100">
                     {appeal.title || tr('Đơn phúc khảo', 'Grade Appeal')}
                   </strong>
-                  <span className="rounded px-2 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:border dark:border-amber-800">
-                    {APPEAL_STATUS[appeal.status]
-                      ? tr(APPEAL_STATUS[appeal.status].vi, APPEAL_STATUS[appeal.status].en)
-                      : appeal.status}
-                  </span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {appeal.old_score !== undefined && appeal.old_score !== null && appeal.new_score !== undefined && appeal.new_score !== null && (
+                      <span className="rounded-full px-2.5 py-0.5 text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 tabular-nums">
+                        {tr('Điểm:', 'Score:')} {Number(appeal.old_score).toFixed(2)} → {Number(appeal.new_score).toFixed(2)}
+                      </span>
+                    )}
+                    <span
+                      className={`rounded px-2 py-0.5 text-xs font-semibold ${
+                        APPEAL_STATUS[appeal.status]?.cls ||
+                        'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                      }`}
+                    >
+                      {APPEAL_STATUS[appeal.status]
+                        ? tr(APPEAL_STATUS[appeal.status].vi, APPEAL_STATUS[appeal.status].en)
+                        : appeal.status}
+                    </span>
+                  </div>
                 </div>
                 <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-300">{appeal.content}</p>
                 {appeal.teacher_response && (
@@ -283,6 +481,23 @@ export default function StudentHistoryDetailPage() {
             ))}
           </div>
         </section>
+      )}
+
+      {showAppealModal && (
+        <StudentDetailAppealModal
+          detail={detail}
+          onClose={() => setShowAppealModal(false)}
+          onSubmitted={() => {
+            setShowAppealModal(false);
+            setAppealNotice(
+              tr(
+                'Đã gửi đơn phúc khảo thành công. Giảng viên sẽ xem xét và phản hồi cho bạn.',
+                'Your grade appeal has been submitted. The instructor will review and respond.'
+              )
+            );
+            loadDetail();
+          }}
+        />
       )}
     </div>
   );

@@ -417,54 +417,45 @@ export function CmcBannerCarousel({
         );
       })}
 
-      {/* Readability gradient + subtle shimmer */}
-      <div className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-[#001333]/92 via-[#002868]/35 to-transparent" />
-      <div className="pointer-events-none absolute inset-y-0 -left-1/3 z-[2] w-1/3 bg-gradient-to-r from-transparent via-white/15 to-transparent animate-cmc-shimmer" />
+      {/* Readability gradient */}
+      <div className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-[#00102A]/95 via-[#00183D]/50 to-[#00102A]/20" />
 
-      {/* Top Tag + Slide Controls */}
+      {/* Top Tag + Publish Date (no arrows covering subject faces!) */}
       <div className="absolute top-3 inset-x-3 z-10 flex items-center justify-between gap-2">
         {current.tag && !current.minimalCaption ? (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#001A4D]/70 backdrop-blur-md border border-white/25 text-[10px] font-bold uppercase tracking-wider text-[#7DD3FC] whitespace-nowrap truncate max-w-[72%]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8] animate-pulse flex-shrink-0" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#001A4D]/80 backdrop-blur-md border border-white/25 text-[10px] font-bold uppercase tracking-wider text-[#7DD3FC] whitespace-nowrap truncate max-w-[70%]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8] flex-shrink-0" />
             <span className="truncate">{current.tag}</span>
           </span>
         ) : (
           <span />
         )}
 
-        {count > 1 && (
-          <div className="flex items-center gap-1 flex-shrink-0 opacity-85 group-hover:opacity-100 transition-opacity">
-            <button
-              type="button"
-              onClick={goPrev}
-              aria-label={tr('Banner trước', 'Previous banner')}
-              className="w-6 h-6 rounded-full bg-[#00163A]/65 hover:bg-[#0055B8] backdrop-blur-md border border-white/25 text-white flex items-center justify-center transition-colors"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              onClick={goNext}
-              aria-label={tr('Banner tiếp theo', 'Next banner')}
-              className="w-6 h-6 rounded-full bg-[#00163A]/65 hover:bg-[#0055B8] backdrop-blur-md border border-white/25 text-white flex items-center justify-center transition-colors"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
-              </svg>
-            </button>
-          </div>
+        {current.date && (
+          <span className="px-2 py-0.5 rounded-full bg-black/50 backdrop-blur-md border border-white/20 text-[10px] font-mono font-semibold text-sky-100 whitespace-nowrap flex-shrink-0">
+            {current.date}
+          </span>
         )}
       </div>
 
-      {/* Bottom Caption + Animated Progress Dots */}
+      {/* Bottom Caption + Progress Dots + Controls (cleanly aligned at bottom) */}
       <div className={`absolute bottom-0 inset-x-0 z-10 ${compact ? 'p-3' : 'p-4'} space-y-2`}>
         {!current.minimalCaption ? (
           <div>
-            <div className={`${compact ? 'text-xs' : 'text-sm'} font-extrabold text-white leading-snug line-clamp-1 drop-shadow-sm`}>
-              {current.title}
-            </div>
+            {current.href ? (
+              <a
+                href={current.href}
+                target="_blank"
+                rel="noreferrer"
+                className={`${compact ? 'text-xs' : 'text-sm'} font-extrabold text-white hover:text-[#7CD4FF] transition-colors leading-snug line-clamp-2 drop-shadow-sm block`}
+              >
+                {current.title}
+              </a>
+            ) : (
+              <div className={`${compact ? 'text-xs' : 'text-sm'} font-extrabold text-white leading-snug line-clamp-2 drop-shadow-sm`}>
+                {current.title}
+              </div>
+            )}
             {current.subtitle && !compact && (
               <p className="text-[11px] text-sky-100/85 leading-relaxed line-clamp-1 mt-0.5">
                 {current.subtitle}
@@ -479,36 +470,77 @@ export function CmcBannerCarousel({
           </div>
         )}
 
-        {count > 1 && (
-          <div className="flex items-center gap-1.5">
-            {slides.map((slide, idx) => {
-              const isActive = idx === activeIndex % count;
-              return (
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          {count > 1 ? (
+            <div className="flex items-center gap-1.5">
+              {slides.map((slide, idx) => {
+                const isActive = idx === activeIndex % count;
+                return (
+                  <button
+                    key={slide.id || idx}
+                    type="button"
+                    onClick={() => setActiveIndex(idx)}
+                    aria-label={tr(`Xem tin ${idx + 1}`, `View slide ${idx + 1}`)}
+                    className={`relative h-1.5 rounded-full overflow-hidden transition-all duration-300 ${
+                      isActive ? 'w-7 bg-white/30' : 'w-1.5 bg-white/40 hover:bg-white/70'
+                    }`}
+                  >
+                    {isActive && (
+                      <span
+                        key={`${activeIndex}-${paused}`}
+                        className="block h-full w-full origin-left bg-[#38BDF8] rounded-full"
+                        style={{
+                          animation: paused
+                            ? 'none'
+                            : `cmcProgressFill ${intervalMs}ms linear forwards`,
+                        }}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <span />
+          )}
+
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            {current.href && !compact && (
+              <a
+                href={current.href}
+                target="_blank"
+                rel="noreferrer"
+                className="px-2 py-0.5 rounded-md bg-white/15 hover:bg-[#0082C8] border border-white/25 text-[10px] font-bold text-white transition-colors whitespace-nowrap"
+              >
+                {tr('Đọc tin ↗', 'Read ↗')}
+              </a>
+            )}
+            {count > 1 && (
+              <div className="flex items-center gap-1">
                 <button
-                  key={slide.id || idx}
                   type="button"
-                  onClick={() => setActiveIndex(idx)}
-                  aria-label={tr(`Xem slide ${idx + 1}`, `View slide ${idx + 1}`)}
-                  className={`relative h-1.5 rounded-full overflow-hidden transition-all duration-300 ${
-                    isActive ? 'w-8 bg-white/30' : 'w-2 bg-white/35 hover:bg-white/60'
-                  }`}
+                  onClick={goPrev}
+                  aria-label={tr('Tin trước', 'Previous item')}
+                  className="w-6 h-6 rounded-full bg-[#00163A]/75 hover:bg-[#0082C8] backdrop-blur-md border border-white/25 text-white flex items-center justify-center transition-colors"
                 >
-                  {isActive && (
-                    <span
-                      key={`${activeIndex}-${paused}`}
-                      className="block h-full w-full origin-left bg-[#38BDF8] rounded-full"
-                      style={{
-                        animation: paused
-                          ? 'none'
-                          : `cmcProgressFill ${intervalMs}ms linear forwards`,
-                      }}
-                    />
-                  )}
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+                  </svg>
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  onClick={goNext}
+                  aria-label={tr('Tin tiếp theo', 'Next item')}
+                  className="w-6 h-6 rounded-full bg-[#00163A]/75 hover:bg-[#0082C8] backdrop-blur-md border border-white/25 text-white flex items-center justify-center transition-colors"
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+                  </svg>
+                </button>
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

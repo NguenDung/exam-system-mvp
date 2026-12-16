@@ -28,6 +28,10 @@ func (s *stubUserService) UpdateProfile(ctx context.Context, userID uint, req dt
 	return nil, nil
 }
 
+func (s *stubUserService) RevokeAllSessions(ctx context.Context, userID uint) error {
+	return nil
+}
+
 func (s *stubUserService) GetDirectory(ctx context.Context, query dto.DirectoryQuery) ([]dto.UserDirectoryItem, int64, error) {
 	return nil, 0, nil
 }

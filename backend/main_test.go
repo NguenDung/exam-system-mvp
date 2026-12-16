@@ -234,6 +234,7 @@ func setupTestServer(t *testing.T) *gin.Engine {
 		&models.User{},
 		&models.Classroom{},
 		&models.ClassroomMember{},
+		&models.ClassAnnouncement{},
 		&models.Exam{},
 		&models.Question{},
 		&models.QuestionBankItem{},
@@ -1407,7 +1408,7 @@ func TestStudentHistoryAndAppealsOwnershipAndWorkflow(t *testing.T) {
 		t.Fatalf("teacher list appeals: want 200, got %d — %s", w.Code, w.Body)
 	}
 	appealItems := parseJSON(t, w)["items"].([]interface{})
-	if len(appealItems) != 1 || appealItems[0].(map[string]interface{})["student_name"] != "Trần Thị Học" {
+	if len(appealItems) != 1 || appealItems[0].(map[string]interface{})["student_name"] != "Trần Thu Hà" {
 		t.Fatalf("teacher appeal list should include student information, got %s", w.Body)
 	}
 	w = do(t, srv, "GET", fmt.Sprintf("/api/teacher/appeals/%d", appealID), teacherToken, nil)

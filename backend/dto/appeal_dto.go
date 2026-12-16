@@ -30,7 +30,8 @@ type ReplyAppealRequest struct {
 }
 
 type ActionAppealRequest struct {
-	Response *string `json:"response" binding:"omitempty,max=2000"`
+	Response *string  `json:"response" binding:"omitempty,max=2000"`
+	NewScore *float64 `json:"new_score" binding:"omitempty,gte=0,lte=10000"`
 }
 
 type TeacherAppealItem struct {
@@ -45,6 +46,8 @@ type TeacherAppealItem struct {
 	Status       string    `json:"status"`
 	CreatedAt    time.Time `json:"created_at"`
 	Score        float64   `json:"score"`
+	OldScore     *float64  `json:"old_score,omitempty"`
+	NewScore     *float64  `json:"new_score,omitempty"`
 }
 
 type StudentHistoryItem struct {

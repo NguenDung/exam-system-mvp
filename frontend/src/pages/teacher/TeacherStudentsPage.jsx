@@ -27,6 +27,10 @@ export default function TeacherStudentsPage() {
     full_name: '',
     email: '',
     password: '',
+    student_code: '',
+    department: '',
+    major: '',
+    cohort: '',
   });
 
   const fetchStudents = useCallback(async (query = activeQuery, targetPage = page) => {
@@ -65,7 +69,15 @@ export default function TeacherStudentsPage() {
   };
 
   const openCreateModal = () => {
-    setFormData({ full_name: '', email: '', password: '' });
+    setFormData({
+      full_name: '',
+      email: '',
+      password: '',
+      student_code: '',
+      department: '',
+      major: '',
+      cohort: '',
+    });
     setModalError(null);
     setShowCreateModal(true);
   };
@@ -91,6 +103,10 @@ export default function TeacherStudentsPage() {
       full_name: student.full_name || '',
       email: student.email || '',
       password: '',
+      student_code: student.student_code || '',
+      department: student.department || '',
+      major: student.major || '',
+      cohort: student.cohort || '',
     });
     setModalError(null);
   };
@@ -104,6 +120,10 @@ export default function TeacherStudentsPage() {
       const payload = {
         full_name: formData.full_name,
         email: formData.email,
+        student_code: formData.student_code.trim(),
+        department: formData.department.trim(),
+        major: formData.major.trim(),
+        cohort: formData.cohort.trim(),
       };
       if (formData.password.trim()) {
         payload.password = formData.password.trim();
@@ -220,11 +240,12 @@ export default function TeacherStudentsPage() {
             <table className="min-w-full divide-y divide-slate-200 dark:divide-[#182A46] text-sm">
               <thead className="bg-[#F0F8FF] dark:bg-[#0E1D34]">
                 <tr>
-                  <th className="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">{tr('Mã SV / ID', 'Student ID')}</th>
-                  <th className="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">{tr('Sinh viên', 'Student')}</th>
-                  <th className="px-6 py-3.5 text-center text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">{tr('Lượt thi', 'Attempts')}</th>
-                  <th className="px-6 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">{tr('Ngày tạo', 'Created')}</th>
-                  <th className="px-6 py-3.5 text-right text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">{tr('Thao tác', 'Actions')}</th>
+                  <th className="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">{tr('Mã SV', 'Student ID')}</th>
+                  <th className="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">{tr('Sinh viên', 'Student')}</th>
+                  <th className="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF] hidden md:table-cell">{tr('Khoa · Ngành · Khóa', 'Faculty · Major · Cohort')}</th>
+                  <th className="px-5 py-3.5 text-center text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">{tr('Lượt thi', 'Attempts')}</th>
+                  <th className="px-5 py-3.5 text-left text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF] hidden lg:table-cell">{tr('Ngày tạo', 'Created')}</th>
+                  <th className="px-5 py-3.5 text-right text-xs font-bold uppercase tracking-wider text-[#0055B8] dark:text-[#56C8FF]">{tr('Thao tác', 'Actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-[#182A46]">
@@ -232,29 +253,62 @@ export default function TeacherStudentsPage() {
                   const initial = (student.full_name || 'S').charAt(0).toUpperCase();
                   return (
                     <tr key={student.id} className="hover:bg-[#F7FBFF] dark:hover:bg-[#102038]/60 transition-colors">
-                      <td className="px-6 py-4 font-mono text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      <td className="px-5 py-3.5 font-mono text-xs font-bold text-[#0055B8] dark:text-[#7CC9FF] whitespace-nowrap">
                         {student.student_code || `#${student.id}`}
                       </td>
-                      <td className="px-6 py-4">
+                      <td className="px-5 py-3.5">
                         <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#0055B8] to-[#009FE3] text-white flex items-center justify-center font-bold text-xs shadow-sm flex-shrink-0">
-                            {initial}
-                          </div>
+                          {student.avatar_url ? (
+                            <img
+                              src={student.avatar_url}
+                              alt={student.full_name}
+                              className="w-9 h-9 rounded-full object-cover border border-slate-200 dark:border-[#24436F] shadow-sm flex-shrink-0 bg-slate-100 dark:bg-slate-800"
+                            />
+                          ) : (
+                            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#0055B8] to-[#009FE3] text-white flex items-center justify-center font-bold text-xs shadow-sm flex-shrink-0">
+                              {initial}
+                            </div>
+                          )}
                           <div className="min-w-0">
                             <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">{student.full_name}</div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{student.email}</div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate">{student.email}</div>
                           </div>
                         </div>
                       </td>
-                      <td className="px-6 py-4 text-center">
+                      <td className="px-5 py-3.5 text-xs text-slate-600 dark:text-slate-300 hidden md:table-cell">
+                        {student.department || student.major || student.cohort ? (
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {student.cohort && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
+                                  {student.cohort}
+                                </span>
+                              )}
+                              {student.major && (
+                                <span className="font-semibold text-slate-800 dark:text-slate-100">
+                                  {student.major}
+                                </span>
+                              )}
+                            </div>
+                            {student.department && (
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {student.department}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400 dark:text-slate-500">—</span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5 text-center whitespace-nowrap">
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#EBF5FF] text-[#0055B8] border border-[#CBE6FF] dark:bg-[#0055B8]/25 dark:text-[#7CC9FF] dark:border-[#0072CE]/40">
                           {tr(`${student.exams_taken ?? 0} bài thi`, `${student.exams_taken ?? 0} exams`)}
                         </span>
                       </td>
-                      <td className="px-6 py-4 text-slate-500 dark:text-slate-400 text-xs">
+                      <td className="px-5 py-3.5 text-slate-500 dark:text-slate-400 text-xs whitespace-nowrap hidden lg:table-cell">
                         {student.created_at ? new Date(student.created_at).toLocaleDateString(locale) : '—'}
                       </td>
-                      <td className="px-6 py-4 text-right space-x-2 whitespace-nowrap">
+                      <td className="px-5 py-3.5 text-right space-x-2 whitespace-nowrap">
                         <button
                           onClick={() => openEditModal(student)}
                           className="btn-secondary btn-sm"
@@ -326,6 +380,50 @@ export default function TeacherStudentsPage() {
                   className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
                 />
               </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label">{tr('Mã sinh viên', 'Student ID')}</label>
+                  <input
+                    type="text"
+                    value={formData.student_code}
+                    onChange={(e) => setFormData({ ...formData, student_code: e.target.value })}
+                    placeholder="SV2026011"
+                    className="input font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="label">{tr('Niên khóa', 'Cohort')}</label>
+                  <input
+                    type="text"
+                    value={formData.cohort}
+                    onChange={(e) => setFormData({ ...formData, cohort: e.target.value.toUpperCase() })}
+                    placeholder="K69"
+                    className="input font-mono"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="label">{tr('Khoa / Đơn vị', 'Faculty')}</label>
+                  <input
+                    type="text"
+                    value={formData.department}
+                    onChange={(e) => setFormData({ ...formData, department: e.target.value })}
+                    placeholder={tr('Khoa Công nghệ thông tin', 'Faculty of IT')}
+                    className="input"
+                  />
+                </div>
+                <div>
+                  <label className="label">{tr('Chuyên ngành', 'Major')}</label>
+                  <input
+                    type="text"
+                    value={formData.major}
+                    onChange={(e) => setFormData({ ...formData, major: e.target.value })}
+                    placeholder={tr('An toàn thông tin', 'Cybersecurity')}
+                    className="input"
+                  />
+                </div>
+              </div>
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
@@ -396,6 +494,50 @@ export default function TeacherStudentsPage() {
                   placeholder={tr('Để trống nếu giữ nguyên mật khẩu cũ', 'Leave blank to keep existing password')}
                   className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-slate-900 dark:focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-slate-900 dark:focus:ring-blue-500"
                 />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label">{tr('Mã sinh viên', 'Student ID')}</label>
+                  <input
+                    type="text"
+                    value={formData.student_code}
+                    onChange={(e) => setFormData({ ...formData, student_code: e.target.value })}
+                    placeholder="SV2026011"
+                    className="input font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="label">{tr('Niên khóa', 'Cohort')}</label>
+                  <input
+                    type="text"
+                    value={formData.cohort}
+                    onChange={(e) => setFormData({ ...formData, cohort: e.target.value.toUpperCase() })}
+                    placeholder="K69"
+                    className="input font-mono"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="label">{tr('Khoa / Đơn vị', 'Faculty')}</label>
+                  <input
+                    type="text"
+                    value={formData.department}
+                    onChange={(e) => setFormData({ ...formData, department: e.target.value })}
+                    placeholder={tr('Khoa Công nghệ thông tin', 'Faculty of IT')}
+                    className="input"
+                  />
+                </div>
+                <div>
+                  <label className="label">{tr('Chuyên ngành', 'Major')}</label>
+                  <input
+                    type="text"
+                    value={formData.major}
+                    onChange={(e) => setFormData({ ...formData, major: e.target.value })}
+                    placeholder={tr('An toàn thông tin', 'Cybersecurity')}
+                    className="input"
+                  />
+                </div>
               </div>
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button

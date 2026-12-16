@@ -1425,3 +1425,382 @@ func TestMediumPriorityFixes_GuardsScoreCapLateSubmitAndTeacherAttemptDetail(t *
 		t.Fatalf("student calling teacher attempt detail: want 403, got %d", wDetailStudent.Code)
 	}
 }
+
+func TestProfileSecurity_CurrentPasswordVerification_AndRevokeSessions(t *testing.T) {
+	srv := setupTestServer(t)
+	token := loginUser(t, srv, "student@test.com", "123456")
+
+	// 1. Providing an incorrect current_password must return 400 USER_INVALID_CURRENT_PASSWORD
+	//    and leave the existing session valid.
+	wWrong := do(t, srv, "PUT", "/api/profile", token, gin.H{
+		"current_password": "wrong-password",
+		"password":         "newSecret99",
+	})
+	if wWrong.Code != http.StatusBadRequest || parseJSON(t, wWrong)["code"] != "USER_INVALID_CURRENT_PASSWORD" {
+		t.Fatalf("wrong current_password: want 400 USER_INVALID_CURRENT_PASSWORD, got %d (%s)", wWrong.Code, wWrong.Body.String())
+	}
+	if wStillValid := do(t, srv, "GET", "/api/profile", token, nil); wStillValid.Code != http.StatusOK {
+		t.Fatalf("token should remain valid after failed password change, got %d", wStillValid.Code)
+	}
+
+	// 2. POST /api/profile/revoke-sessions must revoke all sessions immediately (token_version++ & active_session_id="").
+	wRevoke := do(t, srv, "POST", "/api/profile/revoke-sessions", token, nil)
+	if wRevoke.Code != http.StatusOK {
+		t.Fatalf("revoke sessions: want 200, got %d (%s)", wRevoke.Code, wRevoke.Body.String())
+	}
+	wAfterRevoke := do(t, srv, "GET", "/api/profile", token, nil)
+	if wAfterRevoke.Code != http.StatusUnauthorized || parseJSON(t, wAfterRevoke)["code"] != "AUTH_SESSION_REVOKED" {
+		t.Fatalf("token after revoke-sessions: want 401 AUTH_SESSION_REVOKED, got %d (%s)", wAfterRevoke.Code, wAfterRevoke.Body.String())
+	}
+
+	// 3. Re-login and change password with the valid current_password -> succeeds and revokes token.
+	token2 := loginUser(t, srv, "student@test.com", "123456")
+	wOK := do(t, srv, "PUT", "/api/profile", token2, gin.H{
+		"current_password": "123456",
+		"password":         "verifiedNewPass123",
+	})
+	if wOK.Code != http.StatusOK {
+		t.Fatalf("valid current_password change: want 200, got %d (%s)", wOK.Code, wOK.Body.String())
+	}
+	wAfterChange := do(t, srv, "GET", "/api/profile", token2, nil)
+	if wAfterChange.Code != http.StatusUnauthorized || parseJSON(t, wAfterChange)["code"] != "AUTH_SESSION_REVOKED" {
+		t.Fatalf("token2 after password change: want 401 AUTH_SESSION_REVOKED, got %d (%s)", wAfterChange.Code, wAfterChange.Body.String())
+	}
+	// Can log in with the new password.
+	_ = loginUser(t, srv, "student@test.com", "verifiedNewPass123")
+}
+
+func TestAppealResolve_AtomicScoreAdjustment_ValidationAndAuditLog(t *testing.T) {
+	srv := setupTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+	studentToken := loginUser(t, srv, "student@test.com", "123456")
+
+	now := time.Now()
+	wCreate := do(t, srv, "POST", "/api/teacher/exams", teacherToken, gin.H{
+		"title":      "Appeal Score Adjustment Exam",
+		"duration":   30,
+		"start_time": now.Add(-20 * time.Minute),
+		"end_time":   now.Add(2 * time.Hour),
+	})
+	if wCreate.Code != http.StatusCreated {
+		t.Fatalf("create exam: want 201, got %d (%s)", wCreate.Code, wCreate.Body.String())
+	}
+	examID := uint(parseJSON(t, wCreate)["exam"].(map[string]interface{})["id"].(float64))
+
+	wAddQ := do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions", examID), teacherToken, gin.H{
+		"questions": []gin.H{
+			{"prompt": "Q1", "option_a": "A1", "option_b": "B1", "option_c": "C1", "option_d": "D1", "correct_option": "A", "points": 2.5},
+			{"prompt": "Q2", "option_a": "A2", "option_b": "B2", "option_c": "C2", "option_d": "D2", "correct_option": "B", "points": 2.5},
+		},
+	})
+	if wAddQ.Code != http.StatusCreated {
+		t.Fatalf("add questions: want 201, got %d (%s)", wAddQ.Code, wAddQ.Body.String())
+	}
+	if wPub := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/exams/%d/publish", examID), teacherToken, nil); wPub.Code != http.StatusOK {
+		t.Fatalf("publish exam: want 200, got %d (%s)", wPub.Code, wPub.Body.String())
+	}
+
+	wStart := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examID), studentToken, gin.H{"confirmed": true})
+	if wStart.Code != http.StatusOK {
+		t.Fatalf("start exam: want 200, got %d (%s)", wStart.Code, wStart.Body.String())
+	}
+	attemptID := uint(parseJSON(t, wStart)["attempt"].(map[string]interface{})["id"].(float64))
+	if wSub := do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/submit", attemptID), studentToken, gin.H{"answers": []gin.H{}}); wSub.Code != http.StatusOK {
+		t.Fatalf("submit exam: want 200, got %d (%s)", wSub.Code, wSub.Body.String())
+	}
+
+	// Move exam end_time to the past so student can appeal.
+	testDB.Model(&models.Exam{}).Where("id = ?", examID).Update("end_time", now.Add(-5*time.Minute))
+
+	wAppeal := do(t, srv, "POST", "/api/student/appeals", studentToken, gin.H{
+		"submission_id": attemptID,
+		"title":         "Đề nghị xem lại câu 1 và câu 2",
+		"content":       "Em nghi ngờ đáp án câu 1 và câu 2 bị lỗi đề thi, nhờ thầy cô xem lại.",
+	})
+	if wAppeal.Code != http.StatusCreated {
+		t.Fatalf("create appeal: want 201, got %d (%s)", wAppeal.Code, wAppeal.Body.String())
+	}
+	appealID := uint(parseJSON(t, wAppeal)["appeal"].(map[string]interface{})["id"].(float64))
+
+	// 1. Score exceeding max_points (5.0) must fail with 422 SCORE_EXCEEDS_MAX_POINTS and keep appeal PENDING.
+	wOver := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/appeals/%d/resolve", appealID), teacherToken, gin.H{
+		"response":  "Thử cộng quá tổng điểm",
+		"new_score": 8.0,
+	})
+	if wOver.Code != http.StatusUnprocessableEntity || parseJSON(t, wOver)["code"] != "SCORE_EXCEEDS_MAX_POINTS" {
+		t.Fatalf("over-max resolve: want 422 SCORE_EXCEEDS_MAX_POINTS, got %d (%s)", wOver.Code, wOver.Body.String())
+	}
+
+	// 2. Valid new_score atomically resolves appeal, updates ExamAttempt.Score + TeacherNote, and writes RESOLVE_APPEAL audit log.
+	wResolve := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/appeals/%d/resolve", appealID), teacherToken, gin.H{
+		"response":  "Đã xác nhận lỗi đáp án câu 1 và cộng lại 4.5 điểm.",
+		"new_score": 4.5,
+	})
+	if wResolve.Code != http.StatusOK {
+		t.Fatalf("resolve appeal with score: want 200, got %d (%s)", wResolve.Code, wResolve.Body.String())
+	}
+	resolvedAppeal := parseJSON(t, wResolve)["appeal"].(map[string]interface{})
+	if resolvedAppeal["status"] != models.AppealStatusResolved {
+		t.Fatalf("expected RESOLVED status, got %v", resolvedAppeal["status"])
+	}
+	if resolvedAppeal["old_score"].(float64) != 0 || resolvedAppeal["new_score"].(float64) != 4.5 {
+		t.Fatalf("expected old_score=0 new_score=4.5, got old=%v new=%v", resolvedAppeal["old_score"], resolvedAppeal["new_score"])
+	}
+
+	var updatedAttempt models.ExamAttempt
+	if err := testDB.First(&updatedAttempt, attemptID).Error; err != nil {
+		t.Fatalf("load updated attempt: %v", err)
+	}
+	if updatedAttempt.Score != 4.5 {
+		t.Fatalf("expected ExamAttempt.Score=4.5, got %.2f", updatedAttempt.Score)
+	}
+	if !strings.Contains(updatedAttempt.TeacherNote, "Phúc khảo") {
+		t.Fatalf("expected ExamAttempt.TeacherNote to mention appeal adjustment, got %q", updatedAttempt.TeacherNote)
+	}
+
+	var logCount int64
+	testDB.Model(&models.AuditLog{}).Where("action = ? AND target_id = ?", "RESOLVE_APPEAL", attemptID).Count(&logCount)
+	if logCount != 1 {
+		t.Fatalf("expected 1 RESOLVE_APPEAL audit log, got %d", logCount)
+	}
+}
+
+func TestExamAccessPassword_HiddenFromStudent_VerifiedOnStart_AndViolationAuditLog(t *testing.T) {
+	srv := setupTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+	studentToken := loginUser(t, srv, "student@test.com", "123456")
+
+	now := time.Now()
+	const secretPwd = "CMC-ROOM-2026"
+	wCreate := do(t, srv, "POST", "/api/teacher/exams", teacherToken, gin.H{
+		"title":           "Password Protected Exam",
+		"duration":        45,
+		"start_time":      now.Add(-15 * time.Minute),
+		"end_time":        now.Add(2 * time.Hour),
+		"access_password": secretPwd,
+	})
+	if wCreate.Code != http.StatusCreated {
+		t.Fatalf("create password exam: want 201, got %d (%s)", wCreate.Code, wCreate.Body.String())
+	}
+	createdExam := parseJSON(t, wCreate)["exam"].(map[string]interface{})
+	examID := uint(createdExam["id"].(float64))
+	examCode := createdExam["exam_code"].(string)
+	if createdExam["requires_password"] != true || createdExam["access_password"] != secretPwd {
+		t.Fatalf("teacher create response should include requires_password=true and access_password, got %+v", createdExam)
+	}
+
+	do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions", examID), teacherToken, gin.H{
+		"questions": []gin.H{
+			{"prompt": "Secret Q1", "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "correct_option": "A", "points": 2},
+		},
+	})
+	if wPub := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/exams/%d/publish", examID), teacherToken, nil); wPub.Code != http.StatusOK {
+		t.Fatalf("publish exam: want 200, got %d", wPub.Code)
+	}
+
+	// 1. Student lookup must show requires_password=true and NEVER leak the secret password.
+	wLookup := do(t, srv, "GET", "/api/student/exams/lookup?code="+examCode, studentToken, nil)
+	if wLookup.Code != http.StatusOK {
+		t.Fatalf("lookup exam: want 200, got %d (%s)", wLookup.Code, wLookup.Body.String())
+	}
+	if strings.Contains(wLookup.Body.String(), secretPwd) {
+		t.Fatalf("student lookup response leaked access_password: %s", wLookup.Body.String())
+	}
+	lookupExam := parseJSON(t, wLookup)["exam"].(map[string]interface{})
+	if lookupExam["requires_password"] != true {
+		t.Fatalf("expected requires_password=true in student lookup, got %+v", lookupExam)
+	}
+	if _, leaked := lookupExam["access_password"]; leaked {
+		t.Fatalf("access_password key must not be present in student lookup response")
+	}
+
+	// 2. Starting with missing or wrong password returns 403 EXAM_INVALID_PASSWORD.
+	wWrong := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examID), studentToken, gin.H{
+		"confirmed":       true,
+		"access_password": "WRONG-PASSWORD",
+	})
+	if wWrong.Code != http.StatusForbidden || parseJSON(t, wWrong)["code"] != "EXAM_INVALID_PASSWORD" {
+		t.Fatalf("wrong password start: want 403 EXAM_INVALID_PASSWORD, got %d (%s)", wWrong.Code, wWrong.Body.String())
+	}
+
+	// 3. Starting with the right password succeeds.
+	wStart := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examID), studentToken, gin.H{
+		"confirmed":       true,
+		"access_password": secretPwd,
+	})
+	if wStart.Code != http.StatusOK {
+		t.Fatalf("valid password start: want 200, got %d (%s)", wStart.Code, wStart.Body.String())
+	}
+	attemptID := uint(parseJSON(t, wStart)["attempt"].(map[string]interface{})["id"].(float64))
+
+	// 4. Resuming (F5) without re-sending password succeeds seamlessly.
+	wResume := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examID), studentToken, gin.H{})
+	if wResume.Code != http.StatusOK {
+		t.Fatalf("resume without password: want 200, got %d (%s)", wResume.Code, wResume.Body.String())
+	}
+	if uint(parseJSON(t, wResume)["attempt"].(map[string]interface{})["id"].(float64)) != attemptID {
+		t.Fatalf("resume returned different attempt ID")
+	}
+
+	// 5. Recording a violation persists EXAM_VIOLATION audit log with the exact reason.
+	wViol := do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/violation", attemptID), studentToken, gin.H{
+		"reason": "fullscreen_exit",
+	})
+	if wViol.Code != http.StatusOK {
+		t.Fatalf("record violation: want 200, got %d (%s)", wViol.Code, wViol.Body.String())
+	}
+	var violLog models.AuditLog
+	if err := testDB.Where("action = ? AND target_id = ?", "EXAM_VIOLATION", attemptID).First(&violLog).Error; err != nil {
+		t.Fatalf("expected EXAM_VIOLATION audit log, err=%v", err)
+	}
+	if !strings.Contains(violLog.Details, "fullscreen_exit") {
+		t.Fatalf("expected violation audit log details to include reason 'fullscreen_exit', got %q", violLog.Details)
+	}
+}
+
+func TestUserAcademicProfile_AndClassroomControlsAndAnnouncements(t *testing.T) {
+	srv := setupTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+	studentToken := loginUser(t, srv, "student@test.com", "123456")
+	student2Token := loginUser(t, srv, "student2@test.com", "123456")
+
+	// 1. User academic profile fields (department, major, cohort) persist & filter cleanly in directory.
+	wProf := do(t, srv, "PUT", "/api/profile", studentToken, gin.H{
+		"department": "Khoa Công nghệ thông tin",
+		"major":      "An toàn thông tin (CyberSec)",
+		"cohort":     "K69",
+	})
+	if wProf.Code != http.StatusOK {
+		t.Fatalf("update profile academic fields: want 200, got %d (%s)", wProf.Code, wProf.Body.String())
+	}
+	profUser := parseJSON(t, wProf)["user"].(map[string]interface{})
+	if profUser["major"] != "An toàn thông tin (CyberSec)" || profUser["cohort"] != "K69" {
+		t.Fatalf("expected major/cohort persisted, got %+v", profUser)
+	}
+	wDir := do(t, srv, "GET", "/api/users/directory?cohort=K69", teacherToken, nil)
+	if wDir.Code != http.StatusOK {
+		t.Fatalf("directory filter by cohort: want 200, got %d (%s)", wDir.Code, wDir.Body.String())
+	}
+	dirUsers := parseJSON(t, wDir)["users"].([]interface{})
+	if len(dirUsers) != 1 || dirUsers[0].(map[string]interface{})["email"] != "student@test.com" {
+		t.Fatalf("expected exactly student@test.com for cohort K69, got %+v", dirUsers)
+	}
+
+	// 2. Teacher creates a class with require_approval=true and an exam inside it.
+	wCls := do(t, srv, "POST", "/api/teacher/classes", teacherToken, gin.H{
+		"name":             "CyberSec Lab K69",
+		"description":      "Restricted lab class",
+		"require_approval": true,
+	})
+	if wCls.Code != http.StatusCreated {
+		t.Fatalf("create approval class: want 201, got %d (%s)", wCls.Code, wCls.Body.String())
+	}
+	cls := parseJSON(t, wCls)["class"].(map[string]interface{})
+	classID := uint(cls["id"].(float64))
+	classCode := cls["code"].(string)
+
+	now := time.Now()
+	wExam := do(t, srv, "POST", "/api/teacher/exams", teacherToken, gin.H{
+		"title":        "Lab Exam",
+		"duration":     20,
+		"start_time":   now.Add(-10 * time.Minute),
+		"end_time":     now.Add(2 * time.Hour),
+		"classroom_id": classID,
+	})
+	examID := uint(parseJSON(t, wExam)["exam"].(map[string]interface{})["id"].(float64))
+	do(t, srv, "POST", fmt.Sprintf("/api/teacher/exams/%d/questions", examID), teacherToken, gin.H{
+		"questions": []gin.H{
+			{"prompt": "Q1", "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "correct_option": "A", "points": 2},
+		},
+	})
+	do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/exams/%d/publish", examID), teacherToken, nil)
+
+	// 3. Student 1 joins -> status is pending; cannot open class detail or start class exam yet.
+	wJoin1 := do(t, srv, "POST", "/api/student/classes/join", studentToken, gin.H{"code": classCode})
+	if wJoin1.Code != http.StatusOK || parseJSON(t, wJoin1)["membership_status"] != models.MemberStatusPending {
+		t.Fatalf("pending join: want 200 membership_status=pending, got %d (%s)", wJoin1.Code, wJoin1.Body.String())
+	}
+	wDetailPending := do(t, srv, "GET", fmt.Sprintf("/api/classes/%d", classID), studentToken, nil)
+	if wDetailPending.Code != http.StatusForbidden {
+		t.Fatalf("pending member viewing class detail: want 403, got %d", wDetailPending.Code)
+	}
+	wStartPending := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examID), studentToken, gin.H{"confirmed": true})
+	if wStartPending.Code != http.StatusForbidden {
+		t.Fatalf("pending member starting class exam: want 403, got %d (%s)", wStartPending.Code, wStartPending.Body.String())
+	}
+
+	// 4. Teacher locks enrollment -> Student 2 is blocked with 403 CLASSROOM_ENROLLMENT_LOCKED.
+	wLock := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/classes/%d", classID), teacherToken, gin.H{"is_enrollment_locked": true})
+	if wLock.Code != http.StatusOK {
+		t.Fatalf("lock enrollment: want 200, got %d", wLock.Code)
+	}
+	wJoinLocked := do(t, srv, "POST", "/api/student/classes/join", student2Token, gin.H{"code": classCode})
+	if wJoinLocked.Code != http.StatusForbidden || parseJSON(t, wJoinLocked)["code"] != "CLASSROOM_ENROLLMENT_LOCKED" {
+		t.Fatalf("join locked class: want 403 CLASSROOM_ENROLLMENT_LOCKED, got %d (%s)", wJoinLocked.Code, wJoinLocked.Body.String())
+	}
+
+	// 5. Teacher rotates class code -> old code returns 404 even after unlocking.
+	do(t, srv, "PUT", fmt.Sprintf("/api/teacher/classes/%d", classID), teacherToken, gin.H{"is_enrollment_locked": false})
+	wRotate := do(t, srv, "POST", fmt.Sprintf("/api/teacher/classes/%d/rotate-code", classID), teacherToken, nil)
+	if wRotate.Code != http.StatusOK {
+		t.Fatalf("rotate code: want 200, got %d (%s)", wRotate.Code, wRotate.Body.String())
+	}
+	newCode := parseJSON(t, wRotate)["class"].(map[string]interface{})["code"].(string)
+	if newCode == classCode {
+		t.Fatalf("expected rotated code to differ from old code %q", classCode)
+	}
+	wOldCode := do(t, srv, "POST", "/api/student/classes/join", student2Token, gin.H{"code": classCode})
+	if wOldCode.Code != http.StatusNotFound {
+		t.Fatalf("joining with old rotated code: want 404, got %d", wOldCode.Code)
+	}
+
+	// 6. Teacher approves Student 1 -> Student 1 can now view class detail & start class exam.
+	var stu1 models.User
+	testDB.Where("email = ?", "student@test.com").First(&stu1)
+	wApprove := do(t, srv, "PATCH", fmt.Sprintf("/api/teacher/classes/%d/members/%d/approve", classID, stu1.ID), teacherToken, nil)
+	if wApprove.Code != http.StatusOK {
+		t.Fatalf("approve student1: want 200, got %d (%s)", wApprove.Code, wApprove.Body.String())
+	}
+	if wDetailOK := do(t, srv, "GET", fmt.Sprintf("/api/classes/%d", classID), studentToken, nil); wDetailOK.Code != http.StatusOK {
+		t.Fatalf("approved student viewing class detail: want 200, got %d", wDetailOK.Code)
+	}
+	if wStartOK := do(t, srv, "POST", fmt.Sprintf("/api/student/exams/%d/start", examID), studentToken, gin.H{"confirmed": true}); wStartOK.Code != http.StatusOK {
+		t.Fatalf("approved student starting class exam: want 200, got %d (%s)", wStartOK.Code, wStartOK.Body.String())
+	}
+
+	// 7. Class announcements: rejects unsafe javascript: URL, creates valid announcement, notifies approved student.
+	wBadAnn := do(t, srv, "POST", fmt.Sprintf("/api/teacher/classes/%d/announcements", classID), teacherToken, gin.H{
+		"title":          "Bad Link",
+		"content":        "Should reject javascript URL",
+		"attachment_url": "javascript:alert(1)",
+	})
+	if wBadAnn.Code != http.StatusBadRequest || parseJSON(t, wBadAnn)["code"] != "CLASSROOM_INVALID_ATTACHMENT_URL" {
+		t.Fatalf("unsafe attachment_url: want 400 CLASSROOM_INVALID_ATTACHMENT_URL, got %d (%s)", wBadAnn.Code, wBadAnn.Body.String())
+	}
+
+	wAnn := do(t, srv, "POST", fmt.Sprintf("/api/teacher/classes/%d/announcements", classID), teacherToken, gin.H{
+		"title":          "Nhắc lịch thi Lab",
+		"content":        "Các em chuẩn bị máy tính trước 15 phút.",
+		"attachment_url": "https://cmcu.edu.vn/syllabus",
+		"is_pinned":      true,
+	})
+	if wAnn.Code != http.StatusCreated {
+		t.Fatalf("create announcement: want 201, got %d (%s)", wAnn.Code, wAnn.Body.String())
+	}
+	annID := uint(parseJSON(t, wAnn)["announcement"].(map[string]interface{})["id"].(float64))
+
+	// Student 1 receives the announcement notification.
+	var notifCount int64
+	testDB.Model(&models.Notification{}).Where("user_id = ? AND message = ?", stu1.ID, "Nhắc lịch thi Lab").Count(&notifCount)
+	if notifCount != 1 {
+		t.Fatalf("expected 1 announcement notification for approved student, got %d", notifCount)
+	}
+
+	// Update and delete announcement work cleanly.
+	if wUpdAnn := do(t, srv, "PUT", fmt.Sprintf("/api/teacher/classes/%d/announcements/%d", classID, annID), teacherToken, gin.H{"is_pinned": false}); wUpdAnn.Code != http.StatusOK {
+		t.Fatalf("update announcement: want 200, got %d", wUpdAnn.Code)
+	}
+	if wDelAnn := do(t, srv, "DELETE", fmt.Sprintf("/api/teacher/classes/%d/announcements/%d", classID, annID), teacherToken, nil); wDelAnn.Code != http.StatusOK {
+		t.Fatalf("delete announcement: want 200, got %d", wDelAnn.Code)
+	}
+}

@@ -29,6 +29,8 @@ func toUserProfileResponse(user *models.User) dto.UserProfileResponse {
 		AvatarURL:   user.AvatarURL,
 		Bio:         user.Bio,
 		Department:  user.Department,
+		Major:       user.Major,
+		Cohort:      user.Cohort,
 		StudentCode: user.StudentCode,
 		CreatedAt:   &createdAt,
 	}
@@ -97,6 +99,33 @@ func (h *UserHandler) UpdateProfile(c *gin.Context) {
 	response.OK(c, dto.UserProfileEnvelope{
 		Message: response.T(c, "msg.user.profile_updated"),
 		User:    toUserProfileResponse(user),
+	})
+}
+
+// RevokeSessions godoc
+// @Summary Đăng xuất tài khoản khỏi toàn bộ thiết bị
+// @Tags Profile & Directory
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} dto.MessageResponse
+// @Failure 401 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/profile/revoke-sessions [post]
+func (h *UserHandler) RevokeSessions(c *gin.Context) {
+	userIDVal, exists := c.Get("user_id")
+	if !exists {
+		response.FromError(c, apperror.ErrUnauthorized)
+		return
+	}
+	userID := userIDVal.(uint)
+
+	if err := h.userService.RevokeAllSessions(c.Request.Context(), userID); err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.OK(c, dto.MessageResponse{
+		Message: response.T(c, "msg.user.sessions_revoked"),
 	})
 }
 

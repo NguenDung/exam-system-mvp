@@ -35,6 +35,8 @@ type UserProfileResponse struct {
 	AvatarURL   string     `json:"avatar_url"`
 	Bio         string     `json:"bio"`
 	Department  string     `json:"department"`
+	Major       string     `json:"major"`
+	Cohort      string     `json:"cohort"`
 	StudentCode string     `json:"student_code"`
 	CreatedAt   *time.Time `json:"created_at,omitempty"`
 }

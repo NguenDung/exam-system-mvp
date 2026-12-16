@@ -56,6 +56,7 @@ func clearConfigEnv(t *testing.T) {
 		"LOG_FILE_PATH",
 		"LOG_MAX_SIZE_MB",
 		"LOG_MAX_BACKUPS",
+		"LOG_TO_STDOUT",
 	}
 	for _, k := range keys {
 		t.Setenv(k, "")
@@ -90,7 +91,7 @@ func TestLoadFromEnv_Defaults(t *testing.T) {
 	if cfg.Worker.AutoSubmitInterval != 5*time.Second {
 		t.Errorf("Worker.AutoSubmitInterval = %v, want 5s", cfg.Worker.AutoSubmitInterval)
 	}
-	if cfg.Log.Level != "info" || cfg.Log.Format != "json" {
+	if cfg.Log.Level != "info" || cfg.Log.Format != "json" || cfg.Log.ToStdout {
 		t.Errorf("unexpected Log defaults: %+v", cfg.Log)
 	}
 }
@@ -235,6 +236,7 @@ func TestConfig_Validate_AndNewFields(t *testing.T) {
 	t.Setenv("LOG_FILE_PATH", "logs/prod.log")
 	t.Setenv("LOG_MAX_SIZE_MB", "20")
 	t.Setenv("LOG_MAX_BACKUPS", "7")
+	t.Setenv("LOG_TO_STDOUT", "true")
 	t.Setenv("TRUSTED_PROXIES", "127.0.0.1,10.0.0.0/8")
 
 	prodValid := LoadFromEnv()
@@ -253,7 +255,7 @@ func TestConfig_Validate_AndNewFields(t *testing.T) {
 	if prodValid.Exam.SaveGracePeriod != 10*time.Second || prodValid.Exam.MaxViolations != 5 || prodValid.Exam.AppealWindow != 7*24*time.Hour {
 		t.Errorf("unexpected custom Exam config: %+v", prodValid.Exam)
 	}
-	if prodValid.Log.FilePath != "logs/prod.log" || prodValid.Log.MaxSizeMB != 20 || prodValid.Log.MaxBackups != 7 {
+	if prodValid.Log.FilePath != "logs/prod.log" || prodValid.Log.MaxSizeMB != 20 || prodValid.Log.MaxBackups != 7 || !prodValid.Log.ToStdout {
 		t.Errorf("unexpected custom Log config: %+v", prodValid.Log)
 	}
 	if prodValid.Database.BusyTimeoutMs != 8000 || prodValid.Database.MaxOpenConns != 40 || prodValid.Database.MaxIdleConns != 10 {

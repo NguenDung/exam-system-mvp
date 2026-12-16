@@ -81,7 +81,7 @@ export const CMC_PROFILE_COVERS = [
     label: 'AI University',
     labelEn: 'AI University',
     image: '/brand/cmc-ai-banner.jpg',
-    position: 'object-center',
+    position: 'object-[50%_28%]',
     badge: 'CMC · AI University',
     gradient: 'from-[#00163A]/85 via-[#003F8C]/35 to-transparent',
   },

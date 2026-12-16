@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"strings"
@@ -104,7 +105,7 @@ type ExamRepository interface {
 	DeleteQuestionBankItem(ctx context.Context, teacherID, itemID uint) error
 	SaveExamQuestionsToBankAtomic(ctx context.Context, teacherID, examID uint, questionIDs []uint, category, difficulty string) ([]models.QuestionBankItem, error)
 
-	StartAttemptAtomic(ctx context.Context, examID, studentID uint, confirmed bool, now time.Time) (*models.ExamAttempt, *models.Exam, bool, error)
+	StartAttemptAtomic(ctx context.Context, examID, studentID uint, confirmed bool, accessPassword string, now time.Time) (*models.ExamAttempt, *models.Exam, bool, error)
 	FindAttemptByID(ctx context.Context, id uint) (*models.ExamAttempt, error)
 	FindAttemptByExamAndUser(ctx context.Context, examID, userID uint) (*models.ExamAttempt, error)
 	FindAttemptsByExamIDsAndUser(ctx context.Context, examIDs []uint, userID uint) (map[uint]models.ExamAttempt, error)
@@ -121,7 +122,7 @@ type ExamRepository interface {
 	ResetAttemptAtomic(ctx context.Context, teacherID, attemptID uint) (studentID uint, examTitle string, err error)
 
 	SaveAnswersAtomic(ctx context.Context, attemptID, studentID uint, answers []models.AttemptAnswer, gracePeriod time.Duration) error
-	RecordViolationAtomic(ctx context.Context, attemptID, studentID uint, maxViolations int) (attempt *models.ExamAttempt, autoSubmitted bool, err error)
+	RecordViolationAtomic(ctx context.Context, attemptID, studentID uint, maxViolations int, reason string) (attempt *models.ExamAttempt, autoSubmitted bool, err error)
 	SubmitAttemptAtomic(ctx context.Context, attemptID, studentID uint, answers []models.AttemptAnswer, gracePeriod time.Duration) (*SubmitAttemptOutcome, error)
 	GradeAttemptAtomic(ctx context.Context, attemptID uint) (attempt *models.ExamAttempt, graded bool, err error)
 	GetAttemptAnswers(ctx context.Context, attemptID uint) ([]models.AttemptAnswer, error)
@@ -1203,6 +1204,7 @@ func (r *gormExamRepository) StartAttemptAtomic(
 	ctx context.Context,
 	examID, studentID uint,
 	confirmed bool,
+	accessPassword string,
 	now time.Time,
 ) (*models.ExamAttempt, *models.Exam, bool, error) {
 	var (
@@ -1231,7 +1233,7 @@ func (r *gormExamRepository) StartAttemptAtomic(
 		if exam.ClassroomID != nil {
 			var memberCount int64
 			if err := tx.Model(&models.ClassroomMember{}).
-				Where("classroom_id = ? AND student_id = ?", *exam.ClassroomID, studentID).
+				Where("classroom_id = ? AND student_id = ? AND status = ?", *exam.ClassroomID, studentID, models.MemberStatusApproved).
 				Count(&memberCount).Error; err != nil {
 				return err
 			}
@@ -1250,6 +1252,14 @@ func (r *gormExamRepository) StartAttemptAtomic(
 
 		if !confirmed {
 			return apperror.ErrParticipationNotConfirmed
+		}
+
+		expectedPwd := strings.TrimSpace(exam.AccessPassword)
+		if expectedPwd != "" {
+			providedPwd := strings.TrimSpace(accessPassword)
+			if subtle.ConstantTimeCompare([]byte(providedPwd), []byte(expectedPwd)) != 1 {
+				return apperror.ErrInvalidExamPassword
+			}
 		}
 
 		newAttempt := models.ExamAttempt{
@@ -1669,11 +1679,20 @@ func (r *gormExamRepository) RecordViolationAtomic(
 	ctx context.Context,
 	attemptID, studentID uint,
 	maxViolations int,
+	reason string,
 ) (*models.ExamAttempt, bool, error) {
 	var (
 		attempt       models.ExamAttempt
 		autoSubmitted bool
 	)
+
+	cleanReason := strings.TrimSpace(reason)
+	if cleanReason == "" {
+		cleanReason = "unknown"
+	}
+	if runes := []rune(cleanReason); len(runes) > 120 {
+		cleanReason = string(runes[:120])
+	}
 
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Atomic in-DB increment gated on status='in_progress' prevents lost updates
@@ -1702,8 +1721,18 @@ func (r *gormExamRepository) RecordViolationAtomic(
 			return err
 		}
 
+		now := time.Now()
+		if err := tx.Create(&models.AuditLog{
+			ActorID:   studentID,
+			Action:    "EXAM_VIOLATION",
+			TargetID:  attemptID,
+			Details:   fmt.Sprintf("Vi phạm phòng thi lần %d/%d (lý do: %s)", attempt.ViolationCount, maxViolations, cleanReason),
+			CreatedAt: now,
+		}).Error; err != nil {
+			return err
+		}
+
 		if attempt.ViolationCount >= maxViolations {
-			now := time.Now()
 			if err := gradeClaimedAttemptInTx(tx, &attempt, now); err != nil {
 				return err
 			}
@@ -1711,7 +1740,7 @@ func (r *gormExamRepository) RecordViolationAtomic(
 				ActorID:   studentID,
 				Action:    "CHEATING_VIOLATION_AUTO_SUBMIT",
 				TargetID:  attemptID,
-				Details:   fmt.Sprintf("Tự động thu bài attempt #%d do vi phạm quy chế phòng thi %d lần", attemptID, attempt.ViolationCount),
+				Details:   fmt.Sprintf("Tự động thu bài attempt #%d do vi phạm quy chế phòng thi %d lần (lý do cuối: %s)", attemptID, attempt.ViolationCount, cleanReason),
 				CreatedAt: now,
 			}).Error; err != nil {
 				return err

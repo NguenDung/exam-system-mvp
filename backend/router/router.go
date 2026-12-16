@@ -132,10 +132,17 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		teacher.PATCH("/users/:id/role", h.User.TeacherUpdateUserRole)
 		teacher.POST("/classes", h.Classroom.TeacherCreateClass)
 		teacher.PUT("/classes/:id", h.Classroom.TeacherUpdateClass)
+		teacher.POST("/classes/:id/rotate-code", h.Classroom.TeacherRotateClassCode)
 		teacher.DELETE("/classes/:id", h.Classroom.TeacherDeleteClass)
 		teacher.POST("/classes/:id/members", h.Classroom.TeacherAddClassMember)
+		teacher.POST("/classes/:id/members/approve-all", h.Classroom.TeacherApproveAllClassMembers)
+		teacher.PATCH("/classes/:id/members/:studentId/approve", h.Classroom.TeacherApproveClassMember)
+		teacher.DELETE("/classes/:id/members/:studentId/reject", h.Classroom.TeacherRejectClassMember)
 		teacher.DELETE("/classes/:id/members/:studentId", h.Classroom.TeacherRemoveClassMember)
 		teacher.GET("/classes/:id/gradebook", h.Classroom.TeacherGetClassGradebook)
+		teacher.POST("/classes/:id/announcements", h.Classroom.TeacherCreateAnnouncement)
+		teacher.PUT("/classes/:id/announcements/:announcementId", h.Classroom.TeacherUpdateAnnouncement)
+		teacher.DELETE("/classes/:id/announcements/:announcementId", h.Classroom.TeacherDeleteAnnouncement)
 	}
 
 	student := api.Group("/student")
@@ -160,9 +167,11 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 	{
 		common.GET("/profile", h.User.GetProfile)
 		common.PUT("/profile", h.User.UpdateProfile)
+		common.POST("/profile/revoke-sessions", h.User.RevokeSessions)
 		common.GET("/users/directory", h.User.GetDirectory)
 		common.GET("/classes", h.Classroom.ListClasses)
 		common.GET("/classes/:id", h.Classroom.GetClassDetail)
+		common.GET("/classes/:id/announcements", h.Classroom.ListClassAnnouncements)
 		common.GET("/exams/schedule", h.ExamTaking.GetExamSchedule)
 	}
 

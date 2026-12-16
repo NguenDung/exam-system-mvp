@@ -496,7 +496,9 @@ function AuditLogModal({ onClose }) {
                       COPY_QUESTIONS: { label: tr('Chép câu hỏi', 'Copy Questions'), cls: 'bg-cyan-100 text-cyan-800' },
                       DELETE_EXAM: { label: tr('Xóa đề thi', 'Delete Exam'), cls: 'bg-rose-100 text-rose-800' },
                       STUDENT_SUBMIT_EXAM: { label: tr('SV nộp bài', 'Student Submit'), cls: 'bg-emerald-100 text-emerald-800' },
+                      EXAM_VIOLATION: { label: tr('Vi phạm phòng thi', 'Exam Violation'), cls: 'bg-amber-100 text-amber-800' },
                       CHEATING_VIOLATION_AUTO_SUBMIT: { label: tr('Thu bài vi phạm', 'Violation Submit'), cls: 'bg-red-100 text-red-800' },
+                      RESOLVE_APPEAL: { label: tr('Chấp thuận phúc khảo', 'Appeal Approved'), cls: 'bg-emerald-100 text-emerald-800' },
                     };
                     const badge = actionMap[log.action] || { label: log.action, cls: 'bg-slate-100 text-slate-800' };
                     return (
@@ -579,6 +581,7 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
     end_time: toLocalDatetimeInputValue(exam.end_time),
     is_published: exam.status === 'published',
     classroom_id: exam.classroom_id || '',
+    access_password: exam.access_password || '',
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -630,6 +633,12 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
       const prevClassId = exam.classroom_id || 0;
       if (nextClassId !== prevClassId) {
         payload.classroom_id = nextClassId;
+      }
+
+      const nextPwd = form.access_password.trim();
+      const prevPwd = (exam.access_password || '').trim();
+      if (nextPwd !== prevPwd) {
+        payload.access_password = nextPwd;
       }
 
       const { data } = await teacherAPI.updateExam(exam.id, payload);
@@ -735,6 +744,19 @@ function EditExamModal({ exam, classes, onClose, onUpdated, onRequestClone }) {
                 required
               />
             </div>
+          </div>
+          <div>
+            <label className="label">{tr('Mật khẩu phòng thi (tùy chọn)', 'Exam Room Password (optional)')}</label>
+            <input
+              name="access_password"
+              type="text"
+              maxLength={50}
+              value={form.access_password}
+              onChange={handleChange}
+              disabled={isEditLocked}
+              placeholder={tr('Để trống nếu không đặt / muốn gỡ mật khẩu', 'Leave empty for no password')}
+              className="input font-mono disabled:opacity-60 disabled:cursor-not-allowed"
+            />
           </div>
           <div className="flex items-center gap-2 pt-1">
             <input
@@ -1172,6 +1194,11 @@ export default function TeacherExamDetailPage() {
                   {tr('Đang diễn ra', 'Live')}
                 </span>
               )}
+              {exam.requires_password && (
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                  {tr('Có mật khẩu phòng thi', 'Password Protected')}
+                </span>
+              )}
             </div>
             {exam.description && (
               <p className="text-slate-600 dark:text-slate-400 text-sm leading-relaxed max-w-3xl">
@@ -1401,6 +1428,32 @@ export default function TeacherExamDetailPage() {
               </div>
               <div><dt className="text-slate-500">{tr('Thời điểm mở đề', 'Opens At')}</dt><dd>{new Date(exam.start_time).toLocaleString(locale)}</dd></div>
               <div><dt className="text-slate-500">{tr('Thời điểm đóng đề', 'Closes At')}</dt><dd>{new Date(exam.end_time).toLocaleString(locale)}</dd></div>
+              <div>
+                <dt className="text-slate-500">{tr('Mật khẩu phòng thi', 'Exam Room Password')}</dt>
+                <dd className="mt-0.5 flex items-center gap-2 flex-wrap">
+                  {exam.requires_password && exam.access_password ? (
+                    <>
+                      <code className="font-mono font-bold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-2 py-0.5 rounded">
+                        {exam.access_password}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(exam.access_password).then(
+                            () => showToast(tr('Đã sao chép mật khẩu phòng thi.', 'Room password copied.')),
+                            () => showToast(tr('Không thể truy cập Clipboard.', 'Clipboard access denied.'), 'error')
+                          );
+                        }}
+                        className="text-xs font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline"
+                      >
+                        {tr('Sao chép', 'Copy')}
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-slate-500 dark:text-slate-400">{tr('Không yêu cầu mật khẩu', 'No password required')}</span>
+                  )}
+                </dd>
+              </div>
               {exam.description && (
                 <div className="sm:col-span-2"><dt className="text-slate-500">{tr('Mô tả kỳ thi', 'Exam Description')}</dt><dd className="text-slate-800 whitespace-pre-wrap">{exam.description}</dd></div>
               )}

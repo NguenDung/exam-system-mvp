@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import { useLanguage } from '../contexts/useLanguage';
 import { classroomAPI, directoryAPI } from '../api/endpoints';
@@ -17,6 +17,7 @@ export default function ClassDetailPage() {
     trRef.current = tr;
   }, [tr]);
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isTeacher = user?.role === 'teacher';
 
   const translateRank = (rank) => {
@@ -41,13 +42,36 @@ export default function ClassDetailPage() {
   const [classData, setClassData] = useState(null);
   const [teacher, setTeacher] = useState(null);
   const [members, setMembers] = useState([]);
+  const [pendingMembers, setPendingMembers] = useState([]);
+  const [announcements, setAnnouncements] = useState([]);
   const [exams, setExams] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const [activeTab, setActiveTab] = useState('members'); // 'members' | 'exams' | 'gradebook'
+  const paramTab = searchParams.get('tab');
+  const validTabSet = useMemo(
+    () => new Set(isTeacher ? ['announcements', 'members', 'exams', 'gradebook'] : ['announcements', 'members', 'exams']),
+    [isTeacher]
+  );
+  const activeTab = validTabSet.has(paramTab) ? paramTab : 'announcements';
+  const setActiveTab = (nextTab) => {
+    setSearchParams(nextTab === 'announcements' ? {} : { tab: nextTab }, { replace: true });
+  };
+
+  // Enrollment controls & approval state
+  const [togglingSetting, setTogglingSetting] = useState(false);
+  const [rotatingCode, setRotatingCode] = useState(false);
+  const [approvingId, setApprovingId] = useState(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  // Announcements Composer / Edit state
+  const [showAnnouncementForm, setShowAnnouncementForm] = useState(false);
+  const [editingAnnouncement, setEditingAnnouncement] = useState(null);
+  const [annForm, setAnnForm] = useState({ title: '', content: '', attachment_url: '', is_pinned: false });
+  const [savingAnnouncement, setSavingAnnouncement] = useState(false);
+  const [annError, setAnnError] = useState('');
 
   // Gradebook State
   const [gradebookState, setGradebookState] = useState({ classId: null, data: null, error: '' });
@@ -90,6 +114,8 @@ export default function ClassDetailPage() {
       setClassData(data.class);
       setTeacher(data.teacher);
       setMembers(data.members || []);
+      setPendingMembers(data.pending_members || []);
+      setAnnouncements(data.announcements || []);
       setExams(data.exams || []);
     } catch (err) {
       setError(err.response?.data?.error || trRef.current('Không thể tải chi tiết lớp học', 'Failed to load class details'));
@@ -215,6 +241,206 @@ export default function ClassDetailPage() {
     }
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2000);
+  };
+
+  const handleCopyInviteLink = () => {
+    if (!classData?.code) return;
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const link = `${origin}/classes?join=${encodeURIComponent(classData.code)}`;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(link).catch(() => {});
+    }
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  const handleToggleClassSetting = async (field) => {
+    if (!classData || togglingSetting) return;
+    setTogglingSetting(true);
+    setError('');
+    setSuccess('');
+    try {
+      const nextVal = !classData[field];
+      const { data } = await classroomAPI.update(id, { [field]: nextVal });
+      setClassData((prev) => ({
+        ...prev,
+        is_enrollment_locked: data.class?.is_enrollment_locked ?? prev.is_enrollment_locked,
+        require_approval: data.class?.require_approval ?? prev.require_approval,
+      }));
+      if (field === 'is_enrollment_locked') {
+        setSuccess(
+          nextVal
+            ? tr('Đã khóa ghi danh lớp học — sinh viên mới không thể tự nhập mã vào lớp.', 'Enrollment locked — new students cannot self-join.')
+            : tr('Đã mở lại ghi danh lớp học.', 'Enrollment reopened for new students.')
+        );
+      } else {
+        setSuccess(
+          nextVal
+            ? tr('Đã bật chế độ duyệt thành viên mới trước khi vào lớp.', 'Instructor approval enabled for new join requests.')
+            : tr('Đã tắt chế độ duyệt — sinh viên nhập mã sẽ vào thẳng lớp.', 'Instructor approval disabled — students can join directly.')
+        );
+      }
+    } catch (err) {
+      setError(err.response?.data?.error || tr('Không thể cập nhật thiết lập lớp học', 'Failed to update class settings'));
+    } finally {
+      setTogglingSetting(false);
+    }
+  };
+
+  const handleRotateCode = async () => {
+    if (!classData || rotatingCode) return;
+    if (
+      !window.confirm(
+        tr(
+          'Tạo mã lớp mới? Mã cũ và các link mời cũ sẽ ngay lập tức mất hiệu lực (sinh viên đã trong lớp không bị ảnh hưởng).',
+          'Generate a new class code? The old code and old invite links will stop working immediately (enrolled students are unaffected).'
+        )
+      )
+    ) {
+      return;
+    }
+    setRotatingCode(true);
+    setError('');
+    setSuccess('');
+    try {
+      const { data } = await classroomAPI.rotateCode(id);
+      if (data.class?.code) {
+        setClassData((prev) => ({ ...prev, code: data.class.code }));
+        setSuccess(tr(`Đã đổi sang mã lớp mới: ${data.class.code}`, `Rotated to new class code: ${data.class.code}`));
+      }
+    } catch (err) {
+      setError(err.response?.data?.error || tr('Không thể đổi mã lớp học', 'Failed to rotate class code'));
+    } finally {
+      setRotatingCode(false);
+    }
+  };
+
+  const handleApproveMember = async (member) => {
+    setApprovingId(member.student_id);
+    setError('');
+    setSuccess('');
+    try {
+      await classroomAPI.approveMember(id, member.student_id);
+      setSuccess(tr(`Đã duyệt sinh viên ${member.full_name} vào lớp.`, `Approved ${member.full_name} into the class.`));
+      await fetchClassDetail();
+      if (gradebookData) fetchGradebook();
+    } catch (err) {
+      setError(err.response?.data?.error || tr('Không thể duyệt yêu cầu này', 'Failed to approve request'));
+    } finally {
+      setApprovingId(null);
+    }
+  };
+
+  const handleApproveAllMembers = async () => {
+    if (pendingMembers.length === 0) return;
+    setApprovingId('all');
+    setError('');
+    setSuccess('');
+    try {
+      const { data } = await classroomAPI.approveAllMembers(id);
+      const count = data.approved_count ?? pendingMembers.length;
+      setSuccess(tr(`Đã duyệt tất cả ${count} sinh viên chờ vào lớp.`, `Approved all ${count} pending student(s).`));
+      await fetchClassDetail();
+      if (gradebookData) fetchGradebook();
+    } catch (err) {
+      setError(err.response?.data?.error || tr('Không thể duyệt toàn bộ yêu cầu', 'Failed to approve all requests'));
+    } finally {
+      setApprovingId(null);
+    }
+  };
+
+  const handleRejectMember = async (member) => {
+    setApprovingId(member.student_id);
+    setError('');
+    setSuccess('');
+    try {
+      await classroomAPI.rejectMember(id, member.student_id);
+      setSuccess(tr(`Đã từ chối yêu cầu tham gia của ${member.full_name}.`, `Rejected join request from ${member.full_name}.`));
+      setPendingMembers((prev) => prev.filter((m) => m.student_id !== member.student_id));
+    } catch (err) {
+      setError(err.response?.data?.error || tr('Không thể từ chối yêu cầu này', 'Failed to reject request'));
+    } finally {
+      setApprovingId(null);
+    }
+  };
+
+  const openNewAnnouncement = () => {
+    setEditingAnnouncement(null);
+    setAnnForm({ title: '', content: '', attachment_url: '', is_pinned: false });
+    setAnnError('');
+    setShowAnnouncementForm(true);
+  };
+
+  const openEditAnnouncement = (ann) => {
+    setEditingAnnouncement(ann);
+    setAnnForm({
+      title: ann.title || '',
+      content: ann.content || '',
+      attachment_url: ann.attachment_url || '',
+      is_pinned: Boolean(ann.is_pinned),
+    });
+    setAnnError('');
+    setShowAnnouncementForm(true);
+  };
+
+  const handleSaveAnnouncement = async (e) => {
+    e.preventDefault();
+    if (!annForm.title.trim() || !annForm.content.trim()) {
+      setAnnError(tr('Vui lòng nhập đầy đủ tiêu đề và nội dung thông báo.', 'Please enter both title and content.'));
+      return;
+    }
+    setSavingAnnouncement(true);
+    setAnnError('');
+    setError('');
+    setSuccess('');
+    try {
+      const payload = {
+        title: annForm.title.trim(),
+        content: annForm.content.trim(),
+        attachment_url: annForm.attachment_url.trim(),
+        is_pinned: Boolean(annForm.is_pinned),
+      };
+      if (editingAnnouncement) {
+        await classroomAPI.updateAnnouncement(id, editingAnnouncement.id, payload);
+        setSuccess(tr('Đã cập nhật thông báo lớp học.', 'Class announcement updated.'));
+      } else {
+        await classroomAPI.createAnnouncement(id, payload);
+        setSuccess(
+          tr(
+            'Đã đăng thông báo lớp học và gửi thông báo tới chuông của toàn bộ sinh viên trong lớp.',
+            'Announcement posted and delivered to all enrolled students.'
+          )
+        );
+      }
+      setShowAnnouncementForm(false);
+      setEditingAnnouncement(null);
+      setAnnForm({ title: '', content: '', attachment_url: '', is_pinned: false });
+      await fetchClassDetail();
+    } catch (err) {
+      setAnnError(err.response?.data?.error || tr('Không thể lưu thông báo lớp học.', 'Failed to save class announcement.'));
+    } finally {
+      setSavingAnnouncement(false);
+    }
+  };
+
+  const handleTogglePinAnnouncement = async (ann) => {
+    try {
+      await classroomAPI.updateAnnouncement(id, ann.id, { is_pinned: !ann.is_pinned });
+      await fetchClassDetail();
+    } catch (err) {
+      setError(err.response?.data?.error || tr('Không thể ghim/bỏ ghim thông báo.', 'Failed to toggle pin.'));
+    }
+  };
+
+  const handleDeleteAnnouncement = async (ann) => {
+    if (!window.confirm(tr(`Xác nhận xóa thông báo "${ann.title}"?`, `Delete announcement "${ann.title}"?`))) return;
+    try {
+      await classroomAPI.deleteAnnouncement(id, ann.id);
+      setAnnouncements((prev) => prev.filter((item) => item.id !== ann.id));
+      setSuccess(tr('Đã xóa thông báo lớp học.', 'Announcement deleted.'));
+    } catch (err) {
+      setError(err.response?.data?.error || tr('Không thể xóa thông báo.', 'Failed to delete announcement.'));
+    }
   };
 
   const memberIdSet = useMemo(() => new Set(members.map((m) => m.student_id)), [members]);
@@ -387,7 +613,7 @@ export default function ClassDetailPage() {
         <CmcBannerPattern showWatermark animated />
         <div className="relative z-10 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 border-b border-white/15 pb-4">
           <div>
-            <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="font-mono text-xs font-bold bg-white/20 backdrop-blur-md text-white border border-white/25 px-2.5 py-0.5 rounded-full">
                 {classData?.code}
               </span>
@@ -397,8 +623,37 @@ export default function ClassDetailPage() {
                 className="text-[11px] font-semibold bg-white/15 hover:bg-white/25 backdrop-blur-md text-white border border-white/20 px-2.5 py-0.5 rounded-md transition-colors"
                 title={tr('Sao chép mã lớp', 'Copy class code')}
               >
-                {copiedCode ? tr('✓ Đã chép mã lớp', '✓ Class code copied') : tr('Sao chép mã lớp', 'Copy class code')}
+                {copiedCode ? tr('✓ Đã chép mã', '✓ Code copied') : tr('Chép mã lớp', 'Copy code')}
               </button>
+              <button
+                type="button"
+                onClick={handleCopyInviteLink}
+                className="text-[11px] font-semibold bg-white/15 hover:bg-white/25 backdrop-blur-md text-white border border-white/20 px-2.5 py-0.5 rounded-md transition-colors"
+                title={tr('Sao chép link mời sinh viên bấm là vào lớp ngay', 'Copy 1-click student invite link')}
+              >
+                {copiedLink ? tr('✓ Đã chép link mời', '✓ Invite link copied') : tr('Chép link mời', 'Copy Invite Link')}
+              </button>
+              {isTeacher && (
+                <button
+                  type="button"
+                  disabled={rotatingCode}
+                  onClick={handleRotateCode}
+                  className="text-[11px] font-semibold bg-white/10 hover:bg-white/20 backdrop-blur-md text-sky-100 border border-white/20 px-2.5 py-0.5 rounded-md transition-colors disabled:opacity-50"
+                  title={tr('Tạo mã lớp ngẫu nhiên mới và vô hiệu hóa mã cũ', 'Generate a new random code and invalidate the old one')}
+                >
+                  {rotatingCode ? tr('Đang đổi...', 'Rotating...') : tr('Đổi mã mới', 'Rotate Code')}
+                </button>
+              )}
+              {classData?.is_enrollment_locked && (
+                <span className="text-[11px] font-bold bg-rose-500/85 text-white px-2.5 py-0.5 rounded-full">
+                  {tr('Đang khóa ghi danh', 'Enrollment Locked')}
+                </span>
+              )}
+              {classData?.require_approval && (
+                <span className="text-[11px] font-bold bg-amber-400/90 text-slate-900 px-2.5 py-0.5 rounded-full">
+                  {tr('Cần duyệt SV', 'Approval On')}
+                </span>
+              )}
             </div>
             <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight mt-2.5">
               {classData?.name}
@@ -433,36 +688,75 @@ export default function ClassDetailPage() {
           )}
         </div>
 
-        {/* Glass Stats Strip */}
-        <div className="relative z-10 flex items-center gap-6 text-xs text-sky-100/90 flex-wrap">
-          <div>
-            {tr('Sinh viên:', 'Students:')} <span className="font-extrabold text-white">{members.length}</span>
+        {/* Glass Stats & Quick Teacher Enrollment Controls Strip */}
+        <div className="relative z-10 flex items-center justify-between gap-4 text-xs text-sky-100/90 flex-wrap">
+          <div className="flex items-center gap-5 flex-wrap">
+            <div>
+              {tr('Thông báo:', 'Announcements:')} <span className="font-extrabold text-white">{announcements.length}</span>
+            </div>
+            <div>
+              {tr('Sinh viên:', 'Students:')} <span className="font-extrabold text-white">{members.length}</span>
+              {isTeacher && pendingMembers.length > 0 && (
+                <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-900">
+                  +{pendingMembers.length} {tr('chờ duyệt', 'pending')}
+                </span>
+              )}
+            </div>
+            <div>
+              {tr('Đề thi phân bổ:', 'Assigned Exams:')} <span className="font-extrabold text-white">{exams.length}</span>
+            </div>
+            <div className="text-sky-200/80">
+              {tr('Ngày lập:', 'Created:')} {new Date(classData?.created_at).toLocaleDateString(locale)}
+            </div>
           </div>
-          <div>
-            {tr('Đề thi phân bổ:', 'Assigned Exams:')} <span className="font-extrabold text-white">{exams.length}</span>
-          </div>
-          <div className="text-sky-200/80">
-            {tr('Ngày thành lập:', 'Created:')} {new Date(classData?.created_at).toLocaleDateString(locale)}
-          </div>
+
+          {isTeacher && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                disabled={togglingSetting}
+                onClick={() => handleToggleClassSetting('require_approval')}
+                className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-colors disabled:opacity-50 ${
+                  classData?.require_approval
+                    ? 'bg-amber-400/90 text-slate-900 border-amber-300'
+                    : 'bg-white/10 hover:bg-white/20 text-white border-white/25'
+                }`}
+              >
+                {classData?.require_approval ? tr('Duyệt SV: Đang bật', 'Approval: ON') : tr('Duyệt SV: Tắt', 'Approval: OFF')}
+              </button>
+              <button
+                type="button"
+                disabled={togglingSetting}
+                onClick={() => handleToggleClassSetting('is_enrollment_locked')}
+                className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-colors disabled:opacity-50 ${
+                  classData?.is_enrollment_locked
+                    ? 'bg-rose-500/90 text-white border-rose-300'
+                    : 'bg-white/10 hover:bg-white/20 text-white border-white/25'
+                }`}
+              >
+                {classData?.is_enrollment_locked ? tr('Mở khóa ghi danh', 'Unlock Enrollment') : tr('Khóa ghi danh', 'Lock Enrollment')}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-        <div className="flex gap-4">
+      <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 gap-3 flex-wrap">
+        <div className="flex gap-4 overflow-x-auto no-scrollbar">
           <button
-            onClick={() => setActiveTab('members')}
-            className={`pb-3 text-sm font-semibold border-b-2 transition-colors ${
-              activeTab === 'members'
+            onClick={() => setActiveTab('announcements')}
+            className={`pb-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap ${
+              activeTab === 'announcements'
                 ? 'border-[#0055B8] text-[#0055B8] dark:border-[#36B3FF] dark:text-[#36B3FF]'
                 : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
-            {tr('Danh sách thành viên', 'Members')} ({members.length})
+            {tr('Thông báo lớp', 'Announcements')} ({announcements.length})
           </button>
           <button
             onClick={() => setActiveTab('exams')}
-            className={`pb-3 text-sm font-semibold border-b-2 transition-colors ${
+            className={`pb-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap ${
               activeTab === 'exams'
                 ? 'border-[#0055B8] text-[#0055B8] dark:border-[#36B3FF] dark:text-[#36B3FF]'
                 : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -470,10 +764,25 @@ export default function ClassDetailPage() {
           >
             {tr('Đề thi lớp học', 'Class Exams')} ({exams.length})
           </button>
+          <button
+            onClick={() => setActiveTab('members')}
+            className={`pb-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap inline-flex items-center gap-1.5 ${
+              activeTab === 'members'
+                ? 'border-[#0055B8] text-[#0055B8] dark:border-[#36B3FF] dark:text-[#36B3FF]'
+                : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+            }`}
+          >
+            <span>{tr('Thành viên', 'Members')} ({members.length})</span>
+            {isTeacher && pendingMembers.length > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
+                {pendingMembers.length}
+              </span>
+            )}
+          </button>
           {isTeacher && (
             <button
               onClick={() => setActiveTab('gradebook')}
-              className={`pb-3 text-sm font-semibold border-b-2 transition-colors ${
+              className={`pb-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap ${
                 activeTab === 'gradebook'
                   ? 'border-[#0055B8] text-[#0055B8] dark:border-[#36B3FF] dark:text-[#36B3FF]'
                   : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -484,7 +793,12 @@ export default function ClassDetailPage() {
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 pb-2">
+          {isTeacher && activeTab === 'announcements' && (
+            <button type="button" onClick={openNewAnnouncement} className="btn-primary btn-sm">
+              {tr('+ Đăng thông báo', '+ Post Announcement')}
+            </button>
+          )}
           {isTeacher && activeTab === 'gradebook' && gradebookData && (
             <button
               type="button"
@@ -522,9 +836,301 @@ export default function ClassDetailPage() {
         </div>
       </div>
 
+      {/* Tab 0: Class Announcements (1-way Google Classroom style stream) */}
+      {activeTab === 'announcements' && (
+        <div className="space-y-4">
+          {isTeacher && showAnnouncementForm && (
+            <form
+              onSubmit={handleSaveAnnouncement}
+              className="bg-white dark:bg-[#0B1628] rounded-2xl border border-[#7CC9FF] dark:border-[#1E3F73] p-5 shadow-md space-y-4"
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#182A46] pb-3">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {editingAnnouncement
+                    ? tr('Chỉnh sửa thông báo lớp học', 'Edit Class Announcement')
+                    : tr('Đăng thông báo mới tới toàn bộ lớp', 'Post Announcement to Class')}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAnnouncementForm(false);
+                    setEditingAnnouncement(null);
+                  }}
+                  className="text-slate-400 hover:text-slate-600 text-lg leading-none"
+                >
+                  &times;
+                </button>
+              </div>
+              {annError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                  {annError}
+                </div>
+              )}
+              <div>
+                <label className="label">{tr('Tiêu đề thông báo *', 'Title *')}</label>
+                <input
+                  type="text"
+                  required
+                  maxLength={255}
+                  value={annForm.title}
+                  onChange={(e) => setAnnForm({ ...annForm, title: e.target.value })}
+                  placeholder={tr('VD: Nhắc lịch thi Giữa kỳ & Quy chế phòng thi Fullscreen', 'e.g. Midterm Exam Schedule & Fullscreen Rules')}
+                  className="input"
+                />
+              </div>
+              <div>
+                <label className="label">{tr('Nội dung dặn dò *', 'Message *')}</label>
+                <textarea
+                  rows={4}
+                  required
+                  maxLength={4000}
+                  value={annForm.content}
+                  onChange={(e) => setAnnForm({ ...annForm, content: e.target.value })}
+                  placeholder={tr('Nhập chi tiết dặn dò lịch thi, nội dung ôn tập, lưu ý quan trọng cho sinh viên...', 'Share exam reminders, study guidance, or important notices...')}
+                  className="input resize-y"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                <div>
+                  <label className="label">{tr('Liên kết tài liệu ôn tập (tùy chọn)', 'Reference / Material URL (optional)')}</label>
+                  <input
+                    type="url"
+                    maxLength={500}
+                    value={annForm.attachment_url}
+                    onChange={(e) => setAnnForm({ ...annForm, attachment_url: e.target.value })}
+                    placeholder="https://..."
+                    className="input"
+                  />
+                </div>
+                <label className="flex items-center gap-2 cursor-pointer pt-4 sm:pt-5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={annForm.is_pinned}
+                    onChange={(e) => setAnnForm({ ...annForm, is_pinned: e.target.checked })}
+                    className="rounded border-slate-300 text-[#0055B8] focus:ring-[#0055B8]"
+                  />
+                  <span>{tr('Ghim thông báo quan trọng lên đầu lớp', 'Pin important announcement to top')}</span>
+                </label>
+              </div>
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-[#182A46] flex-wrap">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {editingAnnouncement
+                    ? tr('Chỉ cập nhật nội dung bài đăng hiện tại.', 'Updates this announcement without re-notifying.')
+                    : tr(`Tự động gửi thông báo tới Chuông của ${members.length} sinh viên trong lớp.`, `Automatically sends a notification to all ${members.length} enrolled student(s).`)}
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={savingAnnouncement}
+                    onClick={() => {
+                      setShowAnnouncementForm(false);
+                      setEditingAnnouncement(null);
+                    }}
+                    className="btn-secondary btn-sm"
+                  >
+                    {tr('Hủy', 'Cancel')}
+                  </button>
+                  <button type="submit" disabled={savingAnnouncement} className="btn-primary btn-sm">
+                    {savingAnnouncement
+                      ? tr('Đang lưu...', 'Saving...')
+                      : editingAnnouncement
+                        ? tr('Lưu cập nhật', 'Save Changes')
+                        : tr('Đăng & gửi thông báo', 'Post & Notify Class')}
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+
+          {announcements.length === 0 ? (
+            <div className="bg-white dark:bg-[#0B1628] rounded-2xl border border-dashed border-slate-300 dark:border-[#1E3557] p-10 text-center space-y-3 shadow-sm">
+              <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
+                {tr('Chưa có thông báo nào trong lớp học phần này.', 'No announcements posted in this class yet.')}
+              </p>
+              {isTeacher && !showAnnouncementForm && (
+                <button type="button" onClick={openNewAnnouncement} className="btn-primary btn-sm">
+                  {tr('+ Đăng thông báo đầu tiên', '+ Post First Announcement')}
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              {announcements.map((ann) => {
+                const authorInit = (ann.teacher_name || teacher?.full_name || 'G').charAt(0).toUpperCase();
+                return (
+                  <article
+                    key={ann.id}
+                    className={`rounded-2xl bg-white dark:bg-[#0B1628] border p-5 shadow-sm space-y-3 ${
+                      ann.is_pinned
+                        ? 'border-[#7CC9FF] dark:border-[#009FE3]/60 ring-1 ring-[#009FE3]/15'
+                        : 'border-slate-200/90 dark:border-[#182A46]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3 flex-wrap">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {ann.teacher_avatar_url ? (
+                          <img
+                            src={ann.teacher_avatar_url}
+                            alt={ann.teacher_name}
+                            className="w-9 h-9 rounded-full object-cover border border-slate-200 dark:border-[#24436F] flex-shrink-0"
+                          />
+                        ) : (
+                          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#0055B8] to-[#009FE3] text-white flex items-center justify-center font-bold text-xs flex-shrink-0">
+                            {authorInit}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                              {ann.teacher_name || teacher?.full_name}
+                            </span>
+                            {ann.is_pinned && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EBF5FF] text-[#0055B8] border border-[#CBE6FF] dark:bg-[#0055B8]/30 dark:text-[#7CC9FF] dark:border-[#0072CE]/50">
+                                {tr('Đã ghim', 'Pinned')}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {new Date(ann.created_at).toLocaleString(locale)}
+                          </p>
+                        </div>
+                      </div>
+
+                      {isTeacher && (
+                        <div className="flex items-center gap-2 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePinAnnouncement(ann)}
+                            className="text-slate-500 hover:text-[#0055B8] dark:text-slate-400 dark:hover:text-[#56C8FF] font-semibold"
+                          >
+                            {ann.is_pinned ? tr('Bỏ ghim', 'Unpin') : tr('Ghim', 'Pin')}
+                          </button>
+                          <span className="text-slate-300 dark:text-slate-700">|</span>
+                          <button
+                            type="button"
+                            onClick={() => openEditAnnouncement(ann)}
+                            className="text-slate-500 hover:text-[#0055B8] dark:text-slate-400 dark:hover:text-[#56C8FF] font-semibold"
+                          >
+                            {tr('Sửa', 'Edit')}
+                          </button>
+                          <span className="text-slate-300 dark:text-slate-700">|</span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAnnouncement(ann)}
+                            className="text-rose-600 dark:text-rose-400 hover:underline font-semibold"
+                          >
+                            {tr('Xóa', 'Delete')}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                        {ann.title}
+                      </h3>
+                      <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
+                        {ann.content}
+                      </p>
+                    </div>
+
+                    {ann.attachment_url && (
+                      <div className="pt-1">
+                        <a
+                          href={ann.attachment_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#F0F8FF] hover:bg-[#E1F0FF] dark:bg-[#0F264A] dark:hover:bg-[#163464] text-[#0055B8] dark:text-[#7CC9FF] border border-[#CBE6FF] dark:border-[#1E3F73] transition-colors max-w-full"
+                        >
+                          <span className="truncate">{ann.attachment_url}</span>
+                          <span className="flex-shrink-0">&nearr;</span>
+                        </a>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Tab 1: Members */}
       {activeTab === 'members' && (
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+        <div className="space-y-4">
+          {isTeacher && pendingMembers.length > 0 && (
+            <div className="rounded-2xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/80 p-4 space-y-3 shadow-sm">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div>
+                  <h3 className="text-sm font-bold text-amber-900 dark:text-amber-200">
+                    {tr(
+                      `Yêu cầu tham gia chờ duyệt (${pendingMembers.length})`,
+                      `Pending Join Requests (${pendingMembers.length})`
+                    )}
+                  </h3>
+                  <p className="text-xs text-amber-800/80 dark:text-amber-300/80">
+                    {tr(
+                      'Sinh viên chờ duyệt chưa thể xem đề thi hoặc làm bài kiểm tra của lớp cho đến khi bạn bấm Duyệt.',
+                      'Pending students cannot view or take class exams until approved.'
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={approvingId !== null}
+                  onClick={handleApproveAllMembers}
+                  className="btn-primary btn-sm"
+                >
+                  {approvingId === 'all' ? tr('Đang duyệt...', 'Approving...') : tr('Duyệt tất cả', 'Approve All')}
+                </button>
+              </div>
+              <div className="divide-y divide-amber-200/70 dark:divide-amber-800/60 bg-white dark:bg-[#0B1628] rounded-xl border border-amber-200/80 dark:border-amber-800/60 overflow-hidden">
+                {pendingMembers.map((pm) => (
+                  <div key={pm.id} className="px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{pm.full_name}</span>
+                        {pm.student_code && (
+                          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            {pm.student_code}
+                          </span>
+                        )}
+                        {pm.cohort && (
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                            {pm.cohort}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        {pm.email}
+                        {pm.major ? ` · ${pm.major}` : pm.department ? ` · ${pm.department}` : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={approvingId !== null}
+                        onClick={() => handleRejectMember(pm)}
+                        className="btn-danger-outline btn-sm"
+                      >
+                        {tr('Từ chối', 'Reject')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={approvingId !== null}
+                        onClick={() => handleApproveMember(pm)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors disabled:opacity-50"
+                      >
+                        {approvingId === pm.student_id ? tr('Đang duyệt...', 'Approving...') : tr('Duyệt vào lớp', 'Approve')}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
           {members.length === 0 ? (
             <div className="py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
               {tr('Lớp học hiện chưa có sinh viên nào ghi danh.', 'No students have enrolled in this class yet.')}
@@ -536,7 +1142,7 @@ export default function ClassDetailPage() {
                   <tr>
                     <th className="px-4 py-3 font-semibold">{tr('Sinh viên', 'Student')}</th>
                     <th className="px-4 py-3 font-semibold">{tr('Mã sinh viên', 'Student ID')}</th>
-                    <th className="px-4 py-3 font-semibold">{tr('Khoa / Bộ môn', 'Faculty / Department')}</th>
+                    <th className="px-4 py-3 font-semibold">{tr('Khoa · Ngành · Khóa', 'Faculty · Major · Cohort')}</th>
                     <th className="px-4 py-3 font-semibold">{tr('Ngày tham gia', 'Joined')}</th>
                     {isTeacher && <th className="px-4 py-3 font-semibold text-right">{tr('Thao tác', 'Actions')}</th>}
                   </tr>
@@ -569,7 +1175,25 @@ export default function ClassDetailPage() {
                           {m.student_code || tr('Chưa cập nhật', 'Not updated')}
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-400">
-                          {m.department || tr('Chưa cập nhật', 'Not updated')}
+                          {m.department || m.major || m.cohort ? (
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {m.cohort && (
+                                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
+                                    {m.cohort}
+                                  </span>
+                                )}
+                                <span className="font-medium text-slate-800 dark:text-slate-200">
+                                  {m.major || m.department}
+                                </span>
+                              </div>
+                              {m.major && m.department && (
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400">{m.department}</div>
+                              )}
+                            </div>
+                          ) : (
+                            tr('Chưa cập nhật', 'Not updated')
+                          )}
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">
                           {new Date(m.joined_at).toLocaleDateString(locale)}
@@ -592,6 +1216,7 @@ export default function ClassDetailPage() {
               </table>
             </div>
           )}
+          </div>
         </div>
       )}
 

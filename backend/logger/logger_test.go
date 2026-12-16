@@ -154,3 +154,38 @@ func TestGormSlogLogger_AttachesTraceID(t *testing.T) {
 		t.Errorf("expected silent gorm logger to emit nothing, got %q", buf.String())
 	}
 }
+
+func TestNew_FileOnlyMode_DisablesStdout(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "file-only.log")
+
+	l, closeFn, err := New(Options{
+		Level:         "info",
+		Format:        "json",
+		FilePath:      logPath,
+		MaxSizeMB:     10,
+		MaxBackups:    5,
+		DisableStdout: true,
+	})
+	if err != nil {
+		t.Fatalf("logger.New file-only failed: %v", err)
+	}
+
+	ctx := WithTraceID(context.Background(), "trace-file-only-99")
+	l.InfoContext(ctx, "stored strictly in log file")
+	if err := closeFn(); err != nil {
+		t.Fatalf("close file-only logger failed: %v", err)
+	}
+
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read file-only log: %v", err)
+	}
+	var entry map[string]interface{}
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &entry); err != nil {
+		t.Fatalf("expected valid JSON log line, got %v (%s)", err, string(raw))
+	}
+	if entry["trace_id"] != "trace-file-only-99" || entry["msg"] != "stored strictly in log file" {
+		t.Fatalf("unexpected file-only log entry: %+v", entry)
+	}
+}
