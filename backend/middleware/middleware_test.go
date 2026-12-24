@@ -89,6 +89,9 @@ func TestLoggerMiddleware_StructuredLevelsAndFields(t *testing.T) {
 		c.Set("role", "student")
 		c.JSON(http.StatusOK, gin.H{"ok": true})
 	})
+	r.GET("/redirect", func(c *gin.Context) {
+		c.Redirect(http.StatusFound, "/swagger/index.html")
+	})
 	r.GET("/bad", func(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid input"})
 	})
@@ -123,21 +126,32 @@ func TestLoggerMiddleware_StructuredLevelsAndFields(t *testing.T) {
 	if entry["user_id"] != float64(42) || entry["user_role"] != "student" {
 		t.Errorf("expected user_id=42 and user_role=student, got %+v", entry)
 	}
+	if entry["response_class"] != "2xx" || entry["response_code"] != "SUCCESS_OK" {
+		t.Errorf("200 log expected response_class=2xx & SUCCESS_OK, got %+v", entry)
+	}
+
+	// 302 -> INFO with response_class=3xx, REDIRECT_FOUND and redirect_location
+	wRedir := httptest.NewRecorder()
+	r.ServeHTTP(wRedir, httptest.NewRequest(http.MethodGet, "/redirect", nil))
+	entry = parseLastLog()
+	if entry["level"] != "INFO" || entry["response_class"] != "3xx" || entry["response_code"] != "REDIRECT_FOUND" || entry["redirect_location"] != "/swagger/index.html" {
+		t.Errorf("302 log expected INFO/3xx/REDIRECT_FOUND/redirect_location, got %+v", entry)
+	}
 
 	// 400 -> WARN
 	wBad := httptest.NewRecorder()
 	r.ServeHTTP(wBad, httptest.NewRequest(http.MethodGet, "/bad", nil))
 	entry = parseLastLog()
-	if entry["level"] != "WARN" || entry["status"] != float64(http.StatusBadRequest) {
-		t.Errorf("400 log expected WARN/400, got %+v", entry)
+	if entry["level"] != "WARN" || entry["status"] != float64(http.StatusBadRequest) || entry["response_class"] != "4xx" {
+		t.Errorf("400 log expected WARN/400/4xx, got %+v", entry)
 	}
 
 	// 500 -> ERROR with gin error string
 	wFail := httptest.NewRecorder()
 	r.ServeHTTP(wFail, httptest.NewRequest(http.MethodGet, "/fail", nil))
 	entry = parseLastLog()
-	if entry["level"] != "ERROR" || entry["status"] != float64(http.StatusInternalServerError) {
-		t.Errorf("500 log expected ERROR/500, got %+v", entry)
+	if entry["level"] != "ERROR" || entry["status"] != float64(http.StatusInternalServerError) || entry["response_class"] != "5xx" {
+		t.Errorf("500 log expected ERROR/500/5xx, got %+v", entry)
 	}
 	errStr, _ := entry["errors"].(string)
 	if !strings.Contains(errStr, "db connection lost") {

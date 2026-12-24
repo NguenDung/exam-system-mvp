@@ -17,6 +17,7 @@ import (
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
+	"exam-system-mvp/sse"
 	"exam-system-mvp/utils"
 	"exam-system-mvp/validator"
 
@@ -186,13 +187,25 @@ type ExamService interface {
 	ResetStudentPassword(ctx context.Context, teacherID uint, isAdmin bool, studentID uint) (*dto.ResetStudentPasswordResponse, error)
 	DeleteStudent(ctx context.Context, teacherID uint, isAdmin bool, studentID uint) error
 
-	GetAuditLogs(ctx context.Context, teacherID uint, query dto.PaginationQuery) ([]models.AuditLog, int64, error)
+	GetAuditLogs(ctx context.Context, teacherID uint, query dto.PaginationQuery) (*dto.AuditLogsResponse, error)
+	SetEventPublisher(pub sse.Publisher)
+	SetSessionDisconnector(d sse.Disconnector)
 }
 
 type examService struct {
 	examRepo repository.ExamRepository
 	userRepo repository.UserRepository
 	notifSvc NotificationService
+	ssePub   sse.Publisher
+	sseDisc  sse.Disconnector
+}
+
+func (s *examService) SetEventPublisher(pub sse.Publisher) {
+	s.ssePub = pub
+}
+
+func (s *examService) SetSessionDisconnector(d sse.Disconnector) {
+	s.sseDisc = d
 }
 
 func NewExamService(
@@ -1303,12 +1316,21 @@ func (s *examService) ExtendAttemptTime(ctx context.Context, teacherID, attemptI
 		})
 	}
 
-	return &dto.ExtendAttemptTimeResponse{
+	resp := &dto.ExtendAttemptTimeResponse{
 		AttemptID:        attempt.ID,
 		ExtraMinutes:     attempt.ExtraMinutes,
 		Deadline:         deadline,
 		RemainingSeconds: remaining,
-	}, nil
+	}
+	if s.ssePub != nil {
+		s.ssePub.PublishToUser(attempt.UserID, "attempt_extended", resp)
+		s.ssePub.PublishToUser(teacherID, "proctoring_update", map[string]any{
+			"exam_id":    exam.ID,
+			"attempt_id": attempt.ID,
+			"action":     "extended",
+		})
+	}
+	return resp, nil
 }
 
 func (s *examService) ForceSubmitAttempt(ctx context.Context, teacherID, attemptID uint, req dto.ForceSubmitAttemptRequest) (*models.ExamAttempt, error) {
@@ -1327,6 +1349,20 @@ func (s *examService) ForceSubmitAttempt(ctx context.Context, teacherID, attempt
 			Title:     "Bài thi đã được giảng viên thu bài",
 			Message:   msg,
 			TargetURL: fmt.Sprintf("/student/attempts/%d/result", attempt.ID),
+		})
+	}
+
+	if s.ssePub != nil {
+		s.ssePub.PublishToUser(attempt.UserID, "attempt_force_submitted", map[string]any{
+			"attempt_id":   attempt.ID,
+			"exam_id":      exam.ID,
+			"score":        attempt.Score,
+			"teacher_note": attempt.TeacherNote,
+		})
+		s.ssePub.PublishToUser(teacherID, "proctoring_update", map[string]any{
+			"exam_id":    exam.ID,
+			"attempt_id": attempt.ID,
+			"action":     "force_submitted",
 		})
 	}
 
@@ -1421,13 +1457,24 @@ func (s *examService) CreateStudent(ctx context.Context, teacherID uint, req dto
 		return nil, fmt.Errorf("failed to hash password: %w", err)
 	}
 
+	studentCode := strings.TrimSpace(req.StudentCode)
+	if studentCode != "" {
+		exists, err := s.userRepo.ExistsStudentCode(ctx, studentCode, 0)
+		if err != nil {
+			return nil, fmt.Errorf("failed to check student code uniqueness: %w", err)
+		}
+		if exists {
+			return nil, apperror.ErrStudentCodeAlreadyExists
+		}
+	}
+
 	tid := teacherID
 	user := models.User{
 		FullName:           fullName,
 		Email:              email,
 		PasswordHash:       string(hash),
 		Role:               models.RoleStudent,
-		StudentCode:        strings.TrimSpace(req.StudentCode),
+		StudentCode:        studentCode,
 		Department:         strings.TrimSpace(req.Department),
 		Major:              strings.TrimSpace(req.Major),
 		Cohort:             strings.TrimSpace(req.Cohort),
@@ -1481,6 +1528,7 @@ func (s *examService) UpdateStudent(ctx context.Context, teacherID uint, isAdmin
 			updates["email"] = email
 		}
 	}
+	passwordReset := false
 	if req.Password != nil && strings.TrimSpace(*req.Password) != "" {
 		pass := *req.Password
 		if !validator.IsValidPassword(pass) {
@@ -1494,9 +1542,20 @@ func (s *examService) UpdateStudent(ctx context.Context, teacherID uint, isAdmin
 		// Revoke all active sessions when student password is reset (2A).
 		updates["token_version"] = gorm.Expr("token_version + 1")
 		updates["active_session_id"] = ""
+		passwordReset = true
 	}
 	if req.StudentCode != nil {
-		updates["student_code"] = strings.TrimSpace(*req.StudentCode)
+		nextCode := strings.TrimSpace(*req.StudentCode)
+		if nextCode != "" && !strings.EqualFold(nextCode, strings.TrimSpace(student.StudentCode)) {
+			exists, err := s.userRepo.ExistsStudentCode(ctx, nextCode, studentID)
+			if err != nil {
+				return nil, fmt.Errorf("failed to check student code uniqueness: %w", err)
+			}
+			if exists {
+				return nil, apperror.ErrStudentCodeAlreadyExists
+			}
+		}
+		updates["student_code"] = nextCode
 	}
 	if req.Department != nil {
 		updates["department"] = strings.TrimSpace(*req.Department)
@@ -1511,6 +1570,9 @@ func (s *examService) UpdateStudent(ctx context.Context, teacherID uint, isAdmin
 	if len(updates) > 0 {
 		if err := s.userRepo.UpdateFields(ctx, student, updates); err != nil {
 			return nil, err
+		}
+		if passwordReset && s.sseDisc != nil {
+			s.sseDisc.DisconnectUser(studentID)
 		}
 	}
 
@@ -1566,6 +1628,9 @@ func (s *examService) ResetStudentPassword(ctx context.Context, teacherID uint, 
 	if err := s.userRepo.UpdateFields(ctx, student, updates); err != nil {
 		return nil, err
 	}
+	if s.sseDisc != nil {
+		s.sseDisc.DisconnectUser(student.ID)
+	}
 
 	if err := s.examRepo.CreateAuditLog(ctx, &models.AuditLog{
 		ActorID:   teacherID,
@@ -1609,10 +1674,52 @@ func (s *examService) DeleteStudent(ctx context.Context, teacherID uint, isAdmin
 	if !isAdmin && (student.CreatedByTeacherID == nil || *student.CreatedByTeacherID != teacherID) {
 		return ErrPermissionDenied
 	}
-	return s.userRepo.SoftDeleteStudentAtomic(ctx, studentID)
+	if err := s.userRepo.SoftDeleteStudentAtomic(ctx, teacherID, isAdmin, studentID); err != nil {
+		return err
+	}
+	if s.sseDisc != nil {
+		s.sseDisc.DisconnectUser(studentID)
+	}
+	return nil
 }
 
-func (s *examService) GetAuditLogs(ctx context.Context, teacherID uint, query dto.PaginationQuery) ([]models.AuditLog, int64, error) {
+func (s *examService) GetAuditLogs(ctx context.Context, teacherID uint, query dto.PaginationQuery) (*dto.AuditLogsResponse, error) {
 	query.Normalize(20)
-	return s.examRepo.ListAuditLogsByTeacher(ctx, teacherID, query.Page, query.EffectivePageSize())
+	pageSize := query.EffectivePageSize()
+
+	if cursorRaw := strings.TrimSpace(query.Cursor); cursorRaw != "" {
+		cursorTime, cursorID, ok := dto.DecodeCursor(cursorRaw)
+		if !ok {
+			return nil, apperror.ErrInvalidParam.WithArgs("cursor")
+		}
+		logs, hasMore, total, err := s.examRepo.ListAuditLogsByTeacherCursor(ctx, teacherID, &cursorTime, cursorID, pageSize)
+		if err != nil {
+			return nil, err
+		}
+		nextCursor := ""
+		if hasMore && len(logs) > 0 {
+			last := logs[len(logs)-1]
+			nextCursor = dto.EncodeCursor(last.CreatedAt, last.ID)
+		}
+		return &dto.AuditLogsResponse{
+			Data:       logs,
+			Logs:       logs,
+			Pagination: dto.NewCursorPaginationMeta(pageSize, total, nextCursor, hasMore),
+		}, nil
+	}
+
+	logs, total, err := s.examRepo.ListAuditLogsByTeacher(ctx, teacherID, query.Page, pageSize)
+	if err != nil {
+		return nil, err
+	}
+	meta := dto.NewPaginationMeta(query.Page, pageSize, total)
+	if meta.HasMore && len(logs) > 0 {
+		last := logs[len(logs)-1]
+		meta.NextCursor = dto.EncodeCursor(last.CreatedAt, last.ID)
+	}
+	return &dto.AuditLogsResponse{
+		Data:       logs,
+		Logs:       logs,
+		Pagination: meta,
+	}, nil
 }

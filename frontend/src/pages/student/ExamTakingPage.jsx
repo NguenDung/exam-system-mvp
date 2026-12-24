@@ -1071,6 +1071,57 @@ export default function ExamTakingPage() {
     if (!attemptId || attempt?.status === 'completed') return undefined;
 
     let cancelled = false;
+    const applyForceSubmitted = () => {
+      if (cancelled || !mountedRef.current || autoSubmittedRef.current) return;
+      autoSubmittedRef.current = true;
+      clearAttemptCache(attemptId);
+      exitBrowserFullscreen();
+      navigate(`/student/attempts/${attemptId}/result`, {
+        replace: true,
+        state: {
+          violationNotice: {
+            vi: 'Bài thi của bạn đã được giảng viên thu bài và chấm điểm tự động.',
+            en: 'Your exam has been collected and automatically graded by the instructor.',
+          },
+        },
+      });
+    };
+
+    const applyExtended = (nextExtra, deadlineRaw, remainingRaw) => {
+      if (cancelled || !mountedRef.current) return;
+      const numericExtra = Number(nextExtra || 0);
+      if (numericExtra > extraMinutesRef.current) {
+        const delta = numericExtra - extraMinutesRef.current;
+        extraMinutesRef.current = numericExtra;
+        const nextDeadlineMs = Date.parse(deadlineRaw);
+        if (!Number.isNaN(nextDeadlineMs)) {
+          setServerDeadlineMs(nextDeadlineMs);
+        }
+        if (typeof remainingRaw === 'number') {
+          setRemainingSeconds(Math.max(0, remainingRaw));
+        }
+        setProctorNotice({
+          vi: `Giảng viên vừa gia hạn thêm +${delta} phút (tổng +${numericExtra} phút) cho bài làm của bạn.`,
+          en: `Your instructor just extended your exam time by +${delta} min (total +${numericExtra} min).`,
+        });
+        setTimeout(() => {
+          if (mountedRef.current) setProctorNotice('');
+        }, 8000);
+      }
+    };
+
+    const handleSSE = (event) => {
+      const detail = event?.detail;
+      if (!detail || submittingRef.current || autoSubmittedRef.current) return;
+      const payload = detail.data || {};
+      if (Number(payload.attempt_id) !== Number(attemptId)) return;
+      if (detail.type === 'attempt_force_submitted') {
+        applyForceSubmitted();
+      } else if (detail.type === 'attempt_extended') {
+        applyExtended(payload.extra_minutes, payload.deadline, payload.remaining_seconds);
+      }
+    };
+
     const pollStatus = async () => {
       if (cancelled || submittingRef.current || autoSubmittedRef.current) return;
       try {
@@ -1078,48 +1129,20 @@ export default function ExamTakingPage() {
         if (cancelled || !mountedRef.current) return;
 
         if (data.status === 'completed') {
-          autoSubmittedRef.current = true;
-          clearAttemptCache(attemptId);
-          exitBrowserFullscreen();
-          navigate(`/student/attempts/${attemptId}/result`, {
-            replace: true,
-            state: {
-              violationNotice: {
-                vi: 'Bài thi của bạn đã được giảng viên thu bài và chấm điểm tự động.',
-                en: 'Your exam has been collected and automatically graded by the instructor.',
-              },
-            },
-          });
+          applyForceSubmitted();
           return;
         }
-
-        const nextExtra = Number(data.extra_minutes || 0);
-        if (nextExtra > extraMinutesRef.current) {
-          const delta = nextExtra - extraMinutesRef.current;
-          extraMinutesRef.current = nextExtra;
-          const nextDeadlineMs = Date.parse(data.deadline);
-          if (!Number.isNaN(nextDeadlineMs)) {
-            setServerDeadlineMs(nextDeadlineMs);
-          }
-          if (typeof data.remaining_seconds === 'number') {
-            setRemainingSeconds(Math.max(0, data.remaining_seconds));
-          }
-          setProctorNotice({
-            vi: `Giảng viên vừa gia hạn thêm +${delta} phút (tổng +${nextExtra} phút) cho bài làm của bạn.`,
-            en: `Your instructor just extended your exam time by +${delta} min (total +${nextExtra} min).`,
-          });
-          setTimeout(() => {
-            if (mountedRef.current) setProctorNotice('');
-          }, 8000);
-        }
+        applyExtended(data.extra_minutes, data.deadline, data.remaining_seconds);
       } catch {
         // Ignore transient network hiccups during heartbeat; offline banner handles connectivity.
       }
     };
 
+    window.addEventListener('app:sse', handleSSE);
     const timer = setInterval(pollStatus, 10000);
     return () => {
       cancelled = true;
+      window.removeEventListener('app:sse', handleSSE);
       clearInterval(timer);
     };
   }, [attempt?.id, attempt?.status, navigate, clearAttemptCache]);

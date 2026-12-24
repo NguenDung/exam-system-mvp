@@ -137,6 +137,7 @@ type ExamRepository interface {
 	UpdateAttemptScoreAtomic(ctx context.Context, teacherID, attemptID uint, score float64, teacherNote string) (*models.ExamAttempt, string, error)
 	ResetAttemptAtomic(ctx context.Context, teacherID, attemptID uint) (studentID uint, examCode string, examTitle string, err error)
 	CountAnsweredByAttemptIDs(ctx context.Context, attemptIDs []uint) (map[uint]int, error)
+	HasActiveExtendedAttempt(ctx context.Context, examID uint, now time.Time) (bool, error)
 	ExtendAttemptTimeAtomic(ctx context.Context, teacherID, attemptID uint, extraMinutes int, reason string) (*models.ExamAttempt, *models.Exam, error)
 	ForceSubmitAttemptAtomic(ctx context.Context, teacherID, attemptID uint, reason string) (*models.ExamAttempt, *models.Exam, error)
 
@@ -149,6 +150,7 @@ type ExamRepository interface {
 
 	CreateAuditLog(ctx context.Context, log *models.AuditLog) error
 	ListAuditLogsByTeacher(ctx context.Context, teacherID uint, page, pageSize int) ([]models.AuditLog, int64, error)
+	ListAuditLogsByTeacherCursor(ctx context.Context, teacherID uint, cursorTime *time.Time, cursorID uint, limit int) ([]models.AuditLog, bool, int64, error)
 }
 
 func lockForUpdate(tx *gorm.DB) *gorm.DB {
@@ -467,19 +469,40 @@ func (r *gormExamRepository) ListExamsByTeacher(ctx context.Context, teacherID u
 }
 
 func (r *gormExamRepository) ListExamsByTeacherPaginated(ctx context.Context, teacherID uint, page, pageSize int) ([]models.Exam, int64, error) {
-	db := r.db.WithContext(ctx).Model(&models.Exam{}).Where("teacher_id = ?", teacherID)
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	offset := (page - 1) * pageSize
 
 	var total int64
-	if err := db.Count(&total).Error; err != nil {
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT COUNT(*)
+		FROM exams
+		WHERE teacher_id = ? AND deleted_at IS NULL
+	`, teacherID).Scan(&total).Error; err != nil {
 		return nil, 0, err
 	}
 
-	var exams []models.Exam
-	err := db.Order("created_at DESC, id DESC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
-		Find(&exams).Error
-	return exams, total, err
+	exams := make([]models.Exam, 0)
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT id, teacher_id, classroom_id, exam_code, title, description,
+		       duration, start_time, end_time, published_at, status,
+		       shuffle_questions, is_shared, access_password,
+		       created_at, updated_at, deleted_at
+		FROM exams
+		WHERE teacher_id = ? AND deleted_at IS NULL
+		ORDER BY created_at DESC, id DESC
+		LIMIT ? OFFSET ?
+	`, teacherID, pageSize, offset).Scan(&exams).Error; err != nil {
+		return nil, 0, err
+	}
+	for i := range exams {
+		exams[i].SyncPasswordFlags()
+	}
+	return exams, total, nil
 }
 
 func (r *gormExamRepository) ListSharedDepartmentExamsPaginated(ctx context.Context, teacherID uint, page, pageSize int) ([]models.Exam, int64, string, error) {
@@ -686,6 +709,22 @@ func (r *gormExamRepository) UpdateExamAtomic(
 			return apperror.ErrExamInProgressLocked
 		}
 
+		// Prevent unpublishing (published -> draft) and changing/detaching classroom_id on published exams.
+		if exam.Status == "published" {
+			if rawStatus, hasStatus := updates["status"]; hasStatus {
+				if st, ok := rawStatus.(string); ok && st != "published" {
+					return apperror.ErrInvalidExamState
+				}
+			}
+			if _, hasClsUpdate := updates["classroom_id"]; hasClsUpdate {
+				sameCls := (exam.ClassroomID == nil && targetClsID == nil) ||
+					(exam.ClassroomID != nil && targetClsID != nil && *exam.ClassroomID == *targetClsID)
+				if !sameCls {
+					return apperror.ErrPublishedClassroomImmutable
+				}
+			}
+		}
+
 		// Re-validate time range against current DB values in case of concurrent edits.
 		effectiveStart := exam.StartTime
 		effectiveEnd := exam.EndTime
@@ -699,11 +738,16 @@ func (r *gormExamRepository) UpdateExamAtomic(
 			return apperror.ErrInvalidTimeRange
 		}
 
+		effectiveStatus := exam.Status
+		if rawStatus, ok := updates["status"].(string); ok && rawStatus != "" {
+			effectiveStatus = rawStatus
+		}
+		if effectiveStatus == "published" && !effectiveEnd.After(now) {
+			return apperror.ErrExamEndTimeInPast
+		}
+
 		transitionedToPublished := checkNoQuestionsForPublish && exam.Status != "published"
 		if transitionedToPublished {
-			if !effectiveEnd.After(now) {
-				return apperror.ErrExamEndTimeInPast
-			}
 			var qCount int64
 			if err := tx.Model(&models.Question{}).Where("exam_id = ?", examID).Count(&qCount).Error; err != nil {
 				return err
@@ -828,23 +872,31 @@ func (r *gormExamRepository) PublishExamAtomic(ctx context.Context, teacherID, e
 func (r *gormExamRepository) DeleteExamAtomic(ctx context.Context, teacherID, examID uint) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var exam models.Exam
-		if err := lockForUpdate(tx).First(&exam, examID).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return apperror.ErrExamNotFound
-			}
-			return err
+		res := tx.Raw(`
+			SELECT id, teacher_id, exam_code, title, status, start_time, end_time
+			FROM exams
+			WHERE id = ? AND deleted_at IS NULL
+			LIMIT 1`+forUpdateSQL(tx), examID).Scan(&exam)
+		if res.Error != nil {
+			return res.Error
 		}
-		if exam.TeacherID != teacherID {
+		if res.RowsAffected == 0 || exam.ID == 0 || exam.TeacherID != teacherID {
 			return apperror.ErrExamNotFound
 		}
 
-		// Rule 1A + Live Exam Guard: forbid deleting an exam that already has student attempts
-		// or is currently live (published and start_time <= now <= end_time).
-		var attemptCount int64
-		if err := tx.Model(&models.ExamAttempt{}).Where("exam_id = ?", examID).Count(&attemptCount).Error; err != nil {
+		// Rule 1A + Referential Integrity Guard: forbid deleting an exam that already has
+		// student attempts, recorded attempt_answers linked to its questions, or is currently live.
+		var refCount int64
+		if err := tx.Raw(`
+			SELECT
+				(SELECT COUNT(*) FROM exam_attempts WHERE exam_id = ?) +
+				(SELECT COUNT(*) FROM attempt_answers aa
+				 INNER JOIN questions q ON q.id = aa.question_id
+				 WHERE q.exam_id = ?)
+		`, examID, examID).Scan(&refCount).Error; err != nil {
 			return err
 		}
-		if attemptCount > 0 {
+		if refCount > 0 {
 			return apperror.ErrExamHasAttemptsLocked
 		}
 		now := time.Now()
@@ -852,23 +904,26 @@ func (r *gormExamRepository) DeleteExamAtomic(ctx context.Context, teacherID, ex
 			return apperror.ErrExamInProgressLocked
 		}
 
-		if err := tx.Where("exam_id = ?", examID).Delete(&models.Appeal{}).Error; err != nil {
+		// Explicit parent-child teardown via parameterized SQL:
+		// appeals -> questions -> soft-delete exam -> audit_logs.
+		if err := tx.Exec(`DELETE FROM appeals WHERE exam_id = ?`, examID).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("exam_id = ?", examID).Delete(&models.Question{}).Error; err != nil {
+		if err := tx.Exec(`DELETE FROM questions WHERE exam_id = ?`, examID).Error; err != nil {
 			return err
 		}
-		if err := tx.Delete(&models.Exam{}, examID).Error; err != nil {
+		if err := tx.Exec(`
+			UPDATE exams
+			SET deleted_at = ?, updated_at = ?
+			WHERE id = ? AND deleted_at IS NULL
+		`, now, now, examID).Error; err != nil {
 			return err
 		}
 
-		return tx.Create(&models.AuditLog{
-			ActorID:   teacherID,
-			Action:    "DELETE_EXAM",
-			TargetID:  examID,
-			Details:   fmt.Sprintf("Deleted exam %s (%s)", exam.ExamCode, exam.Title),
-			CreatedAt: time.Now(),
-		}).Error
+		return tx.Exec(`
+			INSERT INTO audit_logs (actor_id, action, target_id, details, created_at)
+			VALUES (?, ?, ?, ?, ?)
+		`, teacherID, "DELETE_EXAM", examID, fmt.Sprintf("Deleted exam %s (%s)", exam.ExamCode, exam.Title), now).Error
 	})
 }
 
@@ -885,24 +940,48 @@ func (r *gormExamRepository) GetPublishedExams(ctx context.Context, enrolledClas
 }
 
 func (r *gormExamRepository) GetPublishedExamsPaginated(ctx context.Context, enrolledClassIDs []uint, page, pageSize int) ([]models.Exam, int64, error) {
-	query := r.db.WithContext(ctx).Model(&models.Exam{}).Where("status = ?", "published")
-	if len(enrolledClassIDs) > 0 {
-		query = query.Where("classroom_id IS NULL OR classroom_id IN ?", enrolledClassIDs)
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	offset := (page - 1) * pageSize
+
+	whereSQL := "deleted_at IS NULL AND status = ?"
+	args := []any{"published"}
+	uniqueClassIDs := dedupUintIDs(enrolledClassIDs)
+	if len(uniqueClassIDs) > 0 {
+		inClause, inArgs := sqlInPlaceholders(uniqueClassIDs)
+		whereSQL += " AND (classroom_id IS NULL OR classroom_id IN " + inClause + ")"
+		args = append(args, inArgs...)
 	} else {
-		query = query.Where("classroom_id IS NULL")
+		whereSQL += " AND classroom_id IS NULL"
 	}
 
 	var total int64
-	if err := query.Count(&total).Error; err != nil {
+	if err := r.db.WithContext(ctx).Raw("SELECT COUNT(*) FROM exams WHERE "+whereSQL, args...).Scan(&total).Error; err != nil {
 		return nil, 0, err
 	}
 
-	var exams []models.Exam
-	err := query.Order("start_time DESC, id DESC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
-		Find(&exams).Error
-	return exams, total, err
+	queryArgs := append(append([]any{}, args...), pageSize, offset)
+	exams := make([]models.Exam, 0)
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT id, teacher_id, classroom_id, exam_code, title, description,
+		       duration, start_time, end_time, published_at, status,
+		       shuffle_questions, is_shared, access_password,
+		       created_at, updated_at, deleted_at
+		FROM exams
+		WHERE `+whereSQL+`
+		ORDER BY start_time DESC, created_at DESC, id DESC
+		LIMIT ? OFFSET ?
+	`, queryArgs...).Scan(&exams).Error; err != nil {
+		return nil, 0, err
+	}
+	for i := range exams {
+		exams[i].SyncPasswordFlags()
+	}
+	return exams, total, nil
 }
 
 func (r *gormExamRepository) FindClassroomsByIDs(ctx context.Context, ids []uint) ([]models.Classroom, error) {
@@ -966,44 +1045,85 @@ func (r *gormExamRepository) UpdateQuestionIfDraft(ctx context.Context, teacherI
 	var updated models.Question
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var q models.Question
-		if err := tx.First(&q, questionID).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return apperror.ErrQuestionNotFound
-			}
-			return err
+		qRes := tx.Raw(`
+			SELECT id, exam_id, sort_order, question_type, prompt,
+			       option_a, option_b, option_c, option_d,
+			       correct_option, explanation, media_url, media_type, points,
+			       created_at, updated_at
+			FROM questions
+			WHERE id = ?
+			LIMIT 1
+		`, questionID).Scan(&q)
+		if qRes.Error != nil {
+			return qRes.Error
+		}
+		if qRes.RowsAffected == 0 || q.ID == 0 {
+			return apperror.ErrQuestionNotFound
 		}
 
+		// Lock parent exam row FOR UPDATE so publish/start cannot race with question edit.
 		var exam models.Exam
-		if err := lockForUpdate(tx).First(&exam, q.ExamID).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return apperror.ErrPermissionDenied
-			}
-			return err
+		eRes := tx.Raw(`
+			SELECT id, teacher_id, exam_code, title, status
+			FROM exams
+			WHERE id = ? AND deleted_at IS NULL
+			LIMIT 1`+forUpdateSQL(tx), q.ExamID).Scan(&exam)
+		if eRes.Error != nil {
+			return eRes.Error
 		}
-		if exam.TeacherID != teacherID {
+		if eRes.RowsAffected == 0 || exam.ID == 0 || exam.TeacherID != teacherID {
 			return apperror.ErrPermissionDenied
 		}
 		if exam.Status != "draft" {
 			return apperror.ErrExamNotDraft
 		}
 
-		apply(&q)
-		if err := tx.Model(&models.Question{}).Where("id = ?", q.ID).Updates(map[string]interface{}{
-			"question_type":  models.SafeQuestionType(q.QuestionType),
-			"prompt":         q.Prompt,
-			"option_a":       q.OptionA,
-			"option_b":       q.OptionB,
-			"option_c":       q.OptionC,
-			"option_d":       q.OptionD,
-			"correct_option": q.CorrectOption,
-			"points":         q.Points,
-			"explanation":    q.Explanation,
-			"media_url":      q.MediaURL,
-			"media_type":     q.MediaType,
-		}).Error; err != nil {
+		// Defense-in-depth FK integrity guard: forbid editing if ANY attempt or answer exists.
+		var lockedRefCount int64
+		if err := tx.Raw(`
+			SELECT
+				(SELECT COUNT(*) FROM exam_attempts WHERE exam_id = ?) +
+				(SELECT COUNT(*) FROM attempt_answers WHERE question_id = ?)
+		`, exam.ID, q.ID).Scan(&lockedRefCount).Error; err != nil {
 			return err
 		}
-		return tx.First(&updated, q.ID).Error
+		if lockedRefCount > 0 {
+			return apperror.ErrExamHasAttemptsLocked
+		}
+
+		apply(&q)
+		now := time.Now()
+		qType := models.SafeQuestionType(q.QuestionType)
+		if err := tx.Exec(`
+			UPDATE questions
+			SET question_type = ?, prompt = ?,
+			    option_a = ?, option_b = ?, option_c = ?, option_d = ?,
+			    correct_option = ?, points = ?, explanation = ?,
+			    media_url = ?, media_type = ?, updated_at = ?
+			WHERE id = ? AND exam_id = ?
+		`, qType, q.Prompt, q.OptionA, q.OptionB, q.OptionC, q.OptionD,
+			q.CorrectOption, q.Points, q.Explanation, q.MediaURL, q.MediaType,
+			now, q.ID, exam.ID).Error; err != nil {
+			return err
+		}
+
+		if err := tx.Exec(`
+			INSERT INTO audit_logs (actor_id, action, target_id, details, created_at)
+			VALUES (?, ?, ?, ?, ?)
+		`, teacherID, "UPDATE_QUESTION", q.ID,
+			fmt.Sprintf("Cập nhật câu hỏi #%d (STT %d) trong đề %s", q.ID, q.SortOrder, exam.ExamCode), now).Error; err != nil {
+			return err
+		}
+
+		return tx.Raw(`
+			SELECT id, exam_id, sort_order, question_type, prompt,
+			       option_a, option_b, option_c, option_d,
+			       correct_option, explanation, media_url, media_type, points,
+			       created_at, updated_at
+			FROM questions
+			WHERE id = ?
+			LIMIT 1
+		`, q.ID).Scan(&updated).Error
 	})
 	if err != nil {
 		return nil, err
@@ -1014,28 +1134,72 @@ func (r *gormExamRepository) UpdateQuestionIfDraft(ctx context.Context, teacherI
 func (r *gormExamRepository) DeleteQuestionIfDraft(ctx context.Context, teacherID, questionID uint) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var q models.Question
-		if err := tx.First(&q, questionID).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return apperror.ErrQuestionNotFound
-			}
-			return err
+		qRes := tx.Raw(`
+			SELECT id, exam_id, sort_order, prompt
+			FROM questions
+			WHERE id = ?
+			LIMIT 1
+		`, questionID).Scan(&q)
+		if qRes.Error != nil {
+			return qRes.Error
+		}
+		if qRes.RowsAffected == 0 || q.ID == 0 {
+			return apperror.ErrQuestionNotFound
 		}
 
+		// Lock parent exam row FOR UPDATE so concurrent publish/start cannot race with deletion.
 		var exam models.Exam
-		if err := lockForUpdate(tx).First(&exam, q.ExamID).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return apperror.ErrPermissionDenied
-			}
-			return err
+		eRes := tx.Raw(`
+			SELECT id, teacher_id, exam_code, title, status
+			FROM exams
+			WHERE id = ? AND deleted_at IS NULL
+			LIMIT 1`+forUpdateSQL(tx), q.ExamID).Scan(&exam)
+		if eRes.Error != nil {
+			return eRes.Error
 		}
-		if exam.TeacherID != teacherID {
+		if eRes.RowsAffected == 0 || exam.ID == 0 || exam.TeacherID != teacherID {
 			return apperror.ErrPermissionDenied
 		}
 		if exam.Status != "draft" {
 			return apperror.ErrExamNotDraft
 		}
 
-		return tx.Delete(&models.Question{}, q.ID).Error
+		// Defense-in-depth FK integrity guard: reject delete if any attempt or answer references this exam/question.
+		var lockedRefCount int64
+		if err := tx.Raw(`
+			SELECT
+				(SELECT COUNT(*) FROM exam_attempts WHERE exam_id = ?) +
+				(SELECT COUNT(*) FROM attempt_answers WHERE question_id = ?)
+		`, exam.ID, q.ID).Scan(&lockedRefCount).Error; err != nil {
+			return err
+		}
+		if lockedRefCount > 0 {
+			return apperror.ErrExamHasAttemptsLocked
+		}
+
+		now := time.Now()
+		delRes := tx.Exec(`DELETE FROM questions WHERE id = ? AND exam_id = ?`, q.ID, exam.ID)
+		if delRes.Error != nil {
+			return delRes.Error
+		}
+		if delRes.RowsAffected == 0 {
+			return apperror.ErrQuestionNotFound
+		}
+
+		// Compact sort_order sequentially so remaining questions stay numbered 1..N without gaps.
+		if err := tx.Exec(`
+			UPDATE questions
+			SET sort_order = sort_order - 1, updated_at = ?
+			WHERE exam_id = ? AND sort_order > ?
+		`, now, exam.ID, q.SortOrder).Error; err != nil {
+			return err
+		}
+
+		return tx.Exec(`
+			INSERT INTO audit_logs (actor_id, action, target_id, details, created_at)
+			VALUES (?, ?, ?, ?, ?)
+		`, teacherID, "DELETE_QUESTION", q.ID,
+			fmt.Sprintf("Xóa câu hỏi #%d (STT %d) khỏi đề nháp %s", q.ID, q.SortOrder, exam.ExamCode), now).Error
 	})
 }
 
@@ -1506,44 +1670,51 @@ func (r *gormExamRepository) ListQuestionBankItems(ctx context.Context, teacherI
 		return nil, 0, nil, "", err
 	}
 
-	applyScope := func(q *gorm.DB) (*gorm.DB, bool) {
-		switch scope {
-		case "department":
-			if dept == "" || len(colleagueIDs) == 0 {
-				return q, false
-			}
-			return q.Where("is_shared = ? AND teacher_id IN ?", true, colleagueIDs), true
-		case "all":
-			if len(colleagueIDs) > 0 {
-				return q.Where("(teacher_id = ? OR (is_shared = ? AND teacher_id IN ?))", teacherID, true, colleagueIDs), true
-			}
-			return q.Where("teacher_id = ?", teacherID), true
-		default:
-			return q.Where("teacher_id = ?", teacherID), true
+	var scopeClause string
+	var scopeArgs []any
+	switch scope {
+	case "department":
+		if dept == "" || len(colleagueIDs) == 0 {
+			return []models.QuestionBankItem{}, 0, []string{}, dept, nil
 		}
+		inClause, inArgs := sqlInPlaceholders(colleagueIDs)
+		scopeClause = "is_shared = ? AND teacher_id IN " + inClause
+		scopeArgs = append([]any{true}, inArgs...)
+	case "all":
+		if len(colleagueIDs) > 0 {
+			inClause, inArgs := sqlInPlaceholders(colleagueIDs)
+			scopeClause = "(teacher_id = ? OR (is_shared = ? AND teacher_id IN " + inClause + "))"
+			scopeArgs = append([]any{teacherID, true}, inArgs...)
+		} else {
+			scopeClause = "teacher_id = ?"
+			scopeArgs = []any{teacherID}
+		}
+	default:
+		scopeClause = "teacher_id = ?"
+		scopeArgs = []any{teacherID}
 	}
 
-	db, hasRows := applyScope(r.db.WithContext(ctx).Model(&models.QuestionBankItem{}))
-	if !hasRows {
-		return []models.QuestionBankItem{}, 0, []string{}, dept, nil
-	}
+	clauses := []string{scopeClause}
+	args := append([]any{}, scopeArgs...)
 
 	if cat := strings.TrimSpace(filter.Category); cat != "" {
-		db = db.Where("LOWER(category) = ?", strings.ToLower(cat))
+		clauses = append(clauses, "LOWER(category) = ?")
+		args = append(args, strings.ToLower(cat))
 	}
 	if diff := strings.ToLower(strings.TrimSpace(filter.Difficulty)); diff != "" {
-		db = db.Where("difficulty = ?", diff)
+		clauses = append(clauses, "difficulty = ?")
+		args = append(args, diff)
 	}
 	if q := strings.ToLower(strings.TrimSpace(filter.Query)); q != "" {
 		term := "%" + q + "%"
-		db = db.Where(
-			"(LOWER(prompt) LIKE ? OR LOWER(option_a) LIKE ? OR LOWER(option_b) LIKE ? OR LOWER(option_c) LIKE ? OR LOWER(option_d) LIKE ? OR LOWER(category) LIKE ?)",
-			term, term, term, term, term, term,
-		)
+		clauses = append(clauses, "(LOWER(prompt) LIKE ? OR LOWER(option_a) LIKE ? OR LOWER(option_b) LIKE ? OR LOWER(option_c) LIKE ? OR LOWER(option_d) LIKE ? OR LOWER(category) LIKE ?)")
+		args = append(args, term, term, term, term, term, term)
 	}
 
+	whereSQL := strings.Join(clauses, " AND ")
+
 	var total int64
-	if err := db.Count(&total).Error; err != nil {
+	if err := r.db.WithContext(ctx).Raw("SELECT COUNT(*) FROM question_bank_items WHERE "+whereSQL, args...).Scan(&total).Error; err != nil {
 		return nil, 0, nil, dept, err
 	}
 
@@ -1555,12 +1726,20 @@ func (r *gormExamRepository) ListQuestionBankItems(ctx context.Context, teacherI
 	if pageSize < 1 {
 		pageSize = 20
 	}
+	offset := (page - 1) * pageSize
 
-	var items []models.QuestionBankItem
-	if err := db.Order("created_at DESC, id DESC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
-		Find(&items).Error; err != nil {
+	queryArgs := append(append([]any{}, args...), pageSize, offset)
+	items := make([]models.QuestionBankItem, 0)
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT id, teacher_id, category, difficulty, question_type, prompt,
+		       option_a, option_b, option_c, option_d, correct_option,
+		       explanation, media_url, media_type, points, is_shared,
+		       created_at, updated_at
+		FROM question_bank_items
+		WHERE `+whereSQL+`
+		ORDER BY created_at DESC, id DESC
+		LIMIT ? OFFSET ?
+	`, queryArgs...).Scan(&items).Error; err != nil {
 		return nil, 0, nil, dept, err
 	}
 
@@ -1581,16 +1760,14 @@ func (r *gormExamRepository) ListQuestionBankItems(ctx context.Context, teacherI
 		}
 	}
 
-	var categories []string
-	catQuery, _ := applyScope(r.db.WithContext(ctx).Model(&models.QuestionBankItem{}))
-	if err := catQuery.Where("category <> ''").
-		Distinct("category").
-		Order("category ASC").
-		Pluck("category", &categories).Error; err != nil {
+	categories := make([]string, 0)
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT DISTINCT category
+		FROM question_bank_items
+		WHERE `+scopeClause+` AND category <> ''
+		ORDER BY category ASC
+	`, scopeArgs...).Scan(&categories).Error; err != nil {
 		return nil, 0, nil, dept, err
-	}
-	if categories == nil {
-		categories = []string{}
 	}
 
 	return items, total, categories, dept, nil
@@ -1673,7 +1850,46 @@ func (r *gormExamRepository) DeleteQuestionBankItem(ctx context.Context, teacher
 		if item.TeacherID != teacherID {
 			return apperror.ErrPermissionDenied
 		}
-		return tx.Delete(&models.QuestionBankItem{}, item.ID).Error
+
+		// Guard: forbid deleting a question bank item while a matching prompt is actively used
+		// in any open/upcoming published exam or any exam with an in_progress student attempt.
+		promptKey := strings.ToLower(strings.TrimSpace(item.Prompt))
+		if promptKey != "" {
+			ownerIDs := []uint{teacherID}
+			if item.IsShared {
+				if colleagues, _, cErr := findSameDepartmentColleagueIDs(tx, teacherID); cErr == nil && len(colleagues) > 0 {
+					ownerIDs = append(ownerIDs, colleagues...)
+				}
+			}
+			inClause, inArgs := sqlInPlaceholders(dedupUintIDs(ownerIDs))
+			now := time.Now()
+			args := append([]any{promptKey}, inArgs...)
+			args = append(args, now)
+
+			var activeUsageCount int64
+			if err := tx.Raw(`
+				SELECT COUNT(*)
+				FROM questions q
+				INNER JOIN exams e ON e.id = q.exam_id
+				WHERE e.deleted_at IS NULL
+				  AND LOWER(TRIM(q.prompt)) = ?
+				  AND e.teacher_id IN `+inClause+`
+				  AND (
+				      (e.status = 'published' AND e.end_time > ?)
+				      OR EXISTS (
+				          SELECT 1 FROM exam_attempts ea
+				          WHERE ea.exam_id = e.id AND ea.status = 'in_progress'
+				      )
+				  )
+			`, args...).Scan(&activeUsageCount).Error; err != nil {
+				return err
+			}
+			if activeUsageCount > 0 {
+				return apperror.ErrBankItemUsedInActiveExam
+			}
+		}
+
+		return tx.Exec(`DELETE FROM question_bank_items WHERE id = ? AND teacher_id = ?`, item.ID, teacherID).Error
 	})
 }
 
@@ -1783,28 +1999,37 @@ func (r *gormExamRepository) StartAttemptAtomic(
 		if now.Before(exam.StartTime) {
 			return apperror.ErrExamNotStarted
 		}
-		if now.After(exam.EndTime) {
-			return apperror.ErrExamEnded
-		}
 
 		if exam.ClassroomID != nil {
-			var memberCount int64
-			if err := tx.Model(&models.ClassroomMember{}).
+			var member models.ClassroomMember
+			if err := lockForShare(tx).
 				Where("classroom_id = ? AND student_id = ? AND status = ?", *exam.ClassroomID, studentID, models.MemberStatusApproved).
-				Count(&memberCount).Error; err != nil {
+				First(&member).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return apperror.ErrExamNotEnrolled
+				}
 				return err
-			}
-			if memberCount == 0 {
-				return apperror.ErrExamNotEnrolled
 			}
 		}
 
+		// Look up any existing attempt BEFORE enforcing exam.EndTime so students whose time
+		// was extended past exam.EndTime (extra_minutes > 0) can still resume after a refresh.
 		err := tx.Where("exam_id = ? AND user_id = ?", examID, studentID).First(&attempt).Error
 		if err == nil {
+			if attempt.Status == "in_progress" && now.After(exam.EndTime) {
+				deadline := computeAttemptDeadline(attempt, exam)
+				if !now.Before(deadline) {
+					return nil
+				}
+			}
 			return nil
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
+		}
+
+		if now.After(exam.EndTime) {
+			return apperror.ErrExamEnded
 		}
 
 		if !confirmed {
@@ -1916,20 +2141,68 @@ func (r *gormExamRepository) ListAttemptsByExamID(ctx context.Context, examID ui
 }
 
 func (r *gormExamRepository) ListAttemptsByUserIDPaginated(ctx context.Context, userID uint, page, pageSize int) ([]models.ExamAttempt, int64, error) {
-	db := r.db.WithContext(ctx).Model(&models.ExamAttempt{}).Where("user_id = ?", userID)
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	offset := (page - 1) * pageSize
 
 	var total int64
-	if err := db.Count(&total).Error; err != nil {
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT COUNT(*)
+		FROM exam_attempts
+		WHERE user_id = ?
+	`, userID).Scan(&total).Error; err != nil {
 		return nil, 0, err
 	}
 
-	var attempts []models.ExamAttempt
-	err := db.Preload("Exam").
-		Order("started_at DESC, id DESC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
-		Find(&attempts).Error
-	return attempts, total, err
+	attempts := make([]models.ExamAttempt, 0)
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT id, exam_id, user_id, status, score, teacher_note,
+		       violation_count, extra_minutes, correct_count, wrong_count,
+		       started_at, last_saved_at, submitted_at
+		FROM exam_attempts
+		WHERE user_id = ?
+		ORDER BY started_at DESC, id DESC
+		LIMIT ? OFFSET ?
+	`, userID, pageSize, offset).Scan(&attempts).Error; err != nil {
+		return nil, 0, err
+	}
+
+	if len(attempts) > 0 {
+		examIDs := make([]uint, 0, len(attempts))
+		for _, a := range attempts {
+			examIDs = append(examIDs, a.ExamID)
+		}
+		uniqueExamIDs := dedupUintIDs(examIDs)
+		if len(uniqueExamIDs) > 0 {
+			inClause, inArgs := sqlInPlaceholders(uniqueExamIDs)
+			var exams []models.Exam
+			if err := r.db.WithContext(ctx).Raw(`
+				SELECT id, teacher_id, classroom_id, exam_code, title, description,
+				       duration, start_time, end_time, published_at, status,
+				       shuffle_questions, is_shared, access_password,
+				       created_at, updated_at, deleted_at
+				FROM exams
+				WHERE id IN `+inClause, inArgs...).Scan(&exams).Error; err != nil {
+				return nil, 0, err
+			}
+			examMap := make(map[uint]models.Exam, len(exams))
+			for i := range exams {
+				exams[i].SyncPasswordFlags()
+				examMap[exams[i].ID] = exams[i]
+			}
+			for i := range attempts {
+				if ex, ok := examMap[attempts[i].ExamID]; ok {
+					attempts[i].Exam = ex
+				}
+			}
+		}
+	}
+
+	return attempts, total, nil
 }
 
 func (r *gormExamRepository) CountAttemptsByExamID(ctx context.Context, examID uint) (int64, error) {
@@ -2097,7 +2370,7 @@ func (r *gormExamRepository) ResetAttemptAtomic(ctx context.Context, teacherID, 
 		}
 		if attempt.Status == "in_progress" {
 			deadline := computeAttemptDeadline(attempt, exam)
-			if now.Before(deadline) {
+			if now.Before(deadline.Add(5 * time.Second)) {
 				return apperror.ErrAttemptInProgressResetForbidden
 			}
 		}
@@ -2626,6 +2899,30 @@ func (r *gormExamRepository) CountAnsweredByAttemptIDs(ctx context.Context, atte
 	return result, nil
 }
 
+func (r *gormExamRepository) HasActiveExtendedAttempt(ctx context.Context, examID uint, now time.Time) (bool, error) {
+	var rows []struct {
+		StartedAt    time.Time
+		ExtraMinutes int
+		ExamDuration int
+		ExamEndTime  time.Time
+	}
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT ea.started_at, ea.extra_minutes, e.duration AS exam_duration, e.end_time AS exam_end_time
+		FROM exam_attempts ea
+		INNER JOIN exams e ON e.id = ea.exam_id
+		WHERE ea.exam_id = ? AND ea.status = 'in_progress' AND ea.extra_minutes > 0 AND e.deleted_at IS NULL
+	`, examID).Scan(&rows).Error; err != nil {
+		return false, err
+	}
+	for _, row := range rows {
+		deadline := models.AttemptDeadlineWithExtra(row.StartedAt, row.ExamDuration, row.ExtraMinutes, row.ExamEndTime)
+		if now.Before(deadline) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (r *gormExamRepository) ExtendAttemptTimeAtomic(ctx context.Context, teacherID, attemptID uint, extraMinutes int, reason string) (*models.ExamAttempt, *models.Exam, error) {
 	const maxTotalExtraMinutes = 180
 	var (
@@ -2650,6 +2947,12 @@ func (r *gormExamRepository) ExtendAttemptTimeAtomic(ctx context.Context, teache
 		}
 		if attempt.Status != "in_progress" {
 			return apperror.ErrExamAlreadySubmitted
+		}
+		now := time.Now()
+		currentDeadline := computeAttemptDeadline(attempt, exam)
+		// Reject resurrecting an expired attempt or extending after exam.EndTime once answers were already exposed.
+		if now.After(currentDeadline.Add(5*time.Second)) || (now.After(exam.EndTime) && attempt.ExtraMinutes == 0) {
+			return apperror.ErrAttemptExpiredExtendForbidden
 		}
 		newTotal := attempt.ExtraMinutes + extraMinutes
 		if newTotal > maxTotalExtraMinutes {
@@ -2780,29 +3083,130 @@ func (r *gormExamRepository) CreateAuditLog(ctx context.Context, log *models.Aud
 	return r.db.WithContext(ctx).Create(log).Error
 }
 
-func (r *gormExamRepository) ListAuditLogsByTeacher(ctx context.Context, teacherID uint, page, pageSize int) ([]models.AuditLog, int64, error) {
-	db := r.db.WithContext(ctx).Model(&models.AuditLog{}).Where(`
+const auditLogTeacherScopeWhere = `
 		audit_logs.actor_id = ?
 		OR (
-			audit_logs.action IN ('STUDENT_SUBMIT_EXAM', 'CHEATING_VIOLATION_AUTO_SUBMIT')
+			audit_logs.action IN ('STUDENT_SUBMIT_EXAM', 'EXAM_VIOLATION', 'CHEATING_VIOLATION_AUTO_SUBMIT')
 			AND EXISTS (
 				SELECT 1 FROM exam_attempts ea
-				JOIN exams e ON e.id = ea.exam_id
+				INNER JOIN exams e ON e.id = ea.exam_id
 				WHERE ea.id = audit_logs.target_id AND e.teacher_id = ?
 			)
 		)
-	`, teacherID, teacherID)
+	`
+
+func (r *gormExamRepository) hydrateAuditLogActors(ctx context.Context, logs []models.AuditLog) error {
+	if len(logs) == 0 {
+		return nil
+	}
+	actorIDs := make([]uint, 0, len(logs))
+	for _, l := range logs {
+		actorIDs = append(actorIDs, l.ActorID)
+	}
+	uniqueActorIDs := dedupUintIDs(actorIDs)
+	if len(uniqueActorIDs) == 0 {
+		return nil
+	}
+	inClause, inArgs := sqlInPlaceholders(uniqueActorIDs)
+	var actors []models.User
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT id, email, full_name, role, avatar_url, department, student_code
+		FROM users
+		WHERE id IN `+inClause, inArgs...).Scan(&actors).Error; err != nil {
+		return err
+	}
+	actorMap := make(map[uint]models.User, len(actors))
+	for _, a := range actors {
+		actorMap[a.ID] = a
+	}
+	for i := range logs {
+		if actor, ok := actorMap[logs[i].ActorID]; ok {
+			logs[i].Actor = actor
+		}
+	}
+	return nil
+}
+
+func (r *gormExamRepository) ListAuditLogsByTeacher(ctx context.Context, teacherID uint, page, pageSize int) ([]models.AuditLog, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	offset := (page - 1) * pageSize
 
 	var total int64
-	if err := db.Count(&total).Error; err != nil {
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT COUNT(*)
+		FROM audit_logs
+		WHERE `+auditLogTeacherScopeWhere, teacherID, teacherID).Scan(&total).Error; err != nil {
 		return nil, 0, err
 	}
 
-	var logs []models.AuditLog
-	err := db.Preload("Actor").
-		Order("created_at DESC, id DESC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
-		Find(&logs).Error
-	return logs, total, err
+	logs := make([]models.AuditLog, 0)
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT id, actor_id, action, target_id, details, created_at
+		FROM audit_logs
+		WHERE `+auditLogTeacherScopeWhere+`
+		ORDER BY created_at DESC, id DESC
+		LIMIT ? OFFSET ?
+	`, teacherID, teacherID, pageSize, offset).Scan(&logs).Error; err != nil {
+		return nil, 0, err
+	}
+
+	if err := r.hydrateAuditLogActors(ctx, logs); err != nil {
+		return nil, 0, err
+	}
+
+	return logs, total, nil
+}
+
+func (r *gormExamRepository) ListAuditLogsByTeacherCursor(ctx context.Context, teacherID uint, cursorTime *time.Time, cursorID uint, limit int) ([]models.AuditLog, bool, int64, error) {
+	if limit < 1 {
+		limit = 20
+	}
+
+	var total int64
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT COUNT(*)
+		FROM audit_logs
+		WHERE `+auditLogTeacherScopeWhere, teacherID, teacherID).Scan(&total).Error; err != nil {
+		return nil, false, 0, err
+	}
+
+	logs := make([]models.AuditLog, 0, limit+1)
+	var err error
+	if cursorTime != nil && cursorID > 0 {
+		err = r.db.WithContext(ctx).Raw(`
+			SELECT id, actor_id, action, target_id, details, created_at
+			FROM audit_logs
+			WHERE (`+auditLogTeacherScopeWhere+`)
+			  AND (created_at < ? OR (created_at = ? AND id < ?))
+			ORDER BY created_at DESC, id DESC
+			LIMIT ?
+		`, teacherID, teacherID, *cursorTime, *cursorTime, cursorID, limit+1).Scan(&logs).Error
+	} else {
+		err = r.db.WithContext(ctx).Raw(`
+			SELECT id, actor_id, action, target_id, details, created_at
+			FROM audit_logs
+			WHERE `+auditLogTeacherScopeWhere+`
+			ORDER BY created_at DESC, id DESC
+			LIMIT ?
+		`, teacherID, teacherID, limit+1).Scan(&logs).Error
+	}
+	if err != nil {
+		return nil, false, 0, err
+	}
+
+	hasMore := len(logs) > limit
+	if hasMore {
+		logs = logs[:limit]
+	}
+
+	if err := r.hydrateAuditLogActors(ctx, logs); err != nil {
+		return nil, false, 0, err
+	}
+
+	return logs, hasMore, total, nil
 }

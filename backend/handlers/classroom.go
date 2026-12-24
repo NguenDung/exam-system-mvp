@@ -512,7 +512,7 @@ func (h *ClassroomHandler) TeacherDeleteAnnouncement(c *gin.Context) {
 		response.FromError(c, err)
 		return
 	}
-	if h.uploadHandler != nil && storedPath != "" {
+	if h.uploadHandler != nil && storedPath != "" && h.service.IsAttachmentUnreferenced(c.Request.Context(), storedPath) {
 		h.uploadHandler.RemoveClassAttachmentFile(storedPath)
 	}
 

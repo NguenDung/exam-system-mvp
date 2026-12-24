@@ -11,7 +11,8 @@ export default function NotificationDropdown() {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifPage, setNotifPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
+  const [nextCursor, setNextCursor] = useState('');
+  const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const dropdownRef = useRef(null);
@@ -35,10 +36,17 @@ export default function NotificationDropdown() {
       const { data } = await notificationAPI.getAll({ page: 1, page_size: 20 });
       if (mutationVersionRef.current !== startVersion) return;
       const fresh = data.notifications || [];
+      const pagination = data.pagination || {};
+      const nextTotalPages = pagination.total_pages || 1;
       setNotifications(fresh);
       setUnreadCount(data.unread_count || 0);
       setNotifPage(1);
-      setTotalPages(data.pagination?.total_pages || 1);
+      setNextCursor(pagination.next_cursor || '');
+      setHasMore(
+        typeof pagination.has_more === 'boolean'
+          ? pagination.has_more
+          : 1 < nextTotalPages
+      );
     } catch {
       // Keep previous state when background polling fails.
     } finally {
@@ -48,12 +56,16 @@ export default function NotificationDropdown() {
 
   const handleLoadMore = async (e) => {
     e.stopPropagation();
-    if (loadingMore || notifPage >= totalPages) return;
+    if (loadingMore || !hasMore) return;
     const nextPage = notifPage + 1;
     setLoadingMore(true);
     try {
-      const { data } = await notificationAPI.getAll({ page: nextPage, page_size: 20 });
+      const params = nextCursor
+        ? { cursor: nextCursor, page_size: 20 }
+        : { page: nextPage, page_size: 20 };
+      const { data } = await notificationAPI.getAll(params);
       const extra = data.notifications || [];
+      const pagination = data.pagination || {};
       setNotifications((prev) => {
         const seen = new Set(prev.map((n) => n.id));
         const merged = [...prev];
@@ -62,8 +74,15 @@ export default function NotificationDropdown() {
         });
         return merged;
       });
-      setNotifPage(nextPage);
-      setTotalPages(data.pagination?.total_pages || totalPages);
+      setNextCursor(pagination.next_cursor || '');
+      if (typeof pagination.has_more === 'boolean') {
+        setHasMore(pagination.has_more);
+      } else {
+        setHasMore(nextPage < (pagination.total_pages || 1));
+      }
+      if (!nextCursor) {
+        setNotifPage(nextPage);
+      }
     } catch {
       // Ignore load-more errors
     } finally {
@@ -90,11 +109,31 @@ export default function NotificationDropdown() {
       }
     };
 
+    const handleSSE = (event) => {
+      const detail = event?.detail;
+      if (!detail || detail.type !== 'notification') return;
+      const incoming = detail.data;
+      if (!incoming || !incoming.id) {
+        fetchNotifications({ force: true });
+        return;
+      }
+      mutationVersionRef.current += 1;
+      setNotifications((prev) => {
+        if (prev.some((n) => n.id === incoming.id)) return prev;
+        return [incoming, ...prev];
+      });
+      if (!incoming.is_read) {
+        setUnreadCount((c) => c + 1);
+      }
+    };
+
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('app:sse', handleSSE);
     return () => {
       active = false;
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('app:sse', handleSSE);
     };
   }, [fetchNotifications]);
 
@@ -313,7 +352,7 @@ export default function NotificationDropdown() {
               ))
             )}
           </div>
-          {notifPage < totalPages && (
+          {hasMore && (
             <div className="border-t border-slate-100 dark:border-slate-800 px-4 py-2 text-center">
               <button
                 type="button"

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"time"
 
+	"exam-system-mvp/utils"
+
 	"gorm.io/gorm"
 )
 
@@ -433,6 +435,7 @@ type Classroom struct {
 	ID                 uint           `gorm:"primaryKey;autoIncrement" json:"id"`
 	Name               string         `gorm:"not null;size:255" json:"name"`
 	Code               string         `gorm:"uniqueIndex;not null;size:20" json:"code"`
+	InviteToken        string         `gorm:"size:36;default:''" json:"invite_token"`
 	Description        string         `gorm:"type:text" json:"description"`
 	TeacherID          uint           `gorm:"not null;index" json:"teacher_id"`
 	IsEnrollmentLocked bool           `gorm:"not null;default:false" json:"is_enrollment_locked"`
@@ -447,6 +450,14 @@ type Classroom struct {
 	Announcements []ClassAnnouncement `gorm:"foreignKey:ClassroomID;constraint:OnDelete:CASCADE" json:"announcements,omitempty"`
 }
 
+// BeforeCreate guarantees every classroom receives a unique time-ordered RFC 9562 UUID v7 invite token.
+func (c *Classroom) BeforeCreate(_ *gorm.DB) error {
+	if strings.TrimSpace(c.InviteToken) == "" {
+		c.InviteToken = utils.GenerateUUIDv7()
+	}
+	return nil
+}
+
 type ClassroomMember struct {
 	ID          uint      `gorm:"primaryKey;autoIncrement" json:"id"`
 	ClassroomID uint      `gorm:"not null;index" json:"classroom_id"`
@@ -459,19 +470,29 @@ type ClassroomMember struct {
 }
 
 type ClassAnnouncement struct {
-	ID            uint      `gorm:"primaryKey;autoIncrement" json:"id"`
-	ClassroomID   uint      `gorm:"not null;index" json:"classroom_id"`
-	TeacherID     uint      `gorm:"not null;index" json:"teacher_id"`
-	Title         string    `gorm:"not null;size:255" json:"title"`
-	Content       string    `gorm:"not null;type:text" json:"content"`
+	ID                 uint      `gorm:"primaryKey;autoIncrement" json:"id"`
+	ClassroomID        uint      `gorm:"not null;index" json:"classroom_id"`
+	TeacherID          uint      `gorm:"not null;index" json:"teacher_id"`
+	Title              string    `gorm:"not null;size:255" json:"title"`
+	Content            string    `gorm:"not null;type:text" json:"content"`
 	AttachmentURL      string    `gorm:"size:500;default:''" json:"attachment_url"`
 	AttachmentFilePath string    `gorm:"size:255;default:''" json:"-"`
 	AttachmentFileName string    `gorm:"size:255;default:''" json:"attachment_file_name"`
 	AttachmentFileSize int64     `gorm:"not null;default:0" json:"attachment_file_size"`
 	IsPinned           bool      `gorm:"not null;default:false;index" json:"is_pinned"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
 
 	Classroom Classroom `gorm:"foreignKey:ClassroomID" json:"-"`
 	Teacher   User      `gorm:"foreignKey:TeacherID" json:"teacher,omitempty"`
+}
+
+// UploadedFile tracks server-side upload ownership to enforce authorization and prevent cross-teacher attachment hijacking.
+type UploadedFile struct {
+	StoredName   string    `gorm:"primaryKey;size:160" json:"stored_name"`
+	OwnerID      uint      `gorm:"not null;index" json:"owner_id"`
+	Purpose      string    `gorm:"not null;size:32;index" json:"purpose"` // "question_media" | "class_attachment"
+	OriginalName string    `gorm:"size:255" json:"original_name"`
+	Size         int64     `gorm:"not null;default:0" json:"size"`
+	CreatedAt    time.Time `json:"created_at"`
 }

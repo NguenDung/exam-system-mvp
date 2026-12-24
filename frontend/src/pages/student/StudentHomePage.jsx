@@ -80,6 +80,7 @@ export default function StudentHomePage() {
   const [availableError, setAvailableError] = useState('');
 
   const [activeTab, setActiveTab] = useState('all');
+  const [scopeFilter, setScopeFilter] = useState('all'); // 'all' | 'public' | 'class'
   const [searchQuery, setSearchQuery] = useState('');
 
   const [attempts, setAttempts] = useState([]);
@@ -274,7 +275,7 @@ export default function StudentHomePage() {
 
   const handleJoinClass = async (e) => {
     e.preventDefault();
-    const cleaned = classCode.trim().toUpperCase();
+    const cleaned = classCode.trim();
     if (!cleaned) return;
     setJoinClassLoading(true);
     setJoinClassError('');
@@ -422,10 +423,24 @@ export default function StudentHomePage() {
     return counts;
   }, [enrichedExams]);
 
+  const scopeCounts = useMemo(() => {
+    let pub = 0;
+    let cls = 0;
+    enrichedExams.forEach(({ ex }) => {
+      if (ex.classroom_id) cls += 1;
+      else pub += 1;
+    });
+    return { all: enrichedExams.length, public: pub, class: cls };
+  }, [enrichedExams]);
+
   // Filtered exams
   const filteredExams = useMemo(() => {
     return enrichedExams
       .filter(({ ex, liveExamStatus, effectiveAttemptStatus }) => {
+        // Scope filter (public school-wide vs private enrolled class exams)
+        if (scopeFilter === 'public' && ex.classroom_id) return false;
+        if (scopeFilter === 'class' && !ex.classroom_id) return false;
+
         // Tab filter
         if (activeTab === 'actionable') {
           const isActionable =
@@ -442,12 +457,13 @@ export default function StudentHomePage() {
           const q = searchQuery.toLowerCase().trim();
           const matchTitle = ex.title?.toLowerCase().includes(q);
           const matchCode = ex.exam_code?.toLowerCase().includes(q);
-          return matchTitle || matchCode;
+          const matchClass = ex.classroom_name?.toLowerCase().includes(q) || ex.classroom_code?.toLowerCase().includes(q);
+          return matchTitle || matchCode || matchClass;
         }
         return true;
       })
       .map((item) => item.ex);
-  }, [enrichedExams, activeTab, searchQuery]);
+  }, [enrichedExams, scopeFilter, activeTab, searchQuery]);
 
   // Calculations for stats widget (normalized to 10-point scale)
   const stats = useMemo(() => {
@@ -849,12 +865,12 @@ export default function StudentHomePage() {
                     <input
                       value={classCode}
                       onChange={(e) => {
-                        setClassCode(e.target.value.toUpperCase());
+                        setClassCode(e.target.value);
                         setJoinClassError('');
                       }}
-                      className="input font-mono text-sm tracking-wider uppercase placeholder:normal-case placeholder:font-sans placeholder:tracking-normal"
-                      placeholder={tr('Nhập mã lớp học phần do giảng viên cung cấp...', 'Enter the class code provided by your instructor...')}
-                      maxLength={24}
+                      className="input font-mono text-sm placeholder:font-sans"
+                      placeholder={tr('Nhập mã lớp (8 ký tự) hoặc UUID mời do giảng viên cấp...', 'Enter class code (8 chars) or invite UUID...')}
+                      maxLength={64}
                     />
                   </div>
                   <button
@@ -907,6 +923,40 @@ export default function StudentHomePage() {
               >
                 {tr('Làm mới dữ liệu', 'Refresh')}
               </button>
+            </div>
+
+            {/* Scope Switcher: All vs Public School-wide vs Enrolled Class Exams */}
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800/90 p-1 gap-1 border border-slate-200/80 dark:border-slate-700/80">
+                {[
+                  { id: 'all', label: tr('Tất cả đề', 'All Exams'), count: scopeCounts.all },
+                  { id: 'public', label: tr('Đề chung (Công khai)', 'Public Exams'), count: scopeCounts.public },
+                  { id: 'class', label: tr('Đề lớp học phần của tôi', 'My Class Exams'), count: scopeCounts.class },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setScopeFilter(opt.id)}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                      scopeFilter === opt.id
+                        ? 'bg-white dark:bg-[#0055B8] text-[#0055B8] dark:text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    <span className={`px-1.5 rounded text-[10px] ${
+                      scopeFilter === opt.id
+                        ? 'bg-blue-50 text-[#0055B8] dark:bg-white/20 dark:text-white'
+                        : 'bg-slate-200/70 dark:bg-slate-700 text-slate-500 dark:text-slate-300'
+                    }`}>
+                      {opt.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                {tr('Đề lớp học phần chỉ hiển thị với sinh viên đã được duyệt trong lớp.', 'Class exams are only visible to approved members of that class.')}
+              </span>
             </div>
 
             {/* Filter Bar: Tabs + Search input */}
@@ -1050,6 +1100,22 @@ export default function StudentHomePage() {
                         </div>
 
                         <div>
+                          <div className="mb-1.5 flex items-center gap-1.5 flex-wrap">
+                            {ex.classroom_id ? (
+                              <Link
+                                to={`/classes/${ex.classroom_id}`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800 transition-colors"
+                              >
+                                <span>{tr('Lớp:', 'Class:')}</span>
+                                <span className="truncate max-w-[180px]">{ex.classroom_name || `#${ex.classroom_id}`}</span>
+                                {ex.classroom_code && <span className="font-mono opacity-80">({ex.classroom_code})</span>}
+                              </Link>
+                            ) : (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800">
+                                {tr('Đề chung · Công khai', 'Public · School-wide')}
+                              </span>
+                            )}
+                          </div>
                           <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm line-clamp-1">{ex.title}</h3>
                           {ex.description && (
                             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">{ex.description}</p>

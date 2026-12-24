@@ -68,14 +68,25 @@ export default function LiveProctoringPanel({ examId, onInspectAttempt, showToas
     };
   }, [fetchSnapshot]);
 
-  // Auto-poll every 5 seconds while enabled
+  // Auto-poll every 5 seconds while enabled + instant SSE push trigger
   useEffect(() => {
     if (!autoRefresh) return undefined;
     const poll = setInterval(() => {
       fetchSnapshot({ silent: true });
     }, 5000);
-    return () => clearInterval(poll);
-  }, [autoRefresh, fetchSnapshot]);
+    const handleSSE = (event) => {
+      const detail = event?.detail;
+      if (!detail || detail.type !== 'proctoring_update') return;
+      const payloadExamId = detail.data?.exam_id;
+      if (payloadExamId && Number(payloadExamId) !== Number(examId)) return;
+      fetchSnapshot({ silent: true });
+    };
+    window.addEventListener('app:sse', handleSSE);
+    return () => {
+      clearInterval(poll);
+      window.removeEventListener('app:sse', handleSSE);
+    };
+  }, [autoRefresh, examId, fetchSnapshot]);
 
   // Smooth 1-second local countdown interpolation between polls
   useEffect(() => {
@@ -188,7 +199,7 @@ export default function LiveProctoringPanel({ examId, onInspectAttempt, showToas
             </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
               {autoRefresh
-                ? tr('Tự động đồng bộ mỗi 5 giây', 'Auto-syncing every 5 seconds')
+                ? tr('Đẩy tức thời qua SSE · Dự phòng 5s', 'Real-time SSE push · 5s fallback')
                 : tr('Đang tạm dừng tự động đồng bộ', 'Auto-sync paused')}
               {lastSyncedAt && (
                 <span>

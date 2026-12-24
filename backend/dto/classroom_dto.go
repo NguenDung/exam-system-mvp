@@ -23,7 +23,7 @@ type AddClassMemberRequest struct {
 }
 
 type JoinClassRequest struct {
-	Code string `json:"code" binding:"required,max=32"`
+	Code string `json:"code" binding:"required,max=64"`
 }
 
 type CreateAnnouncementRequest struct {
@@ -77,6 +77,7 @@ type ClassListItem struct {
 	ID                 uint      `json:"id"`
 	Name               string    `json:"name"`
 	Code               string    `json:"code"`
+	InviteToken        string    `json:"invite_token"`
 	Description        string    `json:"description"`
 	TeacherID          uint      `json:"teacher_id"`
 	TeacherName        string    `json:"teacher_name,omitempty"`
@@ -119,11 +120,30 @@ type ClassDetailClass struct {
 	ID                 uint      `json:"id"`
 	Name               string    `json:"name"`
 	Code               string    `json:"code"`
+	InviteToken        string    `json:"invite_token"`
 	Description        string    `json:"description"`
 	TeacherID          uint      `json:"teacher_id"`
 	IsEnrollmentLocked bool      `json:"is_enrollment_locked"`
 	RequireApproval    bool      `json:"require_approval"`
 	CreatedAt          time.Time `json:"created_at"`
+}
+
+type ClassDetailStudentExam struct {
+	ID               uint      `json:"id"`
+	ExamCode         string    `json:"exam_code"`
+	Title            string    `json:"title"`
+	Description      string    `json:"description"`
+	Duration         int       `json:"duration"`
+	StartTime        time.Time `json:"start_time"`
+	EndTime          time.Time `json:"end_time"`
+	Status           string    `json:"status"`
+	RequiresPassword bool      `json:"requires_password"`
+	ClassroomID      *uint     `json:"classroom_id,omitempty"`
+	QuestionCount    int64     `json:"question_count"`
+	TotalPoints      float64   `json:"total_points"`
+	AttemptStatus    string    `json:"attempt_status"`
+	AttemptID        *uint     `json:"attempt_id,omitempty"`
+	Score            *float64  `json:"score,omitempty"`
 }
 
 type ClassDetailResponse struct {

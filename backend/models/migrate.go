@@ -3,6 +3,8 @@ package models
 import (
 	"fmt"
 
+	"exam-system-mvp/utils"
+
 	"gorm.io/gorm"
 )
 
@@ -20,6 +22,7 @@ func Migrate(db *gorm.DB) error {
 		&Appeal{},
 		&AuditLog{},
 		&Notification{},
+		&UploadedFile{},
 	); err != nil {
 		return fmt.Errorf("auto migrate schema: %w", err)
 	}
@@ -59,6 +62,27 @@ func Migrate(db *gorm.DB) error {
 		ON classroom_members (classroom_id, student_id)
 	`).Error; err != nil {
 		return fmt.Errorf("create unique index idx_classroom_members_class_student: %w", err)
+	}
+
+	var missingInviteClassIDs []uint
+	if err := db.Raw(`
+		SELECT id FROM classrooms
+		WHERE invite_token IS NULL OR invite_token = ''
+	`).Scan(&missingInviteClassIDs).Error; err != nil {
+		return fmt.Errorf("query classrooms missing invite_token: %w", err)
+	}
+	for _, cid := range missingInviteClassIDs {
+		if err := db.Exec(`
+			UPDATE classrooms SET invite_token = ? WHERE id = ?
+		`, utils.GenerateUUIDv7(), cid).Error; err != nil {
+			return fmt.Errorf("backfill classroom invite_token (id=%d): %w", cid, err)
+		}
+	}
+	if err := db.Exec(`
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_classrooms_invite_token
+		ON classrooms (invite_token)
+	`).Error; err != nil {
+		return fmt.Errorf("create unique index idx_classrooms_invite_token: %w", err)
 	}
 
 	if err := db.Exec(`
@@ -145,6 +169,20 @@ func Migrate(db *gorm.DB) error {
 		ON exams (status, classroom_id, start_time)
 	`).Error; err != nil {
 		return fmt.Errorf("create index idx_exams_status_classroom_start: %w", err)
+	}
+
+	if err := db.Exec(`
+		CREATE INDEX IF NOT EXISTS idx_audit_logs_created_id
+		ON audit_logs (created_at DESC, id DESC)
+	`).Error; err != nil {
+		return fmt.Errorf("create index idx_audit_logs_created_id: %w", err)
+	}
+
+	if err := db.Exec(`
+		CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_created_id
+		ON audit_logs (actor_id, created_at DESC, id DESC)
+	`).Error; err != nil {
+		return fmt.Errorf("create index idx_audit_logs_actor_created_id: %w", err)
 	}
 
 	return nil

@@ -14,6 +14,7 @@ import (
 	"exam-system-mvp/repository"
 	"exam-system-mvp/router"
 	"exam-system-mvp/service"
+	"exam-system-mvp/sse"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -29,6 +30,7 @@ type Server struct {
 	engine            *gin.Engine
 	httpServer        *http.Server
 	examTakingService service.ExamTakingService
+	sseHub            *sse.Hub
 
 	workerMu     sync.Mutex
 	workerCancel context.CancelFunc
@@ -89,17 +91,24 @@ func NewWithLogger(cfg *config.Config, db *gorm.DB, appLogger *slog.Logger) *Ser
 	examRepo := repository.NewExamRepository(db)
 	appealRepo := repository.NewAppealRepository(db)
 
-	// 2. Services
+	// 2. Services & Real-Time SSE Hub
+	sseHub := sse.NewHub()
 	notifSvc := service.NewNotificationService(notifRepo, appLogger)
+	notifSvc.SetEventPublisher(sseHub)
 	authSvc := service.NewAuthService(userRepo, cfg.JWT)
+	authSvc.SetSessionDisconnector(sseHub)
 	userSvc := service.NewUserService(userRepo, notifSvc)
+	userSvc.SetSessionDisconnector(sseHub)
 	classSvc := service.NewClassroomService(classRepo, userRepo, notifSvc)
 	examSvc := service.NewExamService(examRepo, userRepo, notifSvc)
+	examSvc.SetEventPublisher(sseHub)
+	examSvc.SetSessionDisconnector(sseHub)
 	examTakingSvc := service.NewExamTakingService(examRepo, classRepo, userRepo, cfg.Exam)
+	examTakingSvc.SetEventPublisher(sseHub)
 	appealSvc := service.NewAppealService(appealRepo, examRepo, notifSvc, cfg.Exam.AppealWindow)
 
 	// 3. Handlers
-	uploadHandler := handlers.NewUploadHandler("")
+	uploadHandler := handlers.NewUploadHandler("", db)
 	h := router.Handlers{
 		Auth:         handlers.NewAuthHandler(authSvc),
 		User:         handlers.NewUserHandler(userSvc),
@@ -109,6 +118,7 @@ func NewWithLogger(cfg *config.Config, db *gorm.DB, appLogger *slog.Logger) *Ser
 		Appeal:       handlers.NewAppealHandler(appealSvc),
 		Notification: handlers.NewNotificationHandler(notifSvc),
 		Upload:       uploadHandler,
+		SSE:          handlers.NewSSEHandler(sseHub),
 	}
 
 	// 4. Router & HTTP Server
@@ -130,6 +140,7 @@ func NewWithLogger(cfg *config.Config, db *gorm.DB, appLogger *slog.Logger) *Ser
 		engine:            engine,
 		httpServer:        httpSrv,
 		examTakingService: examTakingSvc,
+		sseHub:            sseHub,
 	}
 }
 
@@ -186,6 +197,9 @@ func (s *Server) Start() error {
 // Shutdown gracefully stops the HTTP server, waits for background workers to exit,
 // and flushes/closes the log file handle.
 func (s *Server) Shutdown(ctx context.Context) error {
+	if s.sseHub != nil {
+		s.sseHub.CloseAll()
+	}
 	err := s.httpServer.Shutdown(ctx)
 
 	s.workerMu.Lock()

@@ -36,9 +36,9 @@ try {
     exit 1
   }
 
-  Write-Host "2/2 Dang lay duong link HTTPS cong khai & ma QR..." -ForegroundColor Cyan
+  Write-Host "2/2 Dang lay duong link HTTPS cong khai & ma QR (HTTP/2)..." -ForegroundColor Cyan
   $publicUrl = $null
-  for ($i = 0; $i -lt 30; $i++) {
+  for ($i = 0; $i -lt 45; $i++) {
     $rawUrl = (& docker exec exam_mvp_tunnel cat /shared/public_url.txt 2>$null | Out-String).Trim()
     if ($rawUrl -match '^https://[a-z0-9-]+\.trycloudflare\.com$') {
       $publicUrl = $rawUrl

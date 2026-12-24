@@ -17,7 +17,7 @@ export default function ClassroomsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const isTeacher = user?.role === 'teacher';
-  const initialInviteCode = (searchParams.get('join') || '').trim().toUpperCase();
+  const initialInviteCode = (searchParams.get('join') || '').trim();
 
   const [classes, setClasses] = useState([]);
   const [pendingClasses, setPendingClasses] = useState([]);
@@ -88,9 +88,13 @@ export default function ClassroomsPage() {
     setTimeout(() => setCopiedKey(''), 2000);
   };
 
-  const buildInviteUrl = (code) => {
+  const buildInviteUrl = (clsOrCode) => {
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    return `${origin}/classes?join=${encodeURIComponent(code)}`;
+    const token =
+      typeof clsOrCode === 'string'
+        ? clsOrCode
+        : clsOrCode?.invite_token || clsOrCode?.code || '';
+    return `${origin}/classes?join=${encodeURIComponent(token)}`;
   };
 
   const clearInviteParam = () => {
@@ -186,9 +190,9 @@ export default function ClassroomsPage() {
 
   const handleJoinClass = async (e) => {
     e.preventDefault();
-    const code = joinCode.trim().toUpperCase();
+    const code = joinCode.trim();
     if (!code) {
-      setModalError(tr('Vui lòng nhập mã lớp học', 'Please enter a class code'));
+      setModalError(tr('Vui lòng nhập mã lớp học hoặc mã UUID', 'Please enter a class code or UUID invite token'));
       return;
     }
     try {
@@ -373,10 +377,10 @@ export default function ClassroomsPage() {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleCopyText(buildInviteUrl(cls.code), `link:${cls.code}`);
+                            handleCopyText(buildInviteUrl(cls), `link:${cls.code}`);
                           }}
                           className="text-[11px] font-semibold bg-white/15 hover:bg-white/25 backdrop-blur-md text-white border border-white/20 px-2 py-0.5 rounded-md transition-colors"
-                          title={tr('Sao chép link mời vào lớp', 'Copy 1-click invite link')}
+                          title={tr('Sao chép link mời UUID vào lớp', 'Copy 1-click UUID invite link')}
                         >
                           {copiedKey === `link:${cls.code}` ? tr('✓ Link', '✓ Link') : tr('Chép link', 'Invite Link')}
                         </button>
@@ -703,16 +707,16 @@ export default function ClassroomsPage() {
             <form onSubmit={handleJoinClass} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
-                  {tr('Mã lớp học *', 'Class Code *')}
+                  {tr('Mã lớp học hoặc UUID mời *', 'Class Code or Invite UUID *')}
                 </label>
                 <input
                   type="text"
                   required
-                  maxLength={20}
-                  placeholder={tr('Ví dụ: WEB2026 hoặc K8M2P4', 'e.g., WEB2026 or K8M2P4')}
+                  maxLength={64}
+                  placeholder={tr('VD: WEB2026 hoặc mã UUID 36 ký tự', 'e.g. WEB2026 or 36-char UUID')}
                   value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                  className="w-full text-center tracking-widest font-mono text-lg uppercase px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                  onChange={(e) => setJoinCode(e.target.value)}
+                  className="w-full text-center tracking-wide font-mono text-sm px-3 py-2.5 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-blue-500 focus:outline-none"
                 />
               </div>
               <div className="flex justify-end gap-3 pt-2">

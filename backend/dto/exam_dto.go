@@ -341,21 +341,24 @@ type StudentListItem struct {
 }
 
 type AvailableExamItem struct {
-	ID            uint                `json:"id"`
-	ExamCode      string              `json:"exam_code"`
-	Title         string              `json:"title"`
-	Description   string              `json:"description"`
+	ID               uint                `json:"id"`
+	ExamCode         string              `json:"exam_code"`
+	Title            string              `json:"title"`
+	Description      string              `json:"description"`
 	Duration         int                 `json:"duration"`
 	StartTime        time.Time           `json:"start_time"`
 	EndTime          time.Time           `json:"end_time"`
 	RequiresPassword bool                `json:"requires_password"`
+	ClassroomID      *uint               `json:"classroom_id,omitempty"`
+	ClassroomName    string              `json:"classroom_name,omitempty"`
+	ClassroomCode    string              `json:"classroom_code,omitempty"`
 	QuestionCount    int64               `json:"question_count"`
-	TotalPoints   float64             `json:"total_points"`
-	ExamStatus    string              `json:"exam_status"`
-	AttemptStatus string              `json:"attempt_status"`
-	AttemptID     *uint               `json:"attempt_id,omitempty"`
-	Score         *float64            `json:"score,omitempty"`
-	Attempt       *models.ExamAttempt `json:"attempt,omitempty"`
+	TotalPoints      float64             `json:"total_points"`
+	ExamStatus       string              `json:"exam_status"`
+	AttemptStatus    string              `json:"attempt_status"`
+	AttemptID        *uint               `json:"attempt_id,omitempty"`
+	Score            *float64            `json:"score,omitempty"`
+	Attempt          *models.ExamAttempt `json:"attempt,omitempty"`
 }
 
 type LookupExamResponse struct {

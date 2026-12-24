@@ -1078,12 +1078,13 @@ func (h *ExamHandler) TeacherDeleteStudent(c *gin.Context) {
 }
 
 // TeacherGetAuditLogs godoc
-// @Summary Xem nhật ký kiểm toán các thao tác điểm số và phòng thi (có phân trang)
+// @Summary Xem nhật ký kiểm toán các thao tác điểm số và phòng thi (hỗ trợ phân trang offset & keyset cursor)
 // @Tags Teacher Results & Audit
 // @Produce json
 // @Security BearerAuth
-// @Param page query int false "Trang (mặc định 1)"
+// @Param page query int false "Trang (mặc định 1, bỏ qua khi truyền cursor)"
 // @Param page_size query int false "Số dòng mỗi trang (mặc định 20, tối đa 100)"
+// @Param cursor query string false "Keyset cursor từ pagination.next_cursor để tải trang kế tiếp O(log N)"
 // @Success 200 {object} dto.AuditLogsResponse
 // @Failure 400 {object} dto.ErrorResponse
 // @Router /api/teacher/audit-logs [get]
@@ -1096,19 +1097,14 @@ func (h *ExamHandler) TeacherGetAuditLogs(c *gin.Context) {
 		response.ValidationError(c, err)
 		return
 	}
-	query.Normalize(20)
 
-	logs, total, err := h.examService.GetAuditLogs(c.Request.Context(), teacherID, query)
+	res, err := h.examService.GetAuditLogs(c.Request.Context(), teacherID, query)
 	if err != nil {
 		response.FromError(c, err)
 		return
 	}
 
-	response.OK(c, dto.AuditLogsResponse{
-		Data:       logs,
-		Logs:       logs,
-		Pagination: dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
-	})
+	response.OK(c, res)
 }
 
 // TeacherGetLiveMonitor godoc

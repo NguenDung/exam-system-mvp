@@ -118,8 +118,14 @@ func TestRule2A_SingleActiveSession_AndPasswordChangeRevocation(t *testing.T) {
 		t.Fatalf("device A after device B login: want 401 AUTH_SESSION_REVOKED, got %d (%s)", wKicked.Code, wKicked.Body.String())
 	}
 
-	// Student changes password via PUT /api/profile -> revokes tokenB via token_version++.
-	wPwd := do(t, srv, "PUT", "/api/profile", tokenB, gin.H{"password": "newpassword123"})
+	// Omitting current_password when changing password MUST be rejected (400).
+	wPwdNoCur := do(t, srv, "PUT", "/api/profile", tokenB, gin.H{"password": "newpassword123"})
+	if wPwdNoCur.Code != http.StatusBadRequest {
+		t.Fatalf("update password without current_password: want 400, got %d (%s)", wPwdNoCur.Code, wPwdNoCur.Body.String())
+	}
+
+	// Student changes password via PUT /api/profile with valid current_password -> revokes tokenB via token_version++.
+	wPwd := do(t, srv, "PUT", "/api/profile", tokenB, gin.H{"current_password": "123456", "password": "newpassword123"})
 	if wPwd.Code != http.StatusOK {
 		t.Fatalf("update password: want 200, got %d (%s)", wPwd.Code, wPwd.Body.String())
 	}

@@ -18,12 +18,13 @@ func NewNotificationHandler(svc service.NotificationService) *NotificationHandle
 }
 
 // GetNotifications godoc
-// @Summary Lấy danh sách thông báo và số lượng chưa đọc (có phân trang)
+// @Summary Lấy danh sách thông báo và số lượng chưa đọc (hỗ trợ phân trang offset & keyset cursor)
 // @Tags Notifications
 // @Produce json
 // @Security BearerAuth
-// @Param page query int false "Trang (mặc định 1)"
+// @Param page query int false "Trang (mặc định 1, bỏ qua khi truyền cursor)"
 // @Param page_size query int false "Số dòng mỗi trang (mặc định 20, tối đa 100)"
+// @Param cursor query string false "Keyset cursor từ pagination.next_cursor để tải trang kế tiếp O(log N)"
 // @Success 200 {object} dto.NotificationListResponse
 // @Failure 400 {object} dto.ErrorResponse
 // @Failure 401 {object} dto.ErrorResponse

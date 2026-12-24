@@ -82,7 +82,12 @@ func (s *appealService) GetHistoryDetail(ctx context.Context, submissionID, stud
 		return nil, fmt.Errorf("failed to get submission detail: %w", err)
 	}
 
-	showCorrectAnswers := time.Now().After(exam.EndTime)
+	now := time.Now()
+	hasActiveExtended, extErr := s.examRepo.HasActiveExtendedAttempt(ctx, exam.ID, now)
+	if extErr != nil {
+		return nil, fmt.Errorf("failed to check active extended attempts: %w", extErr)
+	}
+	showCorrectAnswers := now.After(exam.EndTime) && !hasActiveExtended
 	if !showCorrectAnswers {
 		for i := range answers {
 			answers[i].CorrectOption = nil
@@ -148,10 +153,14 @@ func (s *appealService) CreateAppeal(ctx context.Context, studentID uint, req dt
 		return nil, fmt.Errorf("failed to find exam: %w", err)
 	}
 
-	// Rule 5A: appeals are only allowed after exam.EndTime and within the appeal window.
+	// Rule 5A: appeals are only allowed after exam.EndTime (and after any extended attempts finish) within the appeal window.
 	// Fail closed if exam.EndTime is unset/zero.
 	now := time.Now()
-	if exam.EndTime.IsZero() || !now.After(exam.EndTime) {
+	hasActiveExtended, extErr := s.examRepo.HasActiveExtendedAttempt(ctx, exam.ID, now)
+	if extErr != nil {
+		return nil, fmt.Errorf("failed to check active extended attempts: %w", extErr)
+	}
+	if exam.EndTime.IsZero() || !now.After(exam.EndTime) || hasActiveExtended {
 		return nil, apperror.ErrAppealBeforeExamEnd
 	}
 	if now.After(exam.EndTime.Add(s.appealWindow)) {

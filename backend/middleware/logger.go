@@ -80,17 +80,30 @@ func LoggerMiddleware(log *slog.Logger) gin.HandlerFunc {
 			traceID = reqIDStr
 		}
 
+		responseClass := response.StatusClass(status)
+		responseCode := strings.TrimSpace(c.GetString(response.ResponseCodeContextKey))
+		if responseCode == "" {
+			responseCode = response.DefaultCodeForStatus(status)
+		}
+
 		attrs := []slog.Attr{
 			slog.String("trace_id", traceID),
 			slog.String("request_id", reqIDStr),
 			slog.String("method", c.Request.Method),
 			slog.String("path", path),
 			slog.Int("status", status),
+			slog.String("response_class", responseClass),
+			slog.String("response_code", responseCode),
 			slog.Float64("latency_ms", float64(latency.Microseconds())/1000.0),
 			slog.String("client_ip", c.ClientIP()),
 			slog.Int("bytes_out", bytesOut),
 		}
 
+		if status >= http.StatusMultipleChoices && status < http.StatusBadRequest {
+			if loc := strings.TrimSpace(c.Writer.Header().Get("Location")); loc != "" {
+				attrs = append(attrs, slog.String("redirect_location", loc))
+			}
+		}
 		if route := c.FullPath(); route != "" {
 			attrs = append(attrs, slog.String("route", route))
 		}
@@ -113,14 +126,17 @@ func LoggerMiddleware(log *slog.Logger) gin.HandlerFunc {
 		}
 
 		level := slog.LevelInfo
-		msg := "HTTP request"
+		msg := "HTTP 2xx success"
 		switch {
 		case status >= http.StatusInternalServerError:
 			level = slog.LevelError
-			msg = "HTTP request failed"
+			msg = "HTTP 5xx server error"
 		case status >= http.StatusBadRequest:
 			level = slog.LevelWarn
-			msg = "HTTP request warning"
+			msg = "HTTP 4xx client error"
+		case status >= http.StatusMultipleChoices:
+			level = slog.LevelInfo
+			msg = "HTTP 3xx redirect"
 		}
 
 		log.LogAttrs(c.Request.Context(), level, msg, attrs...)

@@ -2133,6 +2133,10 @@ func seedExtendedShowcaseData(
 			_ = db.Model(&QuestionBankItem{}).Where("id IN ?", itemIDs).Update("is_shared", true).Error
 		}
 	}
+
+	// 11. Top up comprehensive v1.8.0 QA dataset (18 classrooms, 32 exams, 186 questions, 145 bank items,
+	// 74 attempts including 9 live/extended, 20 appeals, 80 notifications, 60 audit logs).
+	seedV18RichDataset(db, adminEmail, users, classrooms, seededExams, fileSizes, now)
 }
 
 func ensureDemoNotification(db *gorm.DB, n Notification) {

@@ -1025,26 +1025,40 @@ export default function ProfilePage() {
             </div>
 
             <div>
-              <label className="label">
-                {formData.role === 'teacher' ? tr('Mã Giảng viên', 'Lecturer ID') : tr('Mã Sinh viên', 'Student ID')}
+              <label className="label flex items-center justify-between gap-2">
+                <span>{formData.role === 'teacher' ? tr('Mã Giảng viên', 'Lecturer ID') : tr('Mã Sinh viên', 'Student ID')}</span>
+                {!user?.is_admin && Boolean((user?.student_code || '').trim()) && (
+                  <span className="text-[10px] font-semibold text-slate-400">
+                    {tr('Đã cố định', 'Locked')}
+                  </span>
+                )}
               </label>
               <input
                 type="text"
                 value={formData.student_code}
+                disabled={!user?.is_admin && Boolean((user?.student_code || '').trim())}
                 onChange={(e) => setFormData({ ...formData, student_code: e.target.value })}
                 placeholder={formData.role === 'teacher' ? tr('VD: GV001', 'e.g. GV001') : tr('VD: SV2026001', 'e.g. SV2026001')}
-                className="input font-mono"
+                className="input font-mono disabled:opacity-70 disabled:cursor-not-allowed"
               />
             </div>
 
             <div>
-              <label className="label">{tr('Khoa / Đơn vị', 'Faculty / School')}</label>
+              <label className="label flex items-center justify-between gap-2">
+                <span>{tr('Khoa / Đơn vị', 'Faculty / School')}</span>
+                {formData.role === 'teacher' && !user?.is_admin && Boolean((user?.department || '').trim()) && (
+                  <span className="text-[10px] font-semibold text-slate-400">
+                    {tr('Cố định theo Khoa', 'Faculty-locked')}
+                  </span>
+                )}
+              </label>
               <input
                 type="text"
                 value={formData.department}
+                disabled={formData.role === 'teacher' && !user?.is_admin && Boolean((user?.department || '').trim())}
                 onChange={(e) => setFormData({ ...formData, department: e.target.value })}
                 placeholder={tr('VD: Khoa Công nghệ thông tin', 'e.g. Faculty of Information Technology')}
-                className="input"
+                className="input disabled:opacity-70 disabled:cursor-not-allowed"
               />
             </div>
 

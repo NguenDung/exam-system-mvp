@@ -223,3 +223,72 @@ func TestFromError_DistinguishesClientAndInternalErrors_WithI18n(t *testing.T) {
 		t.Fatalf("raw internal error leaked to client: %s", wRaw.Body.String())
 	}
 }
+
+func TestSuccessAndRedirectResponseCodes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("request_id", "req-2xx-3xx")
+		c.Next()
+	})
+	r.GET("/ok", func(c *gin.Context) {
+		OK(c, gin.H{"item": "exam"})
+	})
+	r.GET("/health-like", func(c *gin.Context) {
+		OK(c, gin.H{"status": "ok", "service": "exam-system-mvp"})
+	})
+	r.POST("/created", func(c *gin.Context) {
+		Created(c, gin.H{"id": 99})
+	})
+	r.GET("/redirect", func(c *gin.Context) {
+		Redirect(c, http.StatusFound, "/swagger/index.html")
+	})
+	r.GET("/cached", func(c *gin.Context) {
+		NotModified(c)
+	})
+
+	// 1. 200 OK includes SUCCESS_OK, status=200, request_id, trace_id
+	wOK := httptest.NewRecorder()
+	r.ServeHTTP(wOK, httptest.NewRequest(http.MethodGet, "/ok", nil))
+	if wOK.Code != http.StatusOK || wOK.Header().Get(ResponseCodeHeader) != CodeOK {
+		t.Fatalf("GET /ok: status=%d header=%q", wOK.Code, wOK.Header().Get(ResponseCodeHeader))
+	}
+	var okBody map[string]interface{}
+	_ = json.Unmarshal(wOK.Body.Bytes(), &okBody)
+	if okBody["code"] != CodeOK || okBody["status"] != float64(200) || okBody["item"] != "exam" || okBody["trace_id"] != "req-2xx-3xx" {
+		t.Fatalf("unexpected 200 enriched payload: %+v", okBody)
+	}
+
+	// 2. Domain string "status" is preserved while injecting http_status=200 & code=SUCCESS_OK
+	wHealth := httptest.NewRecorder()
+	r.ServeHTTP(wHealth, httptest.NewRequest(http.MethodGet, "/health-like", nil))
+	var healthBody map[string]interface{}
+	_ = json.Unmarshal(wHealth.Body.Bytes(), &healthBody)
+	if healthBody["status"] != "ok" || healthBody["http_status"] != float64(200) || healthBody["code"] != CodeOK {
+		t.Fatalf("expected domain status preserved: %+v", healthBody)
+	}
+
+	// 3. 201 Created includes SUCCESS_CREATED
+	wCreated := httptest.NewRecorder()
+	r.ServeHTTP(wCreated, httptest.NewRequest(http.MethodPost, "/created", nil))
+	var createdBody map[string]interface{}
+	_ = json.Unmarshal(wCreated.Body.Bytes(), &createdBody)
+	if wCreated.Code != http.StatusCreated || createdBody["code"] != CodeCreated || createdBody["status"] != float64(201) {
+		t.Fatalf("unexpected 201 payload: %+v", createdBody)
+	}
+
+	// 4. 302 Redirect sets REDIRECT_FOUND header + Location
+	wRedir := httptest.NewRecorder()
+	r.ServeHTTP(wRedir, httptest.NewRequest(http.MethodGet, "/redirect", nil))
+	if wRedir.Code != http.StatusFound || wRedir.Header().Get(ResponseCodeHeader) != CodeFound || wRedir.Header().Get("Location") != "/swagger/index.html" {
+		t.Fatalf("unexpected 302 redirect: code=%d hdr=%q loc=%q", wRedir.Code, wRedir.Header().Get(ResponseCodeHeader), wRedir.Header().Get("Location"))
+	}
+
+	// 5. 304 Not Modified sets REDIRECT_NOT_MODIFIED
+	wCache := httptest.NewRecorder()
+	r.ServeHTTP(wCache, httptest.NewRequest(http.MethodGet, "/cached", nil))
+	if wCache.Code != http.StatusNotModified || wCache.Header().Get(ResponseCodeHeader) != CodeNotModified {
+		t.Fatalf("unexpected 304 response: code=%d hdr=%q", wCache.Code, wCache.Header().Get(ResponseCodeHeader))
+	}
+}

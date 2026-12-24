@@ -352,14 +352,18 @@ func TestV16_Uploads_And_AuthorizedClassAttachmentDownload(t *testing.T) {
 		t.Fatalf("unexpected image upload response: %+v", imgBody)
 	}
 
-	// Serve uploaded media cleanly with nosniff
-	wMedia := do(t, srv, "GET", mediaURL, "", nil)
+	// Unauthenticated media access must be blocked (401); authenticated access returns 200 + nosniff.
+	wMediaAnon := do(t, srv, "GET", mediaURL, "", nil)
+	if wMediaAnon.Code != http.StatusUnauthorized {
+		t.Fatalf("GET media unauthenticated: want 401, got %d", wMediaAnon.Code)
+	}
+	wMedia := do(t, srv, "GET", mediaURL, teacherToken, nil)
 	if wMedia.Code != http.StatusOK || wMedia.Header().Get("X-Content-Type-Options") != "nosniff" {
-		t.Fatalf("GET media: want 200+nosniff, got %d headers=%v", wMedia.Code, wMedia.Header())
+		t.Fatalf("GET media authenticated: want 200+nosniff, got %d headers=%v", wMedia.Code, wMedia.Header())
 	}
 
 	// Path traversal blocked
-	wTrav := do(t, srv, "GET", "/api/media/..%2Fsecret.png", "", nil)
+	wTrav := do(t, srv, "GET", "/api/media/..%2Fsecret.png", teacherToken, nil)
 	if wTrav.Code != http.StatusNotFound {
 		t.Fatalf("media traversal: want 404, got %d", wTrav.Code)
 	}

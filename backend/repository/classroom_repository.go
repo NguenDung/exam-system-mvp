@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"exam-system-mvp/apperror"
@@ -24,6 +25,7 @@ type ClassroomRepository interface {
 	FindPendingByStudentID(ctx context.Context, studentID uint) ([]models.Classroom, error)
 	FindMember(ctx context.Context, classID, studentID uint) (*models.ClassroomMember, error)
 	AddMember(ctx context.Context, member *models.ClassroomMember) error
+	JoinClassAtomic(ctx context.Context, classID, studentID uint) (*models.Classroom, string, error)
 	ApproveMember(ctx context.Context, classID, studentID uint, now time.Time) (int64, error)
 	ApproveAllPendingMembers(ctx context.Context, classID uint, now time.Time) ([]uint, error)
 	RejectPendingMember(ctx context.Context, classID, studentID uint) (int64, error)
@@ -33,11 +35,16 @@ type ClassroomRepository interface {
 	GetApprovedStudentIDs(ctx context.Context, classID uint) ([]uint, error)
 	GetClassExams(ctx context.Context, classID uint) ([]models.Exam, error)
 	GetClassAttempts(ctx context.Context, examIDs []uint) ([]models.ExamAttempt, error)
+	GetStudentAttemptsByExamIDs(ctx context.Context, examIDs []uint, studentID uint) (map[uint]models.ExamAttempt, error)
+	GetExamQuestionStats(ctx context.Context, examIDs []uint) (map[uint]ExamQuestionStats, error)
 	GetExamMaxPoints(ctx context.Context, examIDs []uint) (map[uint]float64, error)
 	CountMembersByClassIDs(ctx context.Context, classIDs []uint) (map[uint]int64, error)
 	CountPendingMembersByClassIDs(ctx context.Context, classIDs []uint) (map[uint]int64, error)
 	CountExamsByClassIDs(ctx context.Context, classIDs []uint) (map[uint]int64, error)
+	CountPublishedExamsByClassIDs(ctx context.Context, classIDs []uint) (map[uint]int64, error)
 	CountAnnouncementsByClassIDs(ctx context.Context, classIDs []uint) (map[uint]int64, error)
+	VerifyUploadedAttachmentOwner(ctx context.Context, storedName string, teacherID uint) (bool, error)
+	CountAttachmentReferences(ctx context.Context, storedName string) (int64, error)
 	ListAnnouncements(ctx context.Context, classID uint) ([]models.ClassAnnouncement, error)
 	FindAnnouncementByID(ctx context.Context, id uint) (*models.ClassAnnouncement, error)
 	CreateAnnouncement(ctx context.Context, ann *models.ClassAnnouncement) error
@@ -74,9 +81,24 @@ func (r *gormClassroomRepository) FindByIDWithTeacher(ctx context.Context, id ui
 }
 
 func (r *gormClassroomRepository) FindByCode(ctx context.Context, code string) (*models.Classroom, error) {
+	trimmed := strings.TrimSpace(code)
+	if trimmed == "" {
+		return nil, gorm.ErrRecordNotFound
+	}
 	var class models.Classroom
-	if err := r.db.WithContext(ctx).Where("code = ?", code).First(&class).Error; err != nil {
-		return nil, err
+	res := r.db.WithContext(ctx).Raw(`
+		SELECT id, name, code, invite_token, description, teacher_id,
+		       is_enrollment_locked, require_approval, created_at, updated_at, deleted_at
+		FROM classrooms
+		WHERE deleted_at IS NULL
+		  AND (UPPER(code) = ? OR LOWER(invite_token) = ?)
+		LIMIT 1
+	`, strings.ToUpper(trimmed), strings.ToLower(trimmed)).Scan(&class)
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 || class.ID == 0 {
+		return nil, gorm.ErrRecordNotFound
 	}
 	return &class, nil
 }
@@ -123,63 +145,139 @@ func (r *gormClassroomRepository) DeleteAtomic(ctx context.Context, teacherID, c
 	})
 }
 
+func (r *gormClassroomRepository) hydrateClassroomTeachers(ctx context.Context, classes []models.Classroom) error {
+	if len(classes) == 0 {
+		return nil
+	}
+	teacherIDs := make([]uint, 0, len(classes))
+	for _, c := range classes {
+		teacherIDs = append(teacherIDs, c.TeacherID)
+	}
+	uniqueIDs := dedupUintIDs(teacherIDs)
+	if len(uniqueIDs) == 0 {
+		return nil
+	}
+	inClause, args := sqlInPlaceholders(uniqueIDs)
+	var teachers []models.User
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT id, email, full_name, role, avatar_url, bio, department, major, cohort, student_code
+		FROM users
+		WHERE id IN `+inClause,
+		args...,
+	).Scan(&teachers).Error; err != nil {
+		return err
+	}
+	teacherMap := make(map[uint]models.User, len(teachers))
+	for _, t := range teachers {
+		teacherMap[t.ID] = t
+	}
+	for i := range classes {
+		if t, ok := teacherMap[classes[i].TeacherID]; ok {
+			classes[i].Teacher = t
+		}
+	}
+	return nil
+}
+
 func (r *gormClassroomRepository) FindByTeacherIDPaginated(ctx context.Context, teacherID uint, page, pageSize int) ([]models.Classroom, int64, error) {
-	db := r.db.WithContext(ctx).Model(&models.Classroom{}).Where("teacher_id = ?", teacherID)
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	offset := (page - 1) * pageSize
 
 	var total int64
-	if err := db.Count(&total).Error; err != nil {
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT COUNT(*)
+		FROM classrooms
+		WHERE teacher_id = ? AND deleted_at IS NULL
+	`, teacherID).Scan(&total).Error; err != nil {
 		return nil, 0, err
 	}
 
-	var classes []models.Classroom
-	err := db.Preload("Teacher").
-		Order("created_at DESC, id DESC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
-		Find(&classes).Error
-	return classes, total, err
+	classes := make([]models.Classroom, 0)
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT id, name, code, invite_token, description, teacher_id,
+		       is_enrollment_locked, require_approval, created_at, updated_at, deleted_at
+		FROM classrooms
+		WHERE teacher_id = ? AND deleted_at IS NULL
+		ORDER BY created_at DESC, id DESC
+		LIMIT ? OFFSET ?
+	`, teacherID, pageSize, offset).Scan(&classes).Error; err != nil {
+		return nil, 0, err
+	}
+
+	if err := r.hydrateClassroomTeachers(ctx, classes); err != nil {
+		return nil, 0, err
+	}
+	return classes, total, nil
 }
 
 func (r *gormClassroomRepository) FindEnrolledByStudentID(ctx context.Context, studentID uint) ([]models.Classroom, error) {
-	var classIDs []uint
-	if err := r.db.WithContext(ctx).Model(&models.ClassroomMember{}).
-		Where("student_id = ? AND status = ?", studentID, models.MemberStatusApproved).
-		Pluck("classroom_id", &classIDs).Error; err != nil {
+	classes := make([]models.Classroom, 0)
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT c.id, c.name, c.code, c.invite_token, c.description, c.teacher_id,
+		       c.is_enrollment_locked, c.require_approval, c.created_at, c.updated_at, c.deleted_at
+		FROM classrooms c
+		INNER JOIN classroom_members cm ON cm.classroom_id = c.id
+		WHERE c.deleted_at IS NULL
+		  AND cm.student_id = ?
+		  AND cm.status = ?
+		ORDER BY c.created_at DESC, c.id DESC
+	`, studentID, models.MemberStatusApproved).Scan(&classes).Error; err != nil {
 		return nil, err
 	}
-	if len(classIDs) == 0 {
-		return []models.Classroom{}, nil
+	if err := r.hydrateClassroomTeachers(ctx, classes); err != nil {
+		return nil, err
 	}
-	var classes []models.Classroom
-	err := r.db.WithContext(ctx).Where("id IN ?", classIDs).Preload("Teacher").Order("created_at DESC").Find(&classes).Error
-	return classes, err
+	return classes, nil
 }
 
 func (r *gormClassroomRepository) FindEnrolledByStudentIDPaginated(ctx context.Context, studentID uint, page, pageSize int) ([]models.Classroom, int64, error) {
-	var classIDs []uint
-	if err := r.db.WithContext(ctx).Model(&models.ClassroomMember{}).
-		Where("student_id = ? AND status = ?", studentID, models.MemberStatusApproved).
-		Pluck("classroom_id", &classIDs).Error; err != nil {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	offset := (page - 1) * pageSize
+
+	var total int64
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT COUNT(*)
+		FROM classrooms c
+		INNER JOIN classroom_members cm ON cm.classroom_id = c.id
+		WHERE c.deleted_at IS NULL
+		  AND cm.student_id = ?
+		  AND cm.status = ?
+	`, studentID, models.MemberStatusApproved).Scan(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	if len(classIDs) == 0 {
+	if total == 0 {
 		return []models.Classroom{}, 0, nil
 	}
 
-	db := r.db.WithContext(ctx).Model(&models.Classroom{}).Where("id IN ?", classIDs)
-
-	var total int64
-	if err := db.Count(&total).Error; err != nil {
+	classes := make([]models.Classroom, 0)
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT c.id, c.name, c.code, c.invite_token, c.description, c.teacher_id,
+		       c.is_enrollment_locked, c.require_approval, c.created_at, c.updated_at, c.deleted_at
+		FROM classrooms c
+		INNER JOIN classroom_members cm ON cm.classroom_id = c.id
+		WHERE c.deleted_at IS NULL
+		  AND cm.student_id = ?
+		  AND cm.status = ?
+		ORDER BY c.created_at DESC, c.id DESC
+		LIMIT ? OFFSET ?
+	`, studentID, models.MemberStatusApproved, pageSize, offset).Scan(&classes).Error; err != nil {
 		return nil, 0, err
 	}
 
-	var classes []models.Classroom
-	err := db.Preload("Teacher").
-		Order("created_at DESC, id DESC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
-		Find(&classes).Error
-	return classes, total, err
+	if err := r.hydrateClassroomTeachers(ctx, classes); err != nil {
+		return nil, 0, err
+	}
+	return classes, total, nil
 }
 
 func (r *gormClassroomRepository) FindPendingByStudentID(ctx context.Context, studentID uint) ([]models.Classroom, error) {
@@ -210,6 +308,60 @@ func (r *gormClassroomRepository) AddMember(ctx context.Context, member *models.
 		member.Status = models.MemberStatusApproved
 	}
 	return r.db.WithContext(ctx).Create(member).Error
+}
+
+func (r *gormClassroomRepository) JoinClassAtomic(ctx context.Context, classID, studentID uint) (*models.Classroom, string, error) {
+	var (
+		class  models.Classroom
+		status string
+	)
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockForShare(tx).First(&class, classID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return apperror.ErrClassroomCodeNotFound
+			}
+			return err
+		}
+
+		var existing models.ClassroomMember
+		err := tx.Where("classroom_id = ? AND student_id = ?", class.ID, studentID).First(&existing).Error
+		if err == nil {
+			if existing.Status == models.MemberStatusPending {
+				return apperror.ErrJoinRequestPending
+			}
+			return apperror.ErrAlreadyJoinedClass
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+
+		if class.IsEnrollmentLocked {
+			return apperror.ErrClassroomEnrollmentLocked
+		}
+
+		status = models.MemberStatusApproved
+		if class.RequireApproval {
+			status = models.MemberStatusPending
+		}
+
+		now := time.Now()
+		res := tx.Exec(`
+			INSERT INTO classroom_members (classroom_id, student_id, status, joined_at)
+			VALUES (?, ?, ?, ?)
+		`, class.ID, studentID, status, now)
+		if res.Error != nil {
+			lower := strings.ToLower(res.Error.Error())
+			if strings.Contains(lower, "unique") || strings.Contains(lower, "duplicate") {
+				return apperror.ErrAlreadyJoinedClass
+			}
+			return res.Error
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	return &class, status, nil
 }
 
 func (r *gormClassroomRepository) ApproveMember(ctx context.Context, classID, studentID uint, now time.Time) (int64, error) {
@@ -282,7 +434,7 @@ func (r *gormClassroomRepository) RemoveMemberAtomic(ctx context.Context, teache
 		now := time.Now()
 		for _, row := range activeRows {
 			deadline := models.AttemptDeadlineWithExtra(row.StartedAt, row.ExamDuration, row.ExtraMinutes, row.ExamEndTime)
-			if now.Before(deadline) {
+			if now.Before(deadline.Add(5 * time.Second)) {
 				return apperror.ErrMemberHasActiveExam
 			}
 		}
@@ -337,6 +489,55 @@ func (r *gormClassroomRepository) GetClassAttempts(ctx context.Context, examIDs 
 	var attempts []models.ExamAttempt
 	err := r.db.WithContext(ctx).Where("exam_id IN ?", examIDs).Find(&attempts).Error
 	return attempts, err
+}
+
+func (r *gormClassroomRepository) GetStudentAttemptsByExamIDs(ctx context.Context, examIDs []uint, studentID uint) (map[uint]models.ExamAttempt, error) {
+	uniqueIDs := dedupUintIDs(examIDs)
+	out := make(map[uint]models.ExamAttempt, len(uniqueIDs))
+	if len(uniqueIDs) == 0 {
+		return out, nil
+	}
+	inClause, inArgs := sqlInPlaceholders(uniqueIDs)
+	args := append([]any{studentID}, inArgs...)
+	var attempts []models.ExamAttempt
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT id, exam_id, user_id, status, score, teacher_note,
+		       violation_count, extra_minutes, correct_count, wrong_count,
+		       started_at, last_saved_at, submitted_at
+		FROM exam_attempts
+		WHERE user_id = ? AND exam_id IN `+inClause, args...).Scan(&attempts).Error; err != nil {
+		return nil, err
+	}
+	for _, a := range attempts {
+		out[a.ExamID] = a
+	}
+	return out, nil
+}
+
+func (r *gormClassroomRepository) GetExamQuestionStats(ctx context.Context, examIDs []uint) (map[uint]ExamQuestionStats, error) {
+	uniqueIDs := dedupUintIDs(examIDs)
+	out := make(map[uint]ExamQuestionStats, len(uniqueIDs))
+	if len(uniqueIDs) == 0 {
+		return out, nil
+	}
+	inClause, inArgs := sqlInPlaceholders(uniqueIDs)
+	var rows []struct {
+		ExamID uint
+		Count  int64
+		Points float64
+	}
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT exam_id, COUNT(id) AS count, COALESCE(SUM(points), 0) AS points
+		FROM questions
+		WHERE exam_id IN `+inClause+`
+		GROUP BY exam_id
+	`, inArgs...).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.ExamID] = ExamQuestionStats{Count: row.Count, Points: row.Points}
+	}
+	return out, nil
 }
 
 func (r *gormClassroomRepository) GetExamMaxPoints(ctx context.Context, examIDs []uint) (map[uint]float64, error) {
@@ -417,6 +618,52 @@ func (r *gormClassroomRepository) CountExamsByClassIDs(ctx context.Context, clas
 		counts[row.ClassroomID] = row.Count
 	}
 	return counts, nil
+}
+
+func (r *gormClassroomRepository) CountPublishedExamsByClassIDs(ctx context.Context, classIDs []uint) (map[uint]int64, error) {
+	uniqueIDs := dedupUintIDs(classIDs)
+	counts := make(map[uint]int64, len(uniqueIDs))
+	if len(uniqueIDs) == 0 {
+		return counts, nil
+	}
+	inClause, inArgs := sqlInPlaceholders(uniqueIDs)
+	var rows []struct {
+		ClassroomID uint
+		Count       int64
+	}
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT classroom_id, COUNT(*) AS count
+		FROM exams
+		WHERE deleted_at IS NULL AND status = 'published' AND classroom_id IN `+inClause+`
+		GROUP BY classroom_id
+	`, inArgs...).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		counts[row.ClassroomID] = row.Count
+	}
+	return counts, nil
+}
+
+func (r *gormClassroomRepository) VerifyUploadedAttachmentOwner(ctx context.Context, storedName string, teacherID uint) (bool, error) {
+	var cnt int64
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT COUNT(*)
+		FROM uploaded_files
+		WHERE stored_name = ? AND owner_id = ? AND purpose = 'class_attachment'
+	`, strings.ToLower(strings.TrimSpace(storedName)), teacherID).Scan(&cnt).Error
+	return cnt > 0, err
+}
+
+func (r *gormClassroomRepository) CountAttachmentReferences(ctx context.Context, storedName string) (int64, error) {
+	var cnt int64
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT COUNT(*)
+		FROM class_announcements
+		WHERE attachment_file_path = ?
+	`, strings.ToLower(strings.TrimSpace(storedName))).Scan(&cnt).Error
+	return cnt, err
 }
 
 func (r *gormClassroomRepository) CountAnnouncementsByClassIDs(ctx context.Context, classIDs []uint) (map[uint]int64, error) {

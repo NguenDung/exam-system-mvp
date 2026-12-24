@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"exam-system-mvp/apperror"
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
+	"exam-system-mvp/sse"
 
 	"gorm.io/gorm"
 )
@@ -25,11 +27,17 @@ type NotificationService interface {
 	DeleteNotification(ctx context.Context, id, userID uint) error
 	ClearReadNotifications(ctx context.Context, userID uint) error
 	CreateNotification(ctx context.Context, input dto.CreateNotificationInput)
+	SetEventPublisher(pub sse.Publisher)
 }
 
 type notificationService struct {
 	repo   repository.NotificationRepository
 	logger *slog.Logger
+	ssePub sse.Publisher
+}
+
+func (s *notificationService) SetEventPublisher(pub sse.Publisher) {
+	s.ssePub = pub
 }
 
 func NewNotificationService(repo repository.NotificationRepository, log ...*slog.Logger) NotificationService {
@@ -62,14 +70,49 @@ func (s *notificationService) CreateNotification(ctx context.Context, input dto.
 
 	if err := s.repo.Create(ctx, &notif); err != nil {
 		s.logger.ErrorContext(ctx, "CreateNotification error", slog.Any("error", err), slog.Uint64("user_id", uint64(input.UserID)))
+		return
+	}
+	if s.ssePub != nil {
+		s.ssePub.PublishToUser(input.UserID, "notification", notif)
 	}
 }
 
 func (s *notificationService) GetNotifications(ctx context.Context, userID uint, query dto.PaginationQuery) (*dto.NotificationListResponse, error) {
 	query.Normalize(20)
-	notifs, total, err := s.repo.ListByUserID(ctx, userID, query.Page, query.EffectivePageSize())
-	if err != nil {
-		return nil, err
+	pageSize := query.EffectivePageSize()
+
+	var (
+		notifs []models.Notification
+		meta   dto.PaginationMeta
+	)
+
+	if cursorRaw := strings.TrimSpace(query.Cursor); cursorRaw != "" {
+		cursorTime, cursorID, ok := dto.DecodeCursor(cursorRaw)
+		if !ok {
+			return nil, apperror.ErrInvalidParam.WithArgs("cursor")
+		}
+		items, hasMore, total, err := s.repo.ListByUserIDCursor(ctx, userID, &cursorTime, cursorID, pageSize)
+		if err != nil {
+			return nil, err
+		}
+		nextCursor := ""
+		if hasMore && len(items) > 0 {
+			last := items[len(items)-1]
+			nextCursor = dto.EncodeCursor(last.CreatedAt, last.ID)
+		}
+		notifs = items
+		meta = dto.NewCursorPaginationMeta(pageSize, total, nextCursor, hasMore)
+	} else {
+		items, total, err := s.repo.ListByUserID(ctx, userID, query.Page, pageSize)
+		if err != nil {
+			return nil, err
+		}
+		notifs = items
+		meta = dto.NewPaginationMeta(query.Page, pageSize, total)
+		if meta.HasMore && len(items) > 0 {
+			last := items[len(items)-1]
+			meta.NextCursor = dto.EncodeCursor(last.CreatedAt, last.ID)
+		}
 	}
 
 	unreadCount, err := s.repo.CountUnreadByUserID(ctx, userID)
@@ -80,7 +123,7 @@ func (s *notificationService) GetNotifications(ctx context.Context, userID uint,
 	return &dto.NotificationListResponse{
 		Notifications: notifs,
 		UnreadCount:   unreadCount,
-		Pagination:    dto.NewPaginationMeta(query.Page, query.EffectivePageSize(), total),
+		Pagination:    meta,
 	}, nil
 }
 

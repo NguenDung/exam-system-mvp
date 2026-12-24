@@ -13,6 +13,7 @@ import (
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
+	"exam-system-mvp/utils"
 	"exam-system-mvp/validator"
 
 	"gorm.io/gorm"
@@ -50,6 +51,7 @@ type ClassroomService interface {
 	UpdateAnnouncement(ctx context.Context, teacherID, classID, announcementID uint, req dto.UpdateAnnouncementRequest) (*dto.ClassAnnouncementItem, error)
 	DeleteAnnouncement(ctx context.Context, teacherID, classID, announcementID uint) error
 	GetAnnouncementAttachment(ctx context.Context, userID uint, role string, classID, announcementID uint) (storedPath string, fileName string, err error)
+	IsAttachmentUnreferenced(ctx context.Context, storedPath string) bool
 }
 
 type classroomService struct {
@@ -70,9 +72,11 @@ func NewClassroomService(
 	}
 }
 
+// randomClassCode generates an 8-character Crockford-style Base32 code (omitting visually ambiguous 0/O and 1/I).
+// Keyspace = 32^8 (~1.1 trillion combinations), keeping collision probability negligible even at >1,000,000 classrooms.
 func randomClassCode() string {
 	const charset = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	b := make([]byte, 6)
+	b := make([]byte, 8)
 	for i := range b {
 		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(charset))))
 		if err != nil {
@@ -95,6 +99,7 @@ func (s *classroomService) CreateClass(ctx context.Context, teacherID uint, req 
 		class := models.Classroom{
 			Name:               name,
 			Code:               randomClassCode(),
+			InviteToken:        utils.GenerateUUIDv7(),
 			Description:        desc,
 			TeacherID:          teacherID,
 			IsEnrollmentLocked: req.IsEnrollmentLocked,
@@ -167,7 +172,11 @@ func (s *classroomService) RotateClassCode(ctx context.Context, teacherID, class
 		if nextCode == class.Code {
 			continue
 		}
-		if err := s.classRepo.Update(ctx, class, map[string]interface{}{"code": nextCode}); err != nil {
+		nextInviteToken := utils.GenerateUUIDv7()
+		if err := s.classRepo.Update(ctx, class, map[string]interface{}{
+			"code":         nextCode,
+			"invite_token": nextInviteToken,
+		}); err != nil {
 			if isUniqueConstraintError(err) {
 				continue
 			}
@@ -370,12 +379,12 @@ func (s *classroomService) RemoveMember(ctx context.Context, teacherID, classID,
 }
 
 func (s *classroomService) JoinClass(ctx context.Context, studentID uint, req dto.JoinClassRequest) (*models.Classroom, string, error) {
-	code := strings.ToUpper(strings.TrimSpace(req.Code))
+	code := strings.TrimSpace(req.Code)
 	if code == "" {
 		return nil, "", ErrEmptyClassCode
 	}
 
-	class, err := s.classRepo.FindByCode(ctx, code)
+	found, err := s.classRepo.FindByCode(ctx, code)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, "", ErrClassroomCodeNotFound
@@ -383,34 +392,8 @@ func (s *classroomService) JoinClass(ctx context.Context, studentID uint, req dt
 		return nil, "", fmt.Errorf("failed to lookup classroom code: %w", err)
 	}
 
-	existing, err := s.classRepo.FindMember(ctx, class.ID, studentID)
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, "", fmt.Errorf("failed to check classroom membership: %w", err)
-	}
-	if err == nil && existing != nil {
-		if existing.Status == models.MemberStatusPending {
-			return nil, "", apperror.ErrJoinRequestPending
-		}
-		return nil, "", ErrAlreadyJoinedClass
-	}
-
-	if class.IsEnrollmentLocked {
-		return nil, "", apperror.ErrClassroomEnrollmentLocked
-	}
-
-	status := models.MemberStatusApproved
-	if class.RequireApproval {
-		status = models.MemberStatusPending
-	}
-
-	member := models.ClassroomMember{
-		ClassroomID: class.ID,
-		StudentID:   studentID,
-		Status:      status,
-		JoinedAt:    time.Now(),
-	}
-
-	if err := s.classRepo.AddMember(ctx, &member); err != nil {
+	class, status, err := s.classRepo.JoinClassAtomic(ctx, found.ID, studentID)
+	if err != nil {
 		return nil, "", err
 	}
 
@@ -473,7 +456,12 @@ func (s *classroomService) ListClasses(ctx context.Context, userID uint, role st
 	if err != nil {
 		return nil, nil, 0, fmt.Errorf("failed to count classroom members: %w", err)
 	}
-	examCounts, err := s.classRepo.CountExamsByClassIDs(ctx, classIDs)
+	var examCounts map[uint]int64
+	if role == models.RoleTeacher {
+		examCounts, err = s.classRepo.CountExamsByClassIDs(ctx, classIDs)
+	} else {
+		examCounts, err = s.classRepo.CountPublishedExamsByClassIDs(ctx, classIDs)
+	}
 	if err != nil {
 		return nil, nil, 0, fmt.Errorf("failed to count classroom exams: %w", err)
 	}
@@ -492,10 +480,15 @@ func (s *classroomService) ListClasses(ctx context.Context, userID uint, role st
 
 	items := make([]dto.ClassListItem, 0, len(classes))
 	for _, cl := range classes {
+		inviteToken := ""
+		if role == models.RoleTeacher {
+			inviteToken = cl.InviteToken
+		}
 		items = append(items, dto.ClassListItem{
 			ID:                 cl.ID,
 			Name:               cl.Name,
 			Code:               cl.Code,
+			InviteToken:        inviteToken,
 			Description:        cl.Description,
 			TeacherID:          cl.TeacherID,
 			TeacherName:        cl.Teacher.FullName,
@@ -510,12 +503,14 @@ func (s *classroomService) ListClasses(ctx context.Context, userID uint, role st
 		})
 	}
 
+	// Never leak active/rotated class codes or invite UUIDs to pending (unapproved) students.
 	var pendingItems []dto.ClassListItem
 	for _, cl := range pendingRaw {
 		pendingItems = append(pendingItems, dto.ClassListItem{
 			ID:                 cl.ID,
 			Name:               cl.Name,
-			Code:               cl.Code,
+			Code:               "",
+			InviteToken:        "",
 			Description:        cl.Description,
 			TeacherID:          cl.TeacherID,
 			TeacherName:        cl.Teacher.FullName,
@@ -631,18 +626,72 @@ func (s *classroomService) GetClassDetail(ctx context.Context, userID uint, role
 	if err != nil {
 		return nil, fmt.Errorf("failed to load classroom exams: %w", err)
 	}
+	var examsPayload interface{}
 	if role != models.RoleTeacher {
 		publishedExams := make([]models.Exam, 0, len(exams))
+		pubExamIDs := make([]uint, 0, len(exams))
 		for _, ex := range exams {
 			if ex.Status == "published" {
 				publishedExams = append(publishedExams, ex)
+				pubExamIDs = append(pubExamIDs, ex.ID)
 			}
 		}
-		exams = publishedExams
+		attemptMap, aErr := s.classRepo.GetStudentAttemptsByExamIDs(ctx, pubExamIDs, userID)
+		if aErr != nil {
+			return nil, fmt.Errorf("failed to load student class attempts: %w", aErr)
+		}
+		qStatsMap, qErr := s.classRepo.GetExamQuestionStats(ctx, pubExamIDs)
+		if qErr != nil {
+			return nil, fmt.Errorf("failed to load class exam question stats: %w", qErr)
+		}
+		now := time.Now()
+		studentExams := make([]dto.ClassDetailStudentExam, 0, len(publishedExams))
+		for _, ex := range publishedExams {
+			stats := qStatsMap[ex.ID]
+			item := dto.ClassDetailStudentExam{
+				ID:               ex.ID,
+				ExamCode:         ex.ExamCode,
+				Title:            ex.Title,
+				Description:      ex.Description,
+				Duration:         ex.Duration,
+				StartTime:        ex.StartTime,
+				EndTime:          ex.EndTime,
+				Status:           ex.Status,
+				RequiresPassword: strings.TrimSpace(ex.AccessPassword) != "",
+				ClassroomID:      ex.ClassroomID,
+				QuestionCount:    stats.Count,
+				TotalPoints:      stats.Points,
+				AttemptStatus:    "not_attempted",
+			}
+			if att, hasAtt := attemptMap[ex.ID]; hasAtt {
+				attID := att.ID
+				score := att.Score
+				item.AttemptID = &attID
+				item.Score = &score
+				if att.Status == "completed" {
+					item.AttemptStatus = "submitted"
+				} else {
+					deadline := models.AttemptDeadlineWithExtra(att.StartedAt, ex.Duration, att.ExtraMinutes, ex.EndTime)
+					if !now.Before(deadline) {
+						item.AttemptStatus = "time_up"
+					} else {
+						item.AttemptStatus = "in_progress"
+					}
+				}
+			}
+			studentExams = append(studentExams, item)
+		}
+		examsPayload = studentExams
 	} else {
 		for i := range exams {
 			exams[i].ExposePasswordForTeacher()
 		}
+		examsPayload = exams
+	}
+
+	inviteToken := ""
+	if role == models.RoleTeacher {
+		inviteToken = class.InviteToken
 	}
 
 	return &dto.ClassDetailResponse{
@@ -650,6 +699,7 @@ func (s *classroomService) GetClassDetail(ctx context.Context, userID uint, role
 			ID:                 class.ID,
 			Name:               class.Name,
 			Code:               class.Code,
+			InviteToken:        inviteToken,
 			Description:        class.Description,
 			TeacherID:          class.TeacherID,
 			IsEnrollmentLocked: class.IsEnrollmentLocked,
@@ -668,7 +718,7 @@ func (s *classroomService) GetClassDetail(ctx context.Context, userID uint, role
 		Members:        members,
 		PendingMembers: pendingMembers,
 		Announcements:  announcements,
-		Exams:          exams,
+		Exams:          examsPayload,
 	}, nil
 }
 
@@ -930,6 +980,13 @@ func (s *classroomService) CreateAnnouncement(ctx context.Context, teacherID, cl
 		if !models.IsSafeStoredFilename(attFilePath) {
 			return nil, apperror.ErrInvalidUploadFile
 		}
+		owned, ownErr := s.classRepo.VerifyUploadedAttachmentOwner(ctx, attFilePath, teacherID)
+		if ownErr != nil {
+			return nil, ownErr
+		}
+		if !owned {
+			return nil, apperror.ErrAttachmentNotOwned
+		}
 		if attFileName == "" {
 			attFileName = attFilePath
 		}
@@ -1034,6 +1091,17 @@ func (s *classroomService) UpdateAnnouncement(ctx context.Context, teacherID, cl
 			if !models.IsSafeStoredFilename(p) {
 				return nil, apperror.ErrInvalidUploadFile
 			}
+			// Allow preserving the announcement's existing attachment path (including seeded files),
+			// while requiring verified upload ownership for any newly referenced file.
+			if p != strings.ToLower(strings.TrimSpace(ann.AttachmentFilePath)) {
+				owned, ownErr := s.classRepo.VerifyUploadedAttachmentOwner(ctx, p, teacherID)
+				if ownErr != nil {
+					return nil, ownErr
+				}
+				if !owned {
+					return nil, apperror.ErrAttachmentNotOwned
+				}
+			}
 			name := p
 			if req.AttachmentFileName != nil && strings.TrimSpace(*req.AttachmentFileName) != "" {
 				name = strings.TrimSpace(*req.AttachmentFileName)
@@ -1085,6 +1153,15 @@ func (s *classroomService) DeleteAnnouncement(ctx context.Context, teacherID, cl
 		return apperror.ErrAnnouncementNotFound
 	}
 	return nil
+}
+
+func (s *classroomService) IsAttachmentUnreferenced(ctx context.Context, storedPath string) bool {
+	clean := strings.ToLower(strings.TrimSpace(storedPath))
+	if clean == "" {
+		return false
+	}
+	cnt, err := s.classRepo.CountAttachmentReferences(ctx, clean)
+	return err == nil && cnt == 0
 }
 
 func (s *classroomService) GetAnnouncementAttachment(ctx context.Context, userID uint, role string, classID, announcementID uint) (string, string, error) {

@@ -71,6 +71,20 @@ export default function ShareQrModal({ open, onClose }) {
     };
   }, [open, loadShareInfo, onClose]);
 
+  // Auto-poll every 3s while the modal is open and tunnel is still registering (~30s max)
+  useEffect(() => {
+    if (!open || tunnelEnabled) return undefined;
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries += 1;
+      loadShareInfo();
+      if (tries >= 10) {
+        clearInterval(timer);
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [open, tunnelEnabled, loadShareInfo]);
+
   if (!open) return null;
 
   const handleCopy = async () => {

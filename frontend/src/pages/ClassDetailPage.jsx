@@ -282,9 +282,10 @@ export default function ClassDetailPage() {
   };
 
   const handleCopyInviteLink = () => {
-    if (!classData?.code) return;
+    const token = classData?.invite_token || classData?.code;
+    if (!token) return;
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    const link = `${origin}/classes?join=${encodeURIComponent(classData.code)}`;
+    const link = `${origin}/classes?join=${encodeURIComponent(token)}`;
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(link).catch(() => {});
     }
@@ -343,8 +344,17 @@ export default function ClassDetailPage() {
     try {
       const { data } = await classroomAPI.rotateCode(id);
       if (data.class?.code) {
-        setClassData((prev) => ({ ...prev, code: data.class.code }));
-        setSuccess(tr(`Đã đổi sang mã lớp mới: ${data.class.code}`, `Rotated to new class code: ${data.class.code}`));
+        setClassData((prev) => ({
+          ...prev,
+          code: data.class.code,
+          invite_token: data.class.invite_token || prev.invite_token,
+        }));
+        setSuccess(
+          tr(
+            `Đã đổi sang mã lớp mới: ${data.class.code} (kèm UUID mời mới)`,
+            `Rotated to new class code: ${data.class.code} (with new invite UUID)`
+          )
+        );
       }
     } catch (err) {
       setError(err.response?.data?.error || tr('Không thể đổi mã lớp học', 'Failed to rotate class code'));
@@ -804,9 +814,13 @@ export default function ClassDetailPage() {
                 type="button"
                 onClick={handleCopyInviteLink}
                 className="text-[11px] font-semibold bg-white/15 hover:bg-white/25 backdrop-blur-md text-white border border-white/20 px-2.5 py-0.5 rounded-md transition-colors"
-                title={tr('Sao chép link mời sinh viên bấm là vào lớp ngay', 'Copy 1-click student invite link')}
+                title={
+                  classData?.invite_token
+                    ? tr(`Link mời UUID bảo mật: ${classData.invite_token}`, `Secure UUID invite token: ${classData.invite_token}`)
+                    : tr('Sao chép link mời sinh viên bấm là vào lớp ngay', 'Copy 1-click student invite link')
+                }
               >
-                {copiedLink ? tr('✓ Đã chép link mời', '✓ Invite link copied') : tr('Chép link mời', 'Copy Invite Link')}
+                {copiedLink ? tr('✓ Đã chép link UUID', '✓ UUID link copied') : tr('Chép link mời (UUID)', 'Copy UUID Invite')}
               </button>
               {isTeacher && (
                 <button
@@ -1580,16 +1594,29 @@ export default function ClassDetailPage() {
                     <p className="text-xs text-slate-500 line-clamp-2 mb-3">
                       {exam.description || tr('Không có mô tả cho đề thi này.', 'No description provided for this exam.')}
                     </p>
-                    <div className="flex items-center gap-3 text-xs text-slate-600 flex-wrap">
+                    <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400 flex-wrap">
                       <div>
                         {tr('Thời gian:', 'Duration:')}{' '}
                         <span className="font-semibold text-slate-800 dark:text-slate-200">
                           {exam.duration} {tr('phút', 'min')}
                         </span>
                       </div>
+                      {exam.question_count > 0 && (
+                        <div>
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">
+                            {exam.question_count} {tr('câu', 'Qs')}
+                          </span>
+                          {exam.total_points > 0 ? ` (${exam.total_points} ${tr('điểm', 'pts')})` : ''}
+                        </div>
+                      )}
                       <div className="font-mono text-[11px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-1.5 py-0.5 rounded">
                         {tr('Mã:', 'Code:')} {exam.exam_code}
                       </div>
+                      {exam.requires_password && (
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800">
+                          {tr('Có mật khẩu', 'Password')}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -1611,23 +1638,52 @@ export default function ClassDetailPage() {
                           {exam.status === 'draft' ? tr('Tiếp tục soạn', 'Continue Editing') : tr('Xem chi tiết đề', 'View Exam Details')}
                         </button>
                       </>
-                    ) : isExpired ? (
+                    ) : exam.attempt_status === 'in_progress' ? (
                       <button
                         type="button"
-                        onClick={() => navigate('/student')}
-                        className="btn-secondary text-xs font-semibold px-3 py-1.5"
+                        onClick={() => navigate(`/student/exam/${exam.id}/take`)}
+                        className="btn-primary text-xs font-semibold px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg"
                       >
-                        {tr('Xem kết quả / Cổng thi', 'View Results / Exam Portal')}
+                        {tr('Tiếp tục làm bài', 'Resume Exam')} &rarr;
+                      </button>
+                    ) : exam.attempt_status === 'submitted' || exam.attempt_status === 'time_up' ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate(
+                            exam.attempt_id
+                              ? `/student/attempts/${exam.attempt_id}/result`
+                              : '/student/history'
+                          )
+                        }
+                        className="btn-secondary text-xs font-semibold px-3.5 py-1.5"
+                      >
+                        {exam.score !== undefined && exam.score !== null
+                          ? tr(`Xem kết quả (${Number(exam.score).toFixed(2)} điểm)`, `View Result (${Number(exam.score).toFixed(2)} pts)`)
+                          : tr('Xem kết quả bài làm', 'View Attempt Result')}
                       </button>
                     ) : isUpcoming ? (
-                      <span className="text-xs text-slate-500 font-medium py-1">{tr('Chưa đến giờ mở đề', 'Not open yet')}</span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400 font-medium py-1">
+                        {tr('Chưa đến giờ mở đề', 'Not open yet')}
+                      </span>
+                    ) : isExpired ? (
+                      <span className="text-xs text-rose-600 dark:text-rose-400 font-medium py-1">
+                        {tr('Đã hết hạn tham gia', 'Exam closed')}
+                      </span>
                     ) : (
                       <button
                         type="button"
-                        onClick={() => navigate('/student')}
-                        className="btn-primary text-xs font-semibold px-3 py-1.5 bg-indigo-600 text-white rounded hover:bg-indigo-700"
+                        onClick={() =>
+                          navigate(`/student/exam/${exam.id}/take`, {
+                            state: {
+                              requiresPassword: Boolean(exam.requires_password),
+                              examTitle: exam.title,
+                            },
+                          })
+                        }
+                        className="btn-primary text-xs font-semibold px-3.5 py-1.5"
                       >
-                        {tr('Đi đến cổng thi', 'Go to Exam Portal')}
+                        {tr('Vào phòng thi ngay', 'Enter Exam Room')} &rarr;
                       </button>
                     )}
                   </div>

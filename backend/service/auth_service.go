@@ -12,6 +12,7 @@ import (
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
+	"exam-system-mvp/sse"
 	"exam-system-mvp/utils"
 	"exam-system-mvp/validator"
 
@@ -33,11 +34,17 @@ var (
 type AuthService interface {
 	Register(ctx context.Context, req dto.RegisterRequest) (*dto.RegisterResponse, error)
 	Login(ctx context.Context, req dto.LoginRequest) (*dto.LoginResponse, error)
+	SetSessionDisconnector(d sse.Disconnector)
 }
 
 type authService struct {
 	userRepo repository.UserRepository
 	jwtCfg   config.JWTConfig
+	sseDisc  sse.Disconnector
+}
+
+func (s *authService) SetSessionDisconnector(d sse.Disconnector) {
+	s.sseDisc = d
 }
 
 func NewAuthService(userRepo repository.UserRepository, jwtCfg config.JWTConfig) AuthService {
@@ -141,6 +148,10 @@ func (s *authService) Login(ctx context.Context, req dto.LoginRequest) (*dto.Log
 	if rows == 0 {
 		// Password was changed (token_version incremented) or account soft-deleted concurrently.
 		return nil, ErrInvalidCredentials
+	}
+	if s.sseDisc != nil {
+		// Terminate any open SSE stream belonging to the previously signed-in device (Rule 2A).
+		s.sseDisc.DisconnectUser(user.ID)
 	}
 
 	token, err := utils.GenerateJWTWithSession(user.ID, user.Email, user.Role, sessionID, tokenVersion, s.jwtCfg.Secret, s.jwtCfg.Expiry)

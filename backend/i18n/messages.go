@@ -49,6 +49,10 @@ var catalog = map[string]map[string]string{
 		"err.user.cannot_demote_primary":  "Không thể hạ quyền tài khoản giảng viên chính",
 		"err.user.teacher_has_resources":  "Không thể hạ quyền giảng viên đang sở hữu đề thi hoặc lớp học",
 		"err.user.invalid_role":           "Vai trò phải là 'teacher' hoặc 'student'",
+		"err.user.student_active_exam":    "Không thể xóa hoặc đổi vai trò sinh viên khi sinh viên đang có bài thi diễn ra",
+		"err.user.department_locked":      "Khoa / Bộ môn của giảng viên đã được cố định để bảo mật kho đề chia sẻ. Vui lòng liên hệ quản trị viên nếu cần điều chỉnh.",
+		"err.user.student_code_locked":    "Mã số sinh viên đã được cố định, không thể tự thay đổi. Vui lòng liên hệ giảng viên hoặc đào tạo.",
+		"err.user.student_code_exists":    "Mã số sinh viên này đã thuộc về một tài khoản khác",
 
 		// Classroom errors
 		"err.classroom.not_found":            "Không tìm thấy lớp học hoặc bạn không có quyền truy cập",
@@ -100,6 +104,10 @@ var catalog = map[string]map[string]string{
 		"err.upload.too_large":          "Dung lượng tệp vượt quá giới hạn cho phép",
 		"err.upload.unsupported_type":   "Định dạng tệp không được hỗ trợ",
 		"err.classroom.attachment_not_found": "Thông báo này không có tệp đính kèm hoặc tệp không tồn tại",
+		"err.classroom.attachment_not_owned": "Tệp đính kèm không thuộc quyền sở hữu của tài khoản giảng viên này",
+		"err.exam.bank_item_used_in_active_exam": "Không thể xóa câu hỏi khỏi Kho vì câu hỏi này đang thuộc một đề thi đã xuất bản còn hiệu lực hoặc đang có sinh viên làm bài",
+		"err.exam.published_classroom_locked":    "Không thể thay đổi hoặc gỡ lớp học phần của đề thi đã xuất bản",
+		"err.exam.extend_expired_forbidden":      "Không thể gia hạn cho lượt thi đã hết giờ hoặc sau khi đáp án đề thi đã mở",
 		"err.exam.invalid_score":               "Điểm số không được âm",
 		"err.exam.score_exceeds_max":           "Điểm số vượt quá tổng điểm tối đa của đề thi (%.2f điểm)",
 		"err.exam.attempt_not_complete":        "Không thể sửa điểm cho bài thi chưa nộp",
@@ -250,6 +258,10 @@ var catalog = map[string]map[string]string{
 		"err.user.cannot_demote_primary":  "Cannot demote the primary teacher account",
 		"err.user.teacher_has_resources":  "Cannot demote a teacher who owns existing exams or classrooms",
 		"err.user.invalid_role":           "Role must be either 'teacher' or 'student'",
+		"err.user.student_active_exam":    "Cannot delete or change role of a student who has an active exam in progress",
+		"err.user.department_locked":      "Your assigned department is locked to protect shared faculty question banks. Please contact an administrator to update it.",
+		"err.user.student_code_locked":    "Your student ID is locked once assigned. Please contact your instructor or registrar to update it.",
+		"err.user.student_code_exists":    "This student ID is already assigned to another account",
 
 		// Classroom errors
 		"err.classroom.not_found":            "Classroom not found or you do not have permission",
@@ -301,6 +313,10 @@ var catalog = map[string]map[string]string{
 		"err.upload.too_large":          "Uploaded file exceeds the maximum allowed size",
 		"err.upload.unsupported_type":   "Unsupported file format",
 		"err.classroom.attachment_not_found": "Attachment file not found for this announcement",
+		"err.classroom.attachment_not_owned": "This uploaded attachment does not belong to your account",
+		"err.exam.bank_item_used_in_active_exam": "Cannot delete this question from the bank while it is used in an active or currently open exam",
+		"err.exam.published_classroom_locked":    "Cannot change or detach the classroom assignment of an already published exam",
+		"err.exam.extend_expired_forbidden":      "Cannot extend an attempt whose deadline has already expired or after answers have been revealed",
 		"err.exam.invalid_score":               "score must be non-negative",
 		"err.exam.score_exceeds_max":           "Score exceeds the exam's maximum total points (%.2f)",
 		"err.exam.attempt_not_complete":        "Cannot update score for an attempt that has not been submitted",

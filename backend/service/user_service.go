@@ -12,6 +12,7 @@ import (
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
+	"exam-system-mvp/sse"
 	"exam-system-mvp/validator"
 
 	"golang.org/x/crypto/bcrypt"
@@ -35,11 +36,17 @@ type UserService interface {
 	RevokeAllSessions(ctx context.Context, userID uint) error
 	GetDirectory(ctx context.Context, query dto.DirectoryQuery) ([]dto.UserDirectoryItem, int64, error)
 	UpdateUserRole(ctx context.Context, actorID uint, actorIsAdmin bool, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error)
+	SetSessionDisconnector(d sse.Disconnector)
 }
 
 type userService struct {
 	userRepo repository.UserRepository
 	notifSvc NotificationService
+	sseDisc  sse.Disconnector
+}
+
+func (s *userService) SetSessionDisconnector(d sse.Disconnector) {
+	s.sseDisc = d
 }
 
 func NewUserService(userRepo repository.UserRepository, notifSvc ...NotificationService) UserService {
@@ -89,7 +96,13 @@ func (s *userService) UpdateProfile(ctx context.Context, userID uint, req dto.Up
 		updates["bio"] = strings.TrimSpace(*req.Bio)
 	}
 	if req.Department != nil {
-		updates["department"] = strings.TrimSpace(*req.Department)
+		nextDept := strings.TrimSpace(*req.Department)
+		curDept := strings.TrimSpace(user.Department)
+		// Prevent teachers from freely switching department to snoop on another faculty's shared question bank/exams.
+		if user.Role == models.RoleTeacher && !user.IsAdmin && curDept != "" && !strings.EqualFold(nextDept, curDept) {
+			return nil, apperror.ErrDepartmentSelfChangeForbidden
+		}
+		updates["department"] = nextDept
 	}
 	if req.Major != nil {
 		updates["major"] = strings.TrimSpace(*req.Major)
@@ -98,14 +111,28 @@ func (s *userService) UpdateProfile(ctx context.Context, userID uint, req dto.Up
 		updates["cohort"] = strings.TrimSpace(*req.Cohort)
 	}
 	if req.StudentCode != nil {
-		updates["student_code"] = strings.TrimSpace(*req.StudentCode)
-	}
-	if req.Password != nil && strings.TrimSpace(*req.Password) != "" {
-		if req.CurrentPassword != nil {
-			if strings.TrimSpace(*req.CurrentPassword) == "" ||
-				bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(*req.CurrentPassword)) != nil {
-				return nil, ErrInvalidCurrentPassword
+		nextCode := strings.TrimSpace(*req.StudentCode)
+		curCode := strings.TrimSpace(user.StudentCode)
+		if !user.IsAdmin && curCode != "" && !strings.EqualFold(nextCode, curCode) {
+			return nil, apperror.ErrStudentCodeSelfChangeForbidden
+		}
+		if nextCode != "" && !strings.EqualFold(nextCode, curCode) {
+			exists, err := s.userRepo.ExistsStudentCode(ctx, nextCode, userID)
+			if err != nil {
+				return nil, fmt.Errorf("failed to check student code uniqueness: %w", err)
 			}
+			if exists {
+				return nil, apperror.ErrStudentCodeAlreadyExists
+			}
+		}
+		updates["student_code"] = nextCode
+	}
+	passwordChanged := false
+	if req.Password != nil && strings.TrimSpace(*req.Password) != "" {
+		// Unconditionally require and verify current_password whenever changing password.
+		if req.CurrentPassword == nil || strings.TrimSpace(*req.CurrentPassword) == "" ||
+			bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(*req.CurrentPassword)) != nil {
+			return nil, ErrInvalidCurrentPassword
 		}
 		pass := *req.Password
 		if !validator.IsValidPassword(pass) {
@@ -119,11 +146,15 @@ func (s *userService) UpdateProfile(ctx context.Context, userID uint, req dto.Up
 		// Revoke all existing sessions on password change (2A).
 		updates["token_version"] = gorm.Expr("token_version + 1")
 		updates["active_session_id"] = ""
+		passwordChanged = true
 	}
 
 	if len(updates) > 0 {
 		if err := s.userRepo.UpdateFields(ctx, user, updates); err != nil {
 			return nil, fmt.Errorf("failed to update profile: %w", err)
+		}
+		if passwordChanged && s.sseDisc != nil {
+			s.sseDisc.DisconnectUser(userID)
 		}
 	}
 
@@ -145,6 +176,9 @@ func (s *userService) RevokeAllSessions(ctx context.Context, userID uint) error 
 	}
 	if err := s.userRepo.UpdateFields(ctx, user, updates); err != nil {
 		return fmt.Errorf("failed to revoke user sessions: %w", err)
+	}
+	if s.sseDisc != nil {
+		s.sseDisc.DisconnectUser(userID)
 	}
 
 	if err := s.userRepo.CreateAuditLog(ctx, &models.AuditLog{
@@ -207,44 +241,16 @@ func (s *userService) UpdateUserRole(ctx context.Context, actorID uint, actorIsA
 		return nil, ErrInvalidRole
 	}
 
-	targetUser, err := s.userRepo.FindByID(ctx, targetID)
+	targetUser, oldRole, err := s.userRepo.UpdateRoleAtomic(ctx, actorID, targetID, newRole)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrUserNotFound
-		}
-		return nil, fmt.Errorf("failed to find target user: %w", err)
+		return nil, err
 	}
-
-	if targetUser.Role == newRole {
+	if oldRole == newRole {
 		return targetUser, nil
 	}
 
-	if newRole == models.RoleStudent {
-		if targetUser.IsAdmin {
-			return nil, ErrCannotDemotePrimaryTeacher
-		}
-		hasOwned, err := s.userRepo.HasOwnedResources(ctx, targetID)
-		if err != nil {
-			return nil, apperror.ErrDatabase.Wrap(err)
-		}
-		if hasOwned {
-			return nil, ErrTeacherHasOwnedResources
-		}
-	}
-
-	oldRole := targetUser.Role
-	if err := s.userRepo.UpdateRole(ctx, targetID, newRole); err != nil {
-		return nil, apperror.ErrDatabase.Wrap(err)
-	}
-
-	if err := s.userRepo.CreateAuditLog(ctx, &models.AuditLog{
-		ActorID:   actorID,
-		Action:    "UPDATE_USER_ROLE",
-		TargetID:  targetID,
-		Details:   fmt.Sprintf("Changed role of %s from %s to %s", targetUser.Email, oldRole, newRole),
-		CreatedAt: time.Now(),
-	}); err != nil {
-		slog.WarnContext(ctx, "Failed to write UPDATE_USER_ROLE audit log", slog.Uint64("target_id", uint64(targetID)), slog.Any("error", err))
+	if s.sseDisc != nil {
+		s.sseDisc.DisconnectUser(targetID)
 	}
 
 	if s.notifSvc != nil {
@@ -262,6 +268,5 @@ func (s *userService) UpdateUserRole(ctx context.Context, actorID uint, actorIsA
 		})
 	}
 
-	targetUser.Role = newRole
 	return targetUser, nil
 }

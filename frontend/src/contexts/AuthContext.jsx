@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { profileAPI } from '../api/endpoints';
+import { startEventStream, stopEventStream } from '../utils/sseClient';
 import { AuthContext } from './useAuth';
 
 export function AuthProvider({ children }) {
@@ -86,6 +87,18 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     syncProfile(true);
   }, [syncProfile]);
+
+  useEffect(() => {
+    const token = hasToken ? localStorage.getItem('token') : '';
+    if (user && token) {
+      startEventStream(token);
+    } else {
+      stopEventStream();
+    }
+    return () => {
+      stopEventStream();
+    };
+  }, [user, hasToken]);
 
   return (
     <AuthContext.Provider value={{ user, login, logout, updateUser, isAuthenticated: Boolean(user && hasToken) }}>

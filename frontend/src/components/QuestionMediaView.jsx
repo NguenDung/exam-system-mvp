@@ -1,20 +1,65 @@
-import { useState } from 'react';
-import { resolveMediaUrl } from '../api/axios';
+import { useState, useEffect } from 'react';
+import api, { resolveMediaUrl } from '../api/axios';
 import { useLanguage } from '../contexts/useLanguage';
 
 /**
  * Renders an attached question image (with click-to-zoom lightbox) or audio player.
+ * Protected `/api/media/*` resources are fetched with the active Bearer JWT as an object URL
+ * so unauthenticated scraping is blocked while images and audio play seamlessly.
  */
 export default function QuestionMediaView({ mediaUrl, mediaType, compact = false, className = '' }) {
   const { tr } = useLanguage();
   const [zoomed, setZoomed] = useState(false);
+  const [resolvedBlob, setResolvedBlob] = useState({ key: '', url: '' });
 
-  const src = resolveMediaUrl(mediaUrl);
-  if (!src) return null;
+  const rawUrl = String(mediaUrl || '').trim();
+  const isProtectedMedia = rawUrl.startsWith('/api/media/');
+
+  useEffect(() => {
+    if (!isProtectedMedia) return undefined;
+
+    let active = true;
+    let objectUrl = '';
+    const relPath = rawUrl.replace(/^\/api/, '');
+
+    api
+      .get(relPath, { responseType: 'blob' })
+      .then(({ data }) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(data);
+        setResolvedBlob({ key: rawUrl, url: objectUrl });
+      })
+      .catch(() => {
+        if (active) setResolvedBlob({ key: rawUrl, url: '' });
+      });
+
+    return () => {
+      active = false;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [rawUrl, isProtectedMedia]);
+
+  if (!rawUrl) return null;
+
+  const src = isProtectedMedia
+    ? resolvedBlob.key === rawUrl
+      ? resolvedBlob.url
+      : ''
+    : resolveMediaUrl(rawUrl);
 
   const inferredType =
     String(mediaType || '').toLowerCase() ||
-    (/\.(mp3|wav|ogg|m4a)(\?.*)?$/i.test(src) ? 'audio' : 'image');
+    (/\.(mp3|wav|ogg|m4a)(\?.*)?$/i.test(rawUrl) ? 'audio' : 'image');
+
+  if (!src) {
+    return (
+      <div className={`rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 px-3 py-2 text-xs text-slate-400 ${className}`}>
+        {tr('Đang tải tệp đính kèm...', 'Loading media...')}
+      </div>
+    );
+  }
 
   if (inferredType === 'audio') {
     return (

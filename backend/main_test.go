@@ -243,6 +243,7 @@ func setupTestServer(t *testing.T) *gin.Engine {
 		&models.Appeal{},
 		&models.AuditLog{},
 		&models.Notification{},
+		&models.UploadedFile{},
 	); err != nil {
 		t.Fatalf("AutoMigrate failed: %v", err)
 	}
@@ -257,6 +258,8 @@ func setupTestServer(t *testing.T) *gin.Engine {
 	db.Exec(`CREATE INDEX IF NOT EXISTS idx_notifications_user_read_created ON notifications(user_id, is_read, created_at)`)
 	db.Exec(`CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC, id DESC)`)
 	db.Exec(`CREATE INDEX IF NOT EXISTS idx_exams_status_classroom_start ON exams(status, classroom_id, start_time)`)
+	db.Exec(`CREATE INDEX IF NOT EXISTS idx_audit_logs_created_id ON audit_logs(created_at DESC, id DESC)`)
+	db.Exec(`CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_created_id ON audit_logs(actor_id, created_at DESC, id DESC)`)
 
 	models.SeedData(db)
 
@@ -3057,7 +3060,7 @@ func TestTraceID_PropagatesToGormAndLogs(t *testing.T) {
 			if rec["component"] == "gorm" {
 				sawGormTrace = true
 			}
-			if rec["msg"] == "HTTP request" {
+			if rec["msg"] == "HTTP 2xx success" && rec["response_class"] == "2xx" && rec["response_code"] == "SUCCESS_OK" {
 				sawHTTPTrace = true
 			}
 		}

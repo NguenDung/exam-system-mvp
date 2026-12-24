@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"time"
 
 	"exam-system-mvp/models"
 
@@ -10,6 +11,7 @@ import (
 
 type NotificationRepository interface {
 	ListByUserID(ctx context.Context, userID uint, page, pageSize int) ([]models.Notification, int64, error)
+	ListByUserIDCursor(ctx context.Context, userID uint, cursorTime *time.Time, cursorID uint, limit int) ([]models.Notification, bool, int64, error)
 	CountUnreadByUserID(ctx context.Context, userID uint) (int64, error)
 	FindByIDAndUserID(ctx context.Context, id, userID uint) (*models.Notification, error)
 	MarkAsRead(ctx context.Context, id, userID uint) error
@@ -28,26 +30,86 @@ func NewNotificationRepository(db *gorm.DB) NotificationRepository {
 }
 
 func (r *gormNotificationRepository) ListByUserID(ctx context.Context, userID uint, page, pageSize int) ([]models.Notification, int64, error) {
-	db := r.db.WithContext(ctx).Model(&models.Notification{}).Where("user_id = ?", userID)
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	offset := (page - 1) * pageSize
 
 	var total int64
-	if err := db.Count(&total).Error; err != nil {
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT COUNT(*)
+		FROM notifications
+		WHERE user_id = ?
+	`, userID).Scan(&total).Error; err != nil {
 		return nil, 0, err
 	}
 
-	var notifs []models.Notification
-	err := db.Order("created_at DESC, id DESC").
-		Offset((page - 1) * pageSize).
-		Limit(pageSize).
-		Find(&notifs).Error
+	notifs := make([]models.Notification, 0)
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT id, user_id, title, message, target_url, is_read, created_at
+		FROM notifications
+		WHERE user_id = ?
+		ORDER BY created_at DESC, id DESC
+		LIMIT ? OFFSET ?
+	`, userID, pageSize, offset).Scan(&notifs).Error
 	return notifs, total, err
+}
+
+func (r *gormNotificationRepository) ListByUserIDCursor(ctx context.Context, userID uint, cursorTime *time.Time, cursorID uint, limit int) ([]models.Notification, bool, int64, error) {
+	if limit < 1 {
+		limit = 20
+	}
+
+	var total int64
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT COUNT(*)
+		FROM notifications
+		WHERE user_id = ?
+	`, userID).Scan(&total).Error; err != nil {
+		return nil, false, 0, err
+	}
+
+	notifs := make([]models.Notification, 0, limit+1)
+	var err error
+	if cursorTime != nil && cursorID > 0 {
+		err = r.db.WithContext(ctx).Raw(`
+			SELECT id, user_id, title, message, target_url, is_read, created_at
+			FROM notifications
+			WHERE user_id = ?
+			  AND (created_at < ? OR (created_at = ? AND id < ?))
+			ORDER BY created_at DESC, id DESC
+			LIMIT ?
+		`, userID, *cursorTime, *cursorTime, cursorID, limit+1).Scan(&notifs).Error
+	} else {
+		err = r.db.WithContext(ctx).Raw(`
+			SELECT id, user_id, title, message, target_url, is_read, created_at
+			FROM notifications
+			WHERE user_id = ?
+			ORDER BY created_at DESC, id DESC
+			LIMIT ?
+		`, userID, limit+1).Scan(&notifs).Error
+	}
+	if err != nil {
+		return nil, false, 0, err
+	}
+
+	hasMore := len(notifs) > limit
+	if hasMore {
+		notifs = notifs[:limit]
+	}
+	return notifs, hasMore, total, nil
 }
 
 func (r *gormNotificationRepository) CountUnreadByUserID(ctx context.Context, userID uint) (int64, error) {
 	var count int64
-	err := r.db.WithContext(ctx).Model(&models.Notification{}).
-		Where("user_id = ? AND is_read = false", userID).
-		Count(&count).Error
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT COUNT(*)
+		FROM notifications
+		WHERE user_id = ? AND is_read = ?
+	`, userID, false).Scan(&count).Error
 	return count, err
 }
 

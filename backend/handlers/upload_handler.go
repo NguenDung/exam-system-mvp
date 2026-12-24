@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"exam-system-mvp/apperror"
@@ -17,6 +18,7 @@ import (
 	"exam-system-mvp/utils"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 const (
@@ -30,11 +32,12 @@ const (
 // and safe file delivery.
 type UploadHandler struct {
 	baseDir string
+	db      *gorm.DB
 }
 
 // NewUploadHandler creates an UploadHandler storing files under baseDir (defaults to UPLOAD_DIR or "uploads").
 // Subdirectories are created lazily on first upload so read-only / test runs never dirty the working directory.
-func NewUploadHandler(baseDir string) *UploadHandler {
+func NewUploadHandler(baseDir string, db ...*gorm.DB) *UploadHandler {
 	dir := strings.TrimSpace(baseDir)
 	if dir == "" {
 		dir = strings.TrimSpace(os.Getenv("UPLOAD_DIR"))
@@ -42,7 +45,11 @@ func NewUploadHandler(baseDir string) *UploadHandler {
 	if dir == "" {
 		dir = "uploads"
 	}
-	return &UploadHandler{baseDir: dir}
+	var conn *gorm.DB
+	if len(db) > 0 {
+		conn = db[0]
+	}
+	return &UploadHandler{baseDir: dir, db: conn}
 }
 
 func sanitizeDisplayFilename(raw string) string {
@@ -286,6 +293,30 @@ func (h *UploadHandler) TeacherUpload(c *gin.Context) {
 		return
 	}
 
+	if h.db != nil {
+		var ownerID uint
+		if rawUID, ok := c.Get("user_id"); ok {
+			if uid, castOK := rawUID.(uint); castOK {
+				ownerID = uid
+			}
+		}
+		if ownerID > 0 {
+			rec := models.UploadedFile{
+				StoredName:   storedName,
+				OwnerID:      ownerID,
+				Purpose:      purpose,
+				OriginalName: displayName,
+				Size:         written,
+				CreatedAt:    time.Now(),
+			}
+			if err := h.db.WithContext(c.Request.Context()).Create(&rec).Error; err != nil {
+				_ = os.Remove(targetPath)
+				response.FromError(c, apperror.ErrDatabase.Wrap(err))
+				return
+			}
+		}
+	}
+
 	resp := gin.H{
 		"message":      response.T(c, "msg.upload.success"),
 		"file_path":    storedName,
@@ -380,17 +411,49 @@ func (h *UploadHandler) ServeClassAttachmentFile(c *gin.Context, storedName, dis
 	}
 
 	safeName := sanitizeDisplayFilename(displayName)
-	disposition := "attachment"
-	if c.Query("inline") == "1" {
-		ext := strings.ToLower(filepath.Ext(cleanStored))
-		switch ext {
-		case ".pdf", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".txt", ".md", ".csv":
-			disposition = "inline"
-		}
+	ext := strings.ToLower(filepath.Ext(cleanStored))
+
+	// Derive Content-Type strictly from the validated stored file extension (NEVER from user-supplied displayName)
+	// to prevent Stored XSS via forged filenames like "notes.html" backed by an uploaded .txt file.
+	contentType := "application/octet-stream"
+	allowInline := false
+	switch ext {
+	case ".pdf":
+		contentType = "application/pdf"
+		allowInline = true
+	case ".jpg", ".jpeg":
+		contentType = "image/jpeg"
+		allowInline = true
+	case ".png":
+		contentType = "image/png"
+		allowInline = true
+	case ".webp":
+		contentType = "image/webp"
+		allowInline = true
+	case ".gif":
+		contentType = "image/gif"
+		allowInline = true
+	case ".txt", ".md", ".csv":
+		contentType = "text/plain; charset=utf-8"
+		allowInline = true
+	case ".docx":
+		contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	case ".pptx":
+		contentType = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+	case ".xlsx":
+		contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	case ".zip":
+		contentType = "application/zip"
 	}
+
+	disposition := "attachment"
+	if c.Query("inline") == "1" && allowInline {
+		disposition = "inline"
+	}
+	c.Header("Content-Type", contentType)
 	c.Header("Content-Disposition", fmt.Sprintf(`%s; filename="%s"`, disposition, safeName))
 	c.Header("X-Content-Type-Options", "nosniff")
-	http.ServeContent(c.Writer, c.Request, safeName, info.ModTime(), f)
+	http.ServeContent(c.Writer, c.Request, cleanStored, info.ModTime(), f)
 }
 
 // RemoveClassAttachmentFile best-effort deletes an uploaded classroom file from disk.

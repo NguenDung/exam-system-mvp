@@ -104,9 +104,17 @@ services:
         condition: service_healthy
     environment:
       TUNNEL_TARGET_URL: http://frontend:80
+      TUNNEL_PROTOCOL: ${TUNNEL_PROTOCOL:-http2}
+      TUNNEL_EDGE_IP_VERSION: ${TUNNEL_EDGE_IP_VERSION:-4}
       SHARE_DIR: /shared
     volumes:
       - tunnel_share:/shared
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /shared/public_url.txt && kill -0 $(cat /tmp/cloudflared.pid) 2>/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     networks:
       - exam_network
 

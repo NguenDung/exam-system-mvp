@@ -12,6 +12,7 @@ import (
 	"exam-system-mvp/models"
 	"exam-system-mvp/response"
 	"exam-system-mvp/service"
+	"exam-system-mvp/sse"
 
 	"github.com/gin-gonic/gin"
 )
@@ -39,6 +40,8 @@ func (s *stubUserService) GetDirectory(ctx context.Context, query dto.DirectoryQ
 func (s *stubUserService) UpdateUserRole(ctx context.Context, actorID uint, actorIsAdmin bool, targetID uint, req dto.UpdateUserRoleRequest) (*models.User, error) {
 	return nil, nil
 }
+
+func (s *stubUserService) SetSessionDisconnector(d sse.Disconnector) {}
 
 func TestUserHandler_GetProfile_DistinguishesNotFoundFromDBError(t *testing.T) {
 	gin.SetMode(gin.TestMode)

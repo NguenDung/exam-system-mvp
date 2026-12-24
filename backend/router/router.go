@@ -32,6 +32,7 @@ type Handlers struct {
 	Appeal       *handlers.AppealHandler
 	Notification *handlers.NotificationHandler
 	Upload       *handlers.UploadHandler
+	SSE          *handlers.SSEHandler
 }
 
 // healthCheck godoc
@@ -92,7 +93,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		AllowOrigins:     cfg.CORS.AllowOrigins,
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "Accept", "Accept-Language", middleware.RequestIDHeader, middleware.TraceIDHeader},
-		ExposeHeaders:    []string{"Content-Length", "Content-Language", "Content-Disposition", "Date", middleware.RequestIDHeader, middleware.TraceIDHeader, middleware.ServerTimeHeader},
+		ExposeHeaders:    []string{"Content-Length", "Content-Language", "Content-Disposition", "Date", middleware.RequestIDHeader, middleware.TraceIDHeader, middleware.ServerTimeHeader, response.ResponseCodeHeader},
 		AllowCredentials: true,
 		MaxAge:           cfg.CORS.MaxAge,
 	}))
@@ -104,17 +105,20 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 
 	api := r.Group("/api")
 	api.GET("/system/share", publicShareInfo)
-	if h.Upload != nil {
-		api.GET("/media/:filename", h.Upload.ServeQuestionMedia)
-	}
 
 	auth := api.Group("/auth")
 	{
-		auth.POST("/register", h.Auth.Register)
+		auth.POST("/register", middleware.UserOrIPRateLimit(cfg.RateLimit.LookupMax, cfg.RateLimit.LookupWindow, cfg.RateLimit.Disabled), h.Auth.Register)
 		auth.POST("/login", middleware.LoginRateLimit(cfg.RateLimit.LoginMax, cfg.RateLimit.LoginWindow, cfg.RateLimit.Disabled), h.Auth.Login)
 	}
 
 	authMiddleware := middleware.AuthRequired(cfg.JWT.Secret, db)
+	if h.Upload != nil {
+		api.GET("/media/:filename", authMiddleware, h.Upload.ServeQuestionMedia)
+	}
+	if h.SSE != nil {
+		api.GET("/events/stream", authMiddleware, h.SSE.Stream)
+	}
 
 	teacher := api.Group("/teacher")
 	teacher.Use(authMiddleware, middleware.RequireRole(models.RoleTeacher))
@@ -188,13 +192,13 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		student.GET("/history/:submissionId", h.Appeal.StudentGetHistoryDetail)
 		student.POST("/appeals", h.Appeal.StudentCreateAppeal)
 		student.GET("/attempts", h.ExamTaking.StudentListAttempts)
-		student.POST("/exams/:id/start", h.ExamTaking.StudentStartExam)
+		student.POST("/exams/:id/start", middleware.UserOrIPRateLimit(cfg.RateLimit.LookupMax, cfg.RateLimit.LookupWindow, cfg.RateLimit.Disabled), h.ExamTaking.StudentStartExam)
 		student.POST("/attempts/:attempt_id/save", h.ExamTaking.StudentSaveAnswers)
 		student.POST("/attempts/:attempt_id/submit", h.ExamTaking.StudentSubmitExam)
 		student.POST("/attempts/:attempt_id/violation", h.ExamTaking.StudentRecordViolation)
 		student.GET("/attempts/:attempt_id/status", h.ExamTaking.StudentGetAttemptStatus)
 		student.GET("/attempts/:attempt_id/result", h.ExamTaking.StudentGetResult)
-		student.POST("/classes/join", h.Classroom.StudentJoinClass)
+		student.POST("/classes/join", middleware.UserOrIPRateLimit(cfg.RateLimit.LookupMax, cfg.RateLimit.LookupWindow, cfg.RateLimit.Disabled), h.Classroom.StudentJoinClass)
 	}
 
 	common := api.Group("")

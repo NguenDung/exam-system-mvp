@@ -14,6 +14,7 @@ import (
 	"exam-system-mvp/dto"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
+	"exam-system-mvp/sse"
 
 	"gorm.io/gorm"
 )
@@ -46,6 +47,7 @@ type ExamTakingService interface {
 	ListAttempts(ctx context.Context, studentID uint, query dto.PaginationQuery) ([]dto.StudentAttemptListItem, int64, error)
 	AutoSubmitExpiredAttempts(ctx context.Context) error
 	GetExamSchedule(ctx context.Context, userID uint, role string) (*dto.ExamScheduleResponse, error)
+	SetEventPublisher(pub sse.Publisher)
 }
 
 type examTakingService struct {
@@ -53,6 +55,11 @@ type examTakingService struct {
 	classRepo repository.ClassroomRepository
 	userRepo  repository.UserRepository
 	examCfg   config.ExamConfig
+	ssePub    sse.Publisher
+}
+
+func (s *examTakingService) SetEventPublisher(pub sse.Publisher) {
+	s.ssePub = pub
 }
 
 func NewExamTakingService(
@@ -120,9 +127,11 @@ func (s *examTakingService) GetAvailableExams(ctx context.Context, studentID uin
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to load enrolled classrooms: %w", err)
 	}
-	var classIDs []uint
+	classIDs := make([]uint, 0, len(enrolledClasses))
+	classByID := make(map[uint]models.Classroom, len(enrolledClasses))
 	for _, c := range enrolledClasses {
 		classIDs = append(classIDs, c.ID)
+		classByID[c.ID] = c
 	}
 
 	exams, total, err := s.examRepo.GetPublishedExamsPaginated(ctx, classIDs, query.Page, query.EffectivePageSize())
@@ -191,10 +200,17 @@ func (s *examTakingService) GetAvailableExams(ctx context.Context, studentID uin
 			StartTime:        exam.StartTime,
 			EndTime:          exam.EndTime,
 			RequiresPassword: strings.TrimSpace(exam.AccessPassword) != "",
+			ClassroomID:      exam.ClassroomID,
 			QuestionCount:    stats.Count,
 			TotalPoints:      stats.Points,
 			ExamStatus:       examTimeStatus,
 			AttemptStatus:    attemptStatus,
+		}
+		if exam.ClassroomID != nil {
+			if cls, ok := classByID[*exam.ClassroomID]; ok {
+				item.ClassroomName = cls.Name
+				item.ClassroomCode = cls.Code
+			}
 		}
 		if hasAttempt {
 			attemptID := attempt.ID
@@ -357,6 +373,15 @@ func (s *examTakingService) StartExam(ctx context.Context, studentID, examID uin
 		return nil, fmt.Errorf("failed to load saved answers: %w", err)
 	}
 
+	if s.ssePub != nil {
+		s.ssePub.PublishToUser(exam.TeacherID, "proctoring_update", map[string]any{
+			"exam_id":    exam.ID,
+			"attempt_id": attempt.ID,
+			"student_id": studentID,
+			"action":     "started",
+		})
+	}
+
 	return &dto.StartExamResponse{
 		Attempt:          *attempt,
 		Questions:        safeQuestions,
@@ -431,6 +456,19 @@ func (s *examTakingService) RecordViolation(ctx context.Context, studentID, atte
 		return nil, err
 	}
 
+	if s.ssePub != nil {
+		if exam, eErr := s.examRepo.FindExamByID(ctx, attempt.ExamID); eErr == nil && exam != nil {
+			s.ssePub.PublishToUser(exam.TeacherID, "proctoring_update", map[string]any{
+				"exam_id":         exam.ID,
+				"attempt_id":      attempt.ID,
+				"student_id":      studentID,
+				"action":          "violation",
+				"violation_count": attempt.ViolationCount,
+				"auto_submitted":  autoSubmitted,
+			})
+		}
+	}
+
 	return &dto.ViolationResponse{
 		Message:        "Violation recorded",
 		ViolationCount: attempt.ViolationCount,
@@ -483,6 +521,15 @@ func (s *examTakingService) SubmitExam(ctx context.Context, studentID, attemptID
 			CreatedAt: time.Now(),
 		}); err != nil {
 			slog.WarnContext(ctx, "Failed to write STUDENT_SUBMIT_EXAM audit log", slog.Uint64("attempt_id", uint64(attemptID)), slog.Any("error", err))
+		}
+		if s.ssePub != nil {
+			s.ssePub.PublishToUser(outcome.Exam.TeacherID, "proctoring_update", map[string]any{
+				"exam_id":    outcome.Exam.ID,
+				"attempt_id": outcome.Attempt.ID,
+				"student_id": studentID,
+				"action":     "submitted",
+				"score":      outcome.Attempt.Score,
+			})
 		}
 	}
 
@@ -564,8 +611,8 @@ func (s *examTakingService) GetResult(ctx context.Context, studentID, attemptID 
 
 	now := time.Now()
 	if attempt.Status != "completed" {
-		// If the student's attempt deadline has elapsed (time_up), auto-grade on demand
-		// so clicking "Xem kết quả" immediately succeeds instead of returning 409.
+		// If the student's attempt deadline has elapsed (time_up) and the student explicitly
+		// requests results, auto-grade on demand so "Xem kết quả" works immediately without 409.
 		if !now.Before(attemptDeadline(*attempt, *exam)) {
 			graded, _, gErr := s.examRepo.GradeAttemptAtomic(ctx, attemptID)
 			if gErr != nil {
@@ -580,7 +627,11 @@ func (s *examTakingService) GetResult(ctx context.Context, studentID, attemptID 
 		return nil, ErrExamNotSubmitted
 	}
 
-	showCorrectAnswers := now.After(exam.EndTime)
+	hasActiveExtended, extErr := s.examRepo.HasActiveExtendedAttempt(ctx, exam.ID, now)
+	if extErr != nil {
+		return nil, fmt.Errorf("failed to check active extended attempts: %w", extErr)
+	}
+	showCorrectAnswers := now.After(exam.EndTime) && !hasActiveExtended
 
 	questions, err := s.examRepo.GetQuestionsByExamID(ctx, attempt.ExamID)
 	if err != nil {
@@ -659,7 +710,7 @@ func (s *examTakingService) ListAttempts(ctx context.Context, studentID uint, qu
 
 	res := make([]dto.StudentAttemptListItem, 0, len(attempts))
 	for _, a := range attempts {
-		if a.Status != "completed" && a.Exam.ID > 0 && !now.Before(attemptDeadline(a, a.Exam)) {
+		if a.Status != "completed" && a.Exam.ID > 0 && now.After(attemptDeadline(a, a.Exam).Add(s.examCfg.SaveGracePeriod)) {
 			if graded, _, gErr := s.examRepo.GradeAttemptAtomic(ctx, a.ID); gErr == nil && graded != nil {
 				a.Status = graded.Status
 				a.Score = graded.Score

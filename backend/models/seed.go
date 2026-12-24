@@ -3013,6 +3013,7 @@ func ResetAllData(db *gorm.DB) error {
 		if tx.Dialector.Name() == "postgres" {
 			if err := tx.Exec(`
 				TRUNCATE TABLE
+					uploaded_files,
 					notifications,
 					audit_logs,
 					appeals,
@@ -3034,6 +3035,7 @@ func ResetAllData(db *gorm.DB) error {
 
 		// SQLite / generic SQL: delete in strict child-to-parent foreign-key order (including soft-deleted rows).
 		orderedModels := []interface{}{
+			&UploadedFile{},
 			&Notification{},
 			&AuditLog{},
 			&Appeal{},
