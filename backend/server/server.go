@@ -51,6 +51,8 @@ func New(cfg *config.Config, db *gorm.DB) *Server {
 		appLogger, closeFn, _ = logger.New(logger.Options{
 			Level:         cfg.Log.Level,
 			Format:        cfg.Log.Format,
+			Service:       "exam-system-mvp",
+			Env:           cfg.Env,
 			DisableStdout: true,
 		})
 	} else {
@@ -59,9 +61,13 @@ func New(cfg *config.Config, db *gorm.DB) *Server {
 		appLogger, closeFn, err = logger.New(logger.Options{
 			Level:         cfg.Log.Level,
 			Format:        cfg.Log.Format,
+			Service:       "exam-system-mvp",
+			Env:           cfg.Env,
 			FilePath:      cfg.Log.FilePath,
+			DailySplit:    cfg.Log.DailySplit,
 			MaxSizeMB:     cfg.Log.MaxSizeMB,
 			MaxBackups:    cfg.Log.MaxBackups,
+			MaxAgeDays:    cfg.Log.MaxAgeDays,
 			DisableStdout: disableStdout,
 		})
 		if err != nil {
@@ -119,6 +125,7 @@ func NewWithLogger(cfg *config.Config, db *gorm.DB, appLogger *slog.Logger) *Ser
 		Notification: handlers.NewNotificationHandler(notifSvc),
 		Upload:       uploadHandler,
 		SSE:          handlers.NewSSEHandler(sseHub),
+		SystemLog:    handlers.NewSystemLogHandler(cfg.Log.FilePath),
 	}
 
 	// 4. Router & HTTP Server
@@ -179,7 +186,11 @@ func (s *Server) StartWorkers(ctx context.Context) {
 					workerCtx := logger.WithTraceID(workerRootCtx, "worker-"+logger.NewTraceID()[:12])
 					if err := s.examTakingService.AutoSubmitExpiredAttempts(workerCtx); err != nil {
 						if workerRootCtx.Err() == nil {
-							s.logger.ErrorContext(workerCtx, "Auto-submit worker error", slog.Any("error", err))
+							s.logger.ErrorContext(workerCtx, "Auto-submit worker error",
+								slog.String("component", "worker"),
+								slog.String("event", "worker.auto_submit.error"),
+								slog.Any("error", err),
+							)
 						}
 					}
 				}
@@ -190,7 +201,11 @@ func (s *Server) StartWorkers(ctx context.Context) {
 
 // Start begins serving HTTP requests on the configured port.
 func (s *Server) Start() error {
-	s.logger.Info("Server listening", slog.String("addr", s.httpServer.Addr))
+	s.logger.Info("Server listening",
+		slog.String("component", "system"),
+		slog.String("event", "system.server.start"),
+		slog.String("addr", s.httpServer.Addr),
+	)
 	return s.httpServer.ListenAndServe()
 }
 

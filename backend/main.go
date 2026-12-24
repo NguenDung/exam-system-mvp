@@ -48,9 +48,13 @@ func main() {
 	appLogger, closeLog, err := logger.New(logger.Options{
 		Level:         cfg.Log.Level,
 		Format:        cfg.Log.Format,
+		Service:       "exam-system-mvp",
+		Env:           cfg.Env,
 		FilePath:      cfg.Log.FilePath,
+		DailySplit:    cfg.Log.DailySplit,
 		MaxSizeMB:     cfg.Log.MaxSizeMB,
 		MaxBackups:    cfg.Log.MaxBackups,
+		MaxAgeDays:    cfg.Log.MaxAgeDays,
 		DisableStdout: !cfg.Log.ToStdout,
 	})
 	if err != nil {
@@ -61,6 +65,14 @@ func main() {
 		_ = closeLog()
 	}()
 	slog.SetDefault(appLogger)
+	appLogger.Info("Structured logger initialized",
+		slog.String("component", "system"),
+		slog.String("event", "system.logger.ready"),
+		slog.String("log_file", cfg.Log.FilePath),
+		slog.Bool("daily_split", cfg.Log.DailySplit),
+		slog.Int("max_age_days", cfg.Log.MaxAgeDays),
+		slog.Bool("env_file_loaded", cfg.EnvFileLoaded),
+	)
 
 	if err := cfg.Validate(); err != nil {
 		appLogger.Error("Invalid application configuration", slog.Any("error", err))

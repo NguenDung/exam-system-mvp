@@ -53,6 +53,8 @@ const (
 	defaultLogFilePath                = ""
 	defaultLogMaxSizeMB               = 10
 	defaultLogMaxBackups              = 5
+	defaultLogMaxAgeDays              = 14
+	defaultLogDailySplit              = true
 	defaultLogToStdout                = false
 	minProductionJWTSecretLength      = 32
 )
@@ -66,8 +68,9 @@ var insecureProductionSecrets = map[string]struct{}{
 
 // Config holds all application configuration loaded once at startup.
 type Config struct {
-	Env       string
-	Server    ServerConfig
+	Env           string
+	EnvFileLoaded bool
+	Server        ServerConfig
 	Database  DatabaseConfig
 	JWT       JWTConfig
 	CORS      CORSConfig
@@ -144,8 +147,10 @@ type LogConfig struct {
 	Level      string
 	Format     string
 	FilePath   string
+	DailySplit bool
 	MaxSizeMB  int
 	MaxBackups int
+	MaxAgeDays int
 	ToStdout   bool
 }
 
@@ -219,15 +224,19 @@ func (c *Config) Validate() error {
 	if c.Log.MaxBackups < 0 {
 		return errors.New("LOG_MAX_BACKUPS must be >= 0")
 	}
+	if c.Log.MaxAgeDays < 0 {
+		return errors.New("LOG_MAX_AGE_DAYS must be >= 0")
+	}
 	return nil
 }
 
 // Load loads variables from .env (if present) and builds the centralized Config struct.
+// Avoids emitting raw CLI output before the structured file logger is initialized.
 func Load() *Config {
-	if err := godotenv.Load(); err != nil {
-		slog.Info("No .env file found, reading environment variables directly")
-	}
-	return LoadFromEnv()
+	envLoaded := godotenv.Load() == nil
+	cfg := LoadFromEnv()
+	cfg.EnvFileLoaded = envLoaded
+	return cfg
 }
 
 // LoadFromEnv builds Config directly from current process environment variables.
@@ -300,8 +309,10 @@ func LoadFromEnv() *Config {
 			Level:      getEnvEnum("LOG_LEVEL", defaultLogLevel, []string{"debug", "info", "warn", "error"}),
 			Format:     getEnvEnum("LOG_FORMAT", defaultLogFormat, []string{"json", "text"}),
 			FilePath:   getEnvString("LOG_FILE_PATH", defaultLogFilePath),
+			DailySplit: getEnvBool("LOG_DAILY_SPLIT", defaultLogDailySplit),
 			MaxSizeMB:  getEnvPositiveInt("LOG_MAX_SIZE_MB", defaultLogMaxSizeMB),
 			MaxBackups: getEnvNonNegativeInt("LOG_MAX_BACKUPS", defaultLogMaxBackups),
+			MaxAgeDays: getEnvNonNegativeInt("LOG_MAX_AGE_DAYS", defaultLogMaxAgeDays),
 			ToStdout:   getEnvBool("LOG_TO_STDOUT", defaultLogToStdout),
 		},
 	}

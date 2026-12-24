@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"exam-system-mvp/dto"
+	"exam-system-mvp/logger"
 	"exam-system-mvp/response"
 	"exam-system-mvp/service"
 
@@ -39,6 +40,15 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
+	c.Set("user_id", res.User.ID)
+	c.Set("email", res.User.Email)
+	c.Set("role", res.User.Role)
+	c.Request = c.Request.WithContext(logger.WithActor(c.Request.Context(), logger.Actor{
+		UserID: res.User.ID,
+		Email:  res.User.Email,
+		Role:   res.User.Role,
+	}))
+
 	res.Message = response.T(c, "msg.auth.register_success")
 	response.Created(c, res)
 }
@@ -66,6 +76,15 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		response.FromError(c, err)
 		return
 	}
+
+	c.Set("user_id", res.User.ID)
+	c.Set("email", res.User.Email)
+	c.Set("role", res.User.Role)
+	c.Request = c.Request.WithContext(logger.WithActor(c.Request.Context(), logger.Actor{
+		UserID: res.User.ID,
+		Email:  res.User.Email,
+		Role:   res.User.Role,
+	}))
 
 	response.OK(c, res)
 }

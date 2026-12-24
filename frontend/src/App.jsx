@@ -20,6 +20,7 @@ const TeacherExamDetailPage = lazy(() => import('./pages/teacher/TeacherExamDeta
 const TeacherResultsPage = lazy(() => import('./pages/teacher/TeacherResultsPage'));
 const TeacherStudentsPage = lazy(() => import('./pages/teacher/TeacherStudentsPage'));
 const TeacherQuestionBankPage = lazy(() => import('./pages/teacher/TeacherQuestionBankPage'));
+const AdminSystemLogsPage = lazy(() => import('./pages/teacher/AdminSystemLogsPage'));
 const StudentHomePage = lazy(() => import('./pages/student/StudentHomePage'));
 const ExamTakingPage = lazy(() => import('./pages/student/ExamTakingPage'));
 const ExamResultPage = lazy(() => import('./pages/student/ExamResultPage'));
@@ -78,6 +79,7 @@ export default function App() {
                     <Route path="/teacher/exams/:id" element={<TeacherExamDetailPage />} />
                     <Route path="/teacher/exams/:id/results" element={<TeacherResultsPage />} />
                     <Route path="/teacher/students" element={<TeacherStudentsPage />} />
+                    <Route path="/teacher/system-logs" element={<AdminSystemLogsPage />} />
                   </Route>
                 </Route>
 

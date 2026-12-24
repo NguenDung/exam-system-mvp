@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -44,7 +45,19 @@ func (h *SSEHandler) Stream(c *gin.Context) {
 	c.Status(http.StatusOK)
 
 	ch, unsubscribe := h.hub.Subscribe(userID)
-	defer unsubscribe()
+	connectedAt := time.Now()
+	slog.InfoContext(c.Request.Context(), "SSE stream connected",
+		slog.String("component", "sse"),
+		slog.String("event", "sse.connected"),
+	)
+	defer func() {
+		unsubscribe()
+		slog.InfoContext(c.Request.Context(), "SSE stream disconnected",
+			slog.String("component", "sse"),
+			slog.String("event", "sse.disconnected"),
+			slog.Float64("duration_ms", float64(time.Since(connectedAt).Microseconds())/1000.0),
+		)
+	}()
 
 	writeEvent := func(eventType string, data any) bool {
 		raw, err := json.Marshal(data)

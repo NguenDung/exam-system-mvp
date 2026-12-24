@@ -147,3 +147,7 @@ export async function fetchAllPages(fetcher, listKey, baseParams = {}, pageSize 
 export const systemAPI = {
   getShareInfo: () => api.get('/system/share'),
 };
+
+export const adminAPI = {
+  getSystemLogs: (params) => api.get('/admin/system-logs', { params }),
+};

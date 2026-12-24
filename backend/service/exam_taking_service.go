@@ -382,6 +382,15 @@ func (s *examTakingService) StartExam(ctx context.Context, studentID, examID uin
 		})
 	}
 
+	slog.InfoContext(ctx, "Exam attempt started",
+		slog.String("component", "exam"),
+		slog.String("event", "exam.start"),
+		slog.Uint64("exam_id", uint64(exam.ID)),
+		slog.String("exam_code", exam.ExamCode),
+		slog.Uint64("attempt_id", uint64(attempt.ID)),
+		slog.Int64("remaining_seconds", remainingSeconds),
+	)
+
 	return &dto.StartExamResponse{
 		Attempt:          *attempt,
 		Questions:        safeQuestions,
@@ -469,6 +478,16 @@ func (s *examTakingService) RecordViolation(ctx context.Context, studentID, atte
 		}
 	}
 
+	slog.WarnContext(ctx, "Exam proctoring violation recorded",
+		slog.String("component", "exam"),
+		slog.String("event", "exam.violation"),
+		slog.Uint64("exam_id", uint64(attempt.ExamID)),
+		slog.Uint64("attempt_id", uint64(attempt.ID)),
+		slog.Int("violation_count", attempt.ViolationCount),
+		slog.Bool("auto_submitted", autoSubmitted),
+		slog.String("reason", strings.TrimSpace(req.Reason)),
+	)
+
 	return &dto.ViolationResponse{
 		Message:        "Violation recorded",
 		ViolationCount: attempt.ViolationCount,
@@ -531,6 +550,15 @@ func (s *examTakingService) SubmitExam(ctx context.Context, studentID, attemptID
 				"score":      outcome.Attempt.Score,
 			})
 		}
+		slog.InfoContext(ctx, "Exam attempt submitted",
+			slog.String("component", "exam"),
+			slog.String("event", "exam.submit"),
+			slog.Uint64("exam_id", uint64(outcome.Exam.ID)),
+			slog.String("exam_code", outcome.Exam.ExamCode),
+			slog.Uint64("attempt_id", uint64(outcome.Attempt.ID)),
+			slog.Float64("score", outcome.Attempt.Score),
+			slog.Bool("after_grace", outcome.SubmittedAfterGrace),
+		)
 	}
 
 	return &SubmitExamResult{

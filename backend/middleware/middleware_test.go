@@ -129,6 +129,17 @@ func TestLoggerMiddleware_StructuredLevelsAndFields(t *testing.T) {
 	if entry["response_class"] != "2xx" || entry["response_code"] != "SUCCESS_OK" {
 		t.Errorf("200 log expected response_class=2xx & SUCCESS_OK, got %+v", entry)
 	}
+	if entry["component"] != "http" || entry["event"] != "http.request" {
+		t.Errorf("200 log expected component=http & event=http.request, got %+v", entry)
+	}
+
+	// Sensitive query parameters must be redacted in HTTP access logs.
+	wRedacted := httptest.NewRecorder()
+	r.ServeHTTP(wRedacted, httptest.NewRequest(http.MethodGet, "/ok?tab=2&token=secret-jwt-val&access_password=pass123", nil))
+	entry = parseLastLog()
+	if entry["query"] != "tab=2&token=[REDACTED]&access_password=[REDACTED]" {
+		t.Errorf("expected redacted query string, got %v", entry["query"])
+	}
 
 	// 302 -> INFO with response_class=3xx, REDIRECT_FOUND and redirect_location
 	wRedir := httptest.NewRecorder()

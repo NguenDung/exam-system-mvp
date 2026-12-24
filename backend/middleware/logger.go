@@ -68,6 +68,12 @@ func LoggerMiddleware(log *slog.Logger) gin.HandlerFunc {
 
 		latency := time.Since(start)
 		status := c.Writer.Status()
+
+		// Suppress repetitive 200 OK healthcheck polling noise unless debug logging is explicitly enabled.
+		if path == "/health" && status == http.StatusOK && !log.Enabled(c.Request.Context(), slog.LevelDebug) {
+			return
+		}
+
 		bytesOut := c.Writer.Size()
 		if bytesOut < 0 {
 			bytesOut = 0
@@ -87,6 +93,8 @@ func LoggerMiddleware(log *slog.Logger) gin.HandlerFunc {
 		}
 
 		attrs := []slog.Attr{
+			slog.String("component", "http"),
+			slog.String("event", "http.request"),
 			slog.String("trace_id", traceID),
 			slog.String("request_id", reqIDStr),
 			slog.String("method", c.Request.Method),
@@ -107,8 +115,8 @@ func LoggerMiddleware(log *slog.Logger) gin.HandlerFunc {
 		if route := c.FullPath(); route != "" {
 			attrs = append(attrs, slog.String("route", route))
 		}
-		if rawQuery != "" {
-			attrs = append(attrs, slog.String("query", rawQuery))
+		if safeQuery := logger.RedactQueryString(rawQuery); safeQuery != "" {
+			attrs = append(attrs, slog.String("query", safeQuery))
 		}
 		if ua := c.Request.UserAgent(); ua != "" {
 			attrs = append(attrs, slog.String("user_agent", ua))
@@ -116,9 +124,19 @@ func LoggerMiddleware(log *slog.Logger) gin.HandlerFunc {
 		if userID, exists := c.Get("user_id"); exists {
 			attrs = append(attrs, slog.Any("user_id", userID))
 		}
+		if email, exists := c.Get("email"); exists {
+			if emailStr, ok := email.(string); ok && emailStr != "" {
+				attrs = append(attrs, slog.String("user_email", emailStr))
+			}
+		}
 		if role, exists := c.Get("role"); exists {
 			if roleStr, ok := role.(string); ok && roleStr != "" {
 				attrs = append(attrs, slog.String("user_role", roleStr))
+			}
+		}
+		if sid, exists := c.Get("session_id"); exists {
+			if sidStr, ok := sid.(string); ok && sidStr != "" {
+				attrs = append(attrs, slog.String("session_id", sidStr))
 			}
 		}
 		if len(c.Errors) > 0 {
@@ -160,7 +178,9 @@ func RecoveryMiddleware(log *slog.Logger) gin.HandlerFunc {
 					traceID = reqIDStr
 				}
 
-				log.LogAttrs(c.Request.Context(), slog.LevelError, "HTTP panic recovered",
+				panicAttrs := []slog.Attr{
+					slog.String("component", "http"),
+					slog.String("event", "http.panic"),
 					slog.String("trace_id", traceID),
 					slog.String("request_id", reqIDStr),
 					slog.String("method", c.Request.Method),
@@ -168,7 +188,27 @@ func RecoveryMiddleware(log *slog.Logger) gin.HandlerFunc {
 					slog.String("client_ip", c.ClientIP()),
 					slog.Any("panic", rec),
 					slog.String("stack", string(debug.Stack())),
-				)
+				}
+				if userID, exists := c.Get("user_id"); exists {
+					panicAttrs = append(panicAttrs, slog.Any("user_id", userID))
+				}
+				if email, exists := c.Get("email"); exists {
+					if emailStr, ok := email.(string); ok && emailStr != "" {
+						panicAttrs = append(panicAttrs, slog.String("user_email", emailStr))
+					}
+				}
+				if role, exists := c.Get("role"); exists {
+					if roleStr, ok := role.(string); ok && roleStr != "" {
+						panicAttrs = append(panicAttrs, slog.String("user_role", roleStr))
+					}
+				}
+				if sid, exists := c.Get("session_id"); exists {
+					if sidStr, ok := sid.(string); ok && sidStr != "" {
+						panicAttrs = append(panicAttrs, slog.String("session_id", sidStr))
+					}
+				}
+
+				log.LogAttrs(c.Request.Context(), slog.LevelError, "HTTP panic recovered", panicAttrs...)
 
 				response.AbortFromError(c, apperror.ErrInternal)
 			}

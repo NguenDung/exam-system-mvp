@@ -2,18 +2,28 @@ package main
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
+	"exam-system-mvp/config"
+	"exam-system-mvp/logger"
+	"exam-system-mvp/middleware"
 	"exam-system-mvp/models"
 	"exam-system-mvp/response"
+	"exam-system-mvp/server"
 	"exam-system-mvp/utils"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
 
 var (
@@ -494,6 +504,163 @@ func TestReviewFixes_AuditLogsKeysetCursorPagination(t *testing.T) {
 	for i := range expectedIDs {
 		if seen[i] != expectedIDs[i] {
 			t.Fatalf("audit order mismatch at %d: got %v, want %v", i, seen, expectedIDs)
+		}
+	}
+}
+
+func TestObservability_UserTraceEndToEndAndAdminSystemLogsAPI(t *testing.T) {
+	logDir := t.TempDir()
+	logFile := filepath.Join(logDir, "app.log")
+
+	appLog, closeLog, err := logger.New(logger.Options{
+		Level:         "info",
+		Format:        "json",
+		Service:       "exam-system-mvp",
+		Env:           "test",
+		FilePath:      logFile,
+		DailySplit:    true,
+		MaxSizeMB:     5,
+		MaxBackups:    2,
+		MaxAgeDays:    7,
+		DisableStdout: true,
+	})
+	if err != nil {
+		t.Fatalf("logger.New failed: %v", err)
+	}
+	defer func() { _ = closeLog() }()
+
+	prevDefault := slog.Default()
+	slog.SetDefault(appLog)
+	defer slog.SetDefault(prevDefault)
+
+	dsn := fmt.Sprintf("file:obs_%d?mode=memory&cache=shared", time.Now().UnixNano())
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
+		Logger: logger.NewGormLogger(appLog, 200*time.Millisecond, "info"),
+	})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if sqlDB, err := db.DB(); err == nil {
+		sqlDB.SetMaxOpenConns(1)
+		t.Cleanup(func() { _ = sqlDB.Close() })
+	}
+	t.Setenv("JWT_SECRET", testJWTSecret)
+	t.Setenv("LOG_FILE_PATH", logFile)
+	t.Setenv("LOG_DAILY_SPLIT", "true")
+	cfg := config.LoadFromEnv()
+	if err := models.Migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	models.SeedData(db)
+
+	// Create a non-admin teacher to verify RequireAdmin rejects regular teachers as well as students.
+	hash, _ := bcrypt.GenerateFromPassword([]byte("123456"), bcrypt.MinCost)
+	regularTeacher := models.User{
+		Email:        "regular_teacher_obs@test.com",
+		PasswordHash: string(hash),
+		FullName:     "Regular Teacher",
+		Role:         models.RoleTeacher,
+		IsAdmin:      false,
+		TokenVersion: 1,
+	}
+	if err := db.Create(&regularTeacher).Error; err != nil {
+		t.Fatalf("create regular teacher: %v", err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	srv := server.NewWithLogger(cfg, db, appLog)
+	engine := srv.Engine()
+
+	adminToken := loginUser(t, engine, "teacher@test.com", "123456")
+	regularTeacherToken := loginUser(t, engine, regularTeacher.Email, "123456")
+	studentToken := loginUser(t, engine, "student@test.com", "123456")
+
+	// 1. Authenticated student call with explicit trace_id must attach user_id, user_email, user_role & session_id.
+	reqProfile := httptest.NewRequest(http.MethodGet, "/api/profile", nil)
+	reqProfile.Header.Set("Authorization", "Bearer "+studentToken)
+	reqProfile.Header.Set(middleware.TraceIDHeader, "trace-student-profile-88")
+	wProfile := httptest.NewRecorder()
+	engine.ServeHTTP(wProfile, reqProfile)
+	if wProfile.Code != http.StatusOK {
+		t.Fatalf("student profile: want 200, got %d (%s)", wProfile.Code, wProfile.Body.String())
+	}
+
+	// 2. Trigger a failed login so error.log captures WARN auth.login.failed + 401 HTTP log.
+	wFail := do(t, engine, "POST", "/api/auth/login", "", gin.H{"email": "student@test.com", "password": "wrong-password"})
+	if wFail.Code != http.StatusUnauthorized {
+		t.Fatalf("failed login: want 401, got %d", wFail.Code)
+	}
+
+	// 3. Healthcheck 200 OK must NOT spam app.log at INFO level.
+	wHealth := do(t, engine, "GET", "/health", "", nil)
+	if wHealth.Code != http.StatusOK {
+		t.Fatalf("health: want 200, got %d", wHealth.Code)
+	}
+
+	// 4. Non-admin student & regular teacher MUST be denied (403) on /api/admin/system-logs.
+	if w := do(t, engine, "GET", "/api/admin/system-logs", studentToken, nil); w.Code != http.StatusForbidden {
+		t.Fatalf("student accessing system-logs: want 403, got %d", w.Code)
+	}
+	if w := do(t, engine, "GET", "/api/admin/system-logs", regularTeacherToken, nil); w.Code != http.StatusForbidden {
+		t.Fatalf("non-admin teacher accessing system-logs: want 403, got %d", w.Code)
+	}
+
+	// 5. Path traversal on ?date= must return 400.
+	if w := do(t, engine, "GET", "/api/admin/system-logs?date=../../etc", adminToken, nil); w.Code != http.StatusBadRequest {
+		t.Fatalf("traversal date: want 400, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	// 6. Admin queries by trace_id -> finds student's profile log with full user identity & sid_ prefix!
+	wTrace := do(t, engine, "GET", "/api/admin/system-logs?trace_id=trace-student-profile-88", adminToken, nil)
+	if wTrace.Code != http.StatusOK {
+		t.Fatalf("admin query by trace_id: want 200, got %d (%s)", wTrace.Code, wTrace.Body.String())
+	}
+	traceBody := parseJSON(t, wTrace)
+	traceEntries := traceBody["entries"].([]interface{})
+	if len(traceEntries) == 0 {
+		t.Fatalf("expected trace entries for trace-student-profile-88, got %+v", traceBody)
+	}
+	first := traceEntries[0].(map[string]interface{})
+	if first["user_email"] != "student@test.com" || first["user_role"] != "student" {
+		t.Fatalf("expected user_email=student@test.com & user_role=student, got %+v", first)
+	}
+	sid, _ := first["session_id"].(string)
+	if !strings.HasPrefix(sid, "sid_") {
+		t.Fatalf("expected masked session_id prefix sid_*, got %q", sid)
+	}
+
+	// 7. Admin queries error.log stream -> contains WARN auth.login.failed and ZERO /health or 200 INFO entries!
+	wErrStream := do(t, engine, "GET", "/api/admin/system-logs?stream=error&user_email=student@test.com", adminToken, nil)
+	if wErrStream.Code != http.StatusOK {
+		t.Fatalf("admin query error stream: want 200, got %d (%s)", wErrStream.Code, wErrStream.Body.String())
+	}
+	errEntries := parseJSON(t, wErrStream)["entries"].([]interface{})
+	if len(errEntries) == 0 {
+		t.Fatalf("expected WARN entries in error.log for student@test.com")
+	}
+	var sawLoginFailed bool
+	for _, raw := range errEntries {
+		row := raw.(map[string]interface{})
+		if row["level"] == "INFO" {
+			t.Fatalf("INFO entry must not appear in error.log stream: %+v", row)
+		}
+		if row["event"] == "auth.login.failed" {
+			sawLoginFailed = true
+		}
+	}
+	if !sawLoginFailed {
+		t.Fatalf("expected auth.login.failed event in error.log stream, got %+v", errEntries)
+	}
+
+	// 8. Verify /health 200 OK did not pollute app.log.
+	wHealthLogs := do(t, engine, "GET", "/api/admin/system-logs?q=/health", adminToken, nil)
+	if wHealthLogs.Code != http.StatusOK {
+		t.Fatalf("admin query /health: want 200, got %d", wHealthLogs.Code)
+	}
+	for _, raw := range parseJSON(t, wHealthLogs)["entries"].([]interface{}) {
+		row := raw.(map[string]interface{})
+		if row["path"] == "/health" {
+			t.Fatalf("expected /health 200 OK to be suppressed at INFO level, found: %+v", row)
 		}
 	}
 }

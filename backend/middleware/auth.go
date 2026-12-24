@@ -2,9 +2,11 @@ package middleware
 
 import (
 	"errors"
+	"log/slog"
 	"strings"
 
 	"exam-system-mvp/apperror"
+	"exam-system-mvp/logger"
 	"exam-system-mvp/models"
 	"exam-system-mvp/response"
 	"exam-system-mvp/utils"
@@ -50,6 +52,7 @@ func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
 		role := claims.Role
 		email := claims.Email
 		isAdmin := false
+		sidPrefix := logger.SessionPrefix(claims.SessionID)
 		if db != nil {
 			var user models.User
 			if err := db.WithContext(c.Request.Context()).
@@ -57,6 +60,14 @@ func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
 				Where("id = ?", claims.UserID).
 				First(&user).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
+					slog.WarnContext(c.Request.Context(), "Rejected token for inactive or deleted account",
+						slog.String("component", "auth"),
+						slog.String("event", "auth.session.rejected"),
+						slog.Uint64("user_id", uint64(claims.UserID)),
+						slog.String("user_email", email),
+						slog.String("session_id", sidPrefix),
+						slog.String("reason", "user_inactive"),
+					)
 					response.AbortFromError(c, apperror.ErrUserInactive)
 				} else {
 					response.AbortFromError(c, apperror.ErrSessionVerifyError.Wrap(err))
@@ -65,6 +76,15 @@ func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
 			}
 			// Enforce 2A Single Active Session & token_version revocation.
 			if claims.SessionID == "" || user.ActiveSessionID == "" || claims.SessionID != user.ActiveSessionID {
+				slog.WarnContext(c.Request.Context(), "Rejected superseded or revoked session",
+					slog.String("component", "auth"),
+					slog.String("event", "auth.session.rejected"),
+					slog.Uint64("user_id", uint64(user.ID)),
+					slog.String("user_email", user.Email),
+					slog.String("user_role", user.Role),
+					slog.String("session_id", sidPrefix),
+					slog.String("reason", "session_mismatch"),
+				)
 				response.AbortFromError(c, apperror.ErrSessionRevoked)
 				return
 			}
@@ -73,6 +93,15 @@ func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
 				expectedVersion = 1
 			}
 			if claims.TokenVersion == 0 || claims.TokenVersion != expectedVersion {
+				slog.WarnContext(c.Request.Context(), "Rejected outdated token version",
+					slog.String("component", "auth"),
+					slog.String("event", "auth.session.rejected"),
+					slog.Uint64("user_id", uint64(user.ID)),
+					slog.String("user_email", user.Email),
+					slog.String("user_role", user.Role),
+					slog.String("session_id", sidPrefix),
+					slog.String("reason", "token_version_mismatch"),
+				)
 				response.AbortFromError(c, apperror.ErrSessionRevoked)
 				return
 			}
@@ -85,6 +114,24 @@ func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
 		c.Set("email", email)
 		c.Set("role", role)
 		c.Set("is_admin", isAdmin)
+		c.Set("session_id", sidPrefix)
+		c.Request = c.Request.WithContext(logger.WithActor(c.Request.Context(), logger.Actor{
+			UserID:        claims.UserID,
+			Email:         email,
+			Role:          role,
+			SessionPrefix: sidPrefix,
+		}))
+		c.Next()
+	}
+}
+
+// RequireAdmin restricts access to administrator accounts (is_admin == true).
+func RequireAdmin() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !c.GetBool("is_admin") {
+			response.AbortFromError(c, apperror.ErrPermissionDenied)
+			return
+		}
 		c.Next()
 	}
 }

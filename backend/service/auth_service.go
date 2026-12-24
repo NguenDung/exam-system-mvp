@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -10,6 +11,7 @@ import (
 	"exam-system-mvp/apperror"
 	"exam-system-mvp/config"
 	"exam-system-mvp/dto"
+	"exam-system-mvp/logger"
 	"exam-system-mvp/models"
 	"exam-system-mvp/repository"
 	"exam-system-mvp/sse"
@@ -97,6 +99,16 @@ func (s *authService) Register(ctx context.Context, req dto.RegisterRequest) (*d
 		return nil, ErrFailedToCreateUser.Wrap(err)
 	}
 
+	actorCtx := logger.WithActor(ctx, logger.Actor{
+		UserID: user.ID,
+		Email:  user.Email,
+		Role:   user.Role,
+	})
+	slog.InfoContext(actorCtx, "User registered",
+		slog.String("component", "auth"),
+		slog.String("event", "auth.register.success"),
+	)
+
 	return &dto.RegisterResponse{
 		Message: "Registration successful",
 		User: dto.UserSummaryResponse{
@@ -121,12 +133,26 @@ func (s *authService) Login(ctx context.Context, req dto.LoginRequest) (*dto.Log
 	user, err := s.userRepo.FindByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
+			slog.WarnContext(ctx, "Login failed",
+				slog.String("component", "auth"),
+				slog.String("event", "auth.login.failed"),
+				slog.String("attempted_email", email),
+				slog.String("reason", "user_not_found"),
+			)
 			return nil, ErrInvalidCredentials
 		}
 		return nil, err
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
+		slog.WarnContext(ctx, "Login failed",
+			slog.String("component", "auth"),
+			slog.String("event", "auth.login.failed"),
+			slog.Uint64("user_id", uint64(user.ID)),
+			slog.String("user_email", user.Email),
+			slog.String("user_role", user.Role),
+			slog.String("reason", "invalid_password"),
+		)
 		return nil, ErrInvalidCredentials
 	}
 	if user.Role != models.RoleTeacher && user.Role != models.RoleStudent {
@@ -158,6 +184,17 @@ func (s *authService) Login(ctx context.Context, req dto.LoginRequest) (*dto.Log
 	if err != nil {
 		return nil, ErrFailedToGenToken.Wrap(err)
 	}
+
+	actorCtx := logger.WithActor(ctx, logger.Actor{
+		UserID:        user.ID,
+		Email:         user.Email,
+		Role:          user.Role,
+		SessionPrefix: sessionID,
+	})
+	slog.InfoContext(actorCtx, "User logged in",
+		slog.String("component", "auth"),
+		slog.String("event", "auth.login.success"),
+	)
 
 	return &dto.LoginResponse{
 		Token: token,

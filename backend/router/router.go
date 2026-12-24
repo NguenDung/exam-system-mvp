@@ -33,6 +33,7 @@ type Handlers struct {
 	Notification *handlers.NotificationHandler
 	Upload       *handlers.UploadHandler
 	SSE          *handlers.SSEHandler
+	SystemLog    *handlers.SystemLogHandler
 }
 
 // healthCheck godoc
@@ -223,6 +224,14 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		notifications.PATCH("/read-all", h.Notification.MarkAllNotificationsAsRead)
 		notifications.DELETE("/clear-read", h.Notification.ClearReadNotifications)
 		notifications.DELETE("/:id", h.Notification.DeleteNotification)
+	}
+
+	if h.SystemLog != nil {
+		admin := api.Group("/admin")
+		admin.Use(authMiddleware, middleware.RequireAdmin())
+		{
+			admin.GET("/system-logs", h.SystemLog.QuerySystemLogs)
+		}
 	}
 
 	return r

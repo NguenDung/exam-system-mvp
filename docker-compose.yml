@@ -52,8 +52,10 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_FILE_PATH: logs/app.log
+      LOG_DAILY_SPLIT: ${LOG_DAILY_SPLIT:-true}
       LOG_MAX_SIZE_MB: "10"
       LOG_MAX_BACKUPS: "5"
+      LOG_MAX_AGE_DAYS: ${LOG_MAX_AGE_DAYS:-14}
       LOG_TO_STDOUT: ${LOG_TO_STDOUT:-false}
       UPLOAD_DIR: uploads
       PUBLIC_SHARE_URL_FILE: /app/share/public_url.txt

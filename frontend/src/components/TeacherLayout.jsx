@@ -1,4 +1,5 @@
 import { useLocation } from 'react-router-dom';
+import { useAuth } from '../contexts/useAuth';
 import { useLanguage } from '../contexts/useLanguage';
 import PortalLayout, {
   IconExam,
@@ -8,9 +9,11 @@ import PortalLayout, {
   IconStudents,
   IconDirectory,
   IconProfile,
+  IconSystemLogs,
 } from './PortalLayout';
 
 export default function TeacherLayout() {
+  const { user } = useAuth();
   const { tr } = useLanguage();
   const { pathname } = useLocation();
 
@@ -19,6 +22,7 @@ export default function TeacherLayout() {
     if (pathname.startsWith('/teacher/question-bank')) return tr('Kho câu hỏi', 'Question Bank');
     if (pathname.startsWith('/teacher/exams/')) return tr('Chi tiết & soạn đề thi', 'Exam Details & Editor');
     if (pathname.startsWith('/teacher/students')) return tr('Tài khoản sinh viên', 'Student Accounts');
+    if (pathname.startsWith('/teacher/system-logs')) return tr('Nhật ký hệ thống', 'System Log Tracer');
     if (pathname.startsWith('/classes')) return tr('Lớp học phần', 'Course Classes');
     if (pathname.startsWith('/schedule')) return tr('Lịch thi', 'Exam Schedule');
     if (pathname.startsWith('/directory')) return tr('Danh bạ trường', 'University Directory');
@@ -98,6 +102,19 @@ export default function TeacherLayout() {
           ),
           icon: IconDirectory,
         },
+        ...(user?.is_admin
+          ? [
+              {
+                to: '/teacher/system-logs',
+                label: tr('Nhật ký hệ thống', 'System Logs'),
+                title: tr(
+                  'Truy vết log hệ thống theo người dùng, phiên đăng nhập và trace_id (chỉ Admin)',
+                  'Trace system logs by user, session, and trace_id (Admin only)'
+                ),
+                icon: IconSystemLogs,
+              },
+            ]
+          : []),
         {
           to: '/profile',
           label: tr('Hồ sơ cá nhân', 'My Profile'),
