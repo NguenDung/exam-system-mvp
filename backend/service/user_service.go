@@ -143,6 +143,7 @@ func (s *userService) UpdateProfile(ctx context.Context, userID uint, req dto.Up
 			return nil, fmt.Errorf("failed to hash password: %w", err)
 		}
 		updates["password_hash"] = string(hash)
+		updates["must_change_password"] = false
 		// Revoke all existing sessions on password change (2A).
 		updates["token_version"] = gorm.Expr("token_version + 1")
 		updates["active_session_id"] = ""

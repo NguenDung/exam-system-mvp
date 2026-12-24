@@ -10,6 +10,7 @@ import PortalLayout, {
   IconDirectory,
   IconProfile,
   IconSystemLogs,
+  IconGrades,
 } from './PortalLayout';
 
 export default function TeacherLayout() {
@@ -104,6 +105,15 @@ export default function TeacherLayout() {
         },
         ...(user?.is_admin
           ? [
+              {
+                to: '/admin',
+                label: tr('Cổng Quản trị (Admin)', 'Admin Portal'),
+                title: tr(
+                  'Bảng điều khiển KPI toàn trường, Khoa & Học kỳ và Nhật ký hệ thống',
+                  'University-wide Admin Dashboard, Departments & Semesters, and System Logs'
+                ),
+                icon: IconGrades,
+              },
               {
                 to: '/teacher/system-logs',
                 label: tr('Nhật ký hệ thống', 'System Logs'),

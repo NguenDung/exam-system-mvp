@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"exam-system-mvp/apperror"
 	"exam-system-mvp/models"
 	"exam-system-mvp/response"
+	"exam-system-mvp/storage"
 	"exam-system-mvp/utils"
 
 	"github.com/gin-gonic/gin"
@@ -33,6 +35,12 @@ const (
 type UploadHandler struct {
 	baseDir string
 	db      *gorm.DB
+	store   storage.Store
+}
+
+// SetStorage attaches a pluggable storage.Store (e.g. MinIO/S3/R2). Local disk remains the default.
+func (h *UploadHandler) SetStorage(s storage.Store) {
+	h.store = s
 }
 
 // NewUploadHandler creates an UploadHandler storing files under baseDir (defaults to UPLOAD_DIR or "uploads").
@@ -266,31 +274,54 @@ func (h *UploadHandler) TeacherUpload(c *gin.Context) {
 		return
 	}
 	storedName := token + ext
-	targetDir := filepath.Join(h.baseDir, cls.subDir)
-	if err := os.MkdirAll(targetDir, 0o755); err != nil {
-		response.FromError(c, apperror.ErrInternal)
-		return
-	}
-	targetPath := filepath.Join(targetDir, storedName)
+	objectKey := cls.subDir + "/" + storedName
+	var written int64
+	var targetPath string
 
-	dst, err := os.OpenFile(targetPath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o644)
-	if err != nil {
-		response.FromError(c, apperror.ErrInternal)
-		return
-	}
+	if h.store != nil && h.store.Driver() == "s3" {
+		reader := io.MultiReader(bytes.NewReader(head), io.LimitReader(file, cls.maxBytes-int64(len(head))+1))
+		payload, readErr := io.ReadAll(reader)
+		if readErr != nil {
+			response.FromError(c, apperror.ErrInternal)
+			return
+		}
+		written = int64(len(payload))
+		if written > cls.maxBytes {
+			response.FromError(c, apperror.ErrUploadFileTooLarge)
+			return
+		}
+		if putErr := h.store.Put(c.Request.Context(), objectKey, payload, cls.contentType); putErr != nil {
+			response.FromError(c, apperror.ErrInternal.Wrap(putErr))
+			return
+		}
+	} else {
+		targetDir := filepath.Join(h.baseDir, cls.subDir)
+		if err := os.MkdirAll(targetDir, 0o755); err != nil {
+			response.FromError(c, apperror.ErrInternal)
+			return
+		}
+		targetPath = filepath.Join(targetDir, storedName)
 
-	reader := io.MultiReader(bytes.NewReader(head), io.LimitReader(file, cls.maxBytes-int64(len(head))+1))
-	written, copyErr := io.Copy(dst, reader)
-	closeErr := dst.Close()
-	if copyErr != nil || closeErr != nil {
-		_ = os.Remove(targetPath)
-		response.FromError(c, apperror.ErrInternal)
-		return
-	}
-	if written > cls.maxBytes {
-		_ = os.Remove(targetPath)
-		response.FromError(c, apperror.ErrUploadFileTooLarge)
-		return
+		dst, err := os.OpenFile(targetPath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o644)
+		if err != nil {
+			response.FromError(c, apperror.ErrInternal)
+			return
+		}
+
+		reader := io.MultiReader(bytes.NewReader(head), io.LimitReader(file, cls.maxBytes-int64(len(head))+1))
+		var copyErr error
+		written, copyErr = io.Copy(dst, reader)
+		closeErr := dst.Close()
+		if copyErr != nil || closeErr != nil {
+			_ = os.Remove(targetPath)
+			response.FromError(c, apperror.ErrInternal)
+			return
+		}
+		if written > cls.maxBytes {
+			_ = os.Remove(targetPath)
+			response.FromError(c, apperror.ErrUploadFileTooLarge)
+			return
+		}
 	}
 
 	if h.db != nil {
@@ -310,7 +341,11 @@ func (h *UploadHandler) TeacherUpload(c *gin.Context) {
 				CreatedAt:    time.Now(),
 			}
 			if err := h.db.WithContext(c.Request.Context()).Create(&rec).Error; err != nil {
-				_ = os.Remove(targetPath)
+				if h.store != nil && h.store.Driver() == "s3" {
+					_ = h.store.Delete(c.Request.Context(), objectKey)
+				} else if targetPath != "" {
+					_ = os.Remove(targetPath)
+				}
 				response.FromError(c, apperror.ErrDatabase.Wrap(err))
 				return
 			}
@@ -369,6 +404,19 @@ func (h *UploadHandler) ServeQuestionMedia(c *gin.Context) {
 		return
 	}
 
+	if h.store != nil && h.store.Driver() == "s3" {
+		data, err := h.store.Get(c.Request.Context(), "media/"+filename)
+		if err != nil {
+			response.FromError(c, apperror.ErrNotFound)
+			return
+		}
+		c.Header("Content-Type", contentType)
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("Cache-Control", "private, max-age=86400")
+		http.ServeContent(c.Writer, c.Request, filename, time.Now(), bytes.NewReader(data))
+		return
+	}
+
 	fullPath := filepath.Join(h.baseDir, "media", filename)
 	f, err := os.Open(fullPath)
 	if err != nil {
@@ -396,6 +444,26 @@ func (h *UploadHandler) ServeClassAttachmentFile(c *gin.Context, storedName, dis
 		response.FromError(c, apperror.ErrAttachmentNotFound)
 		return
 	}
+	if h.store != nil && h.store.Driver() == "s3" {
+		data, err := h.store.Get(c.Request.Context(), "class_files/"+cleanStored)
+		if err != nil {
+			response.FromError(c, apperror.ErrAttachmentNotFound)
+			return
+		}
+		safeName := sanitizeDisplayFilename(displayName)
+		ext := strings.ToLower(filepath.Ext(cleanStored))
+		ct, allowInline := resolveAttachmentMIME(ext)
+		disposition := "attachment"
+		if c.Query("inline") == "1" && allowInline {
+			disposition = "inline"
+		}
+		c.Header("Content-Type", ct)
+		c.Header("Content-Disposition", fmt.Sprintf(`%s; filename="%s"`, disposition, safeName))
+		c.Header("X-Content-Type-Options", "nosniff")
+		http.ServeContent(c.Writer, c.Request, cleanStored, time.Now(), bytes.NewReader(data))
+		return
+	}
+
 	fullPath := filepath.Join(h.baseDir, "class_files", cleanStored)
 	f, err := os.Open(fullPath)
 	if err != nil {
@@ -413,38 +481,7 @@ func (h *UploadHandler) ServeClassAttachmentFile(c *gin.Context, storedName, dis
 	safeName := sanitizeDisplayFilename(displayName)
 	ext := strings.ToLower(filepath.Ext(cleanStored))
 
-	// Derive Content-Type strictly from the validated stored file extension (NEVER from user-supplied displayName)
-	// to prevent Stored XSS via forged filenames like "notes.html" backed by an uploaded .txt file.
-	contentType := "application/octet-stream"
-	allowInline := false
-	switch ext {
-	case ".pdf":
-		contentType = "application/pdf"
-		allowInline = true
-	case ".jpg", ".jpeg":
-		contentType = "image/jpeg"
-		allowInline = true
-	case ".png":
-		contentType = "image/png"
-		allowInline = true
-	case ".webp":
-		contentType = "image/webp"
-		allowInline = true
-	case ".gif":
-		contentType = "image/gif"
-		allowInline = true
-	case ".txt", ".md", ".csv":
-		contentType = "text/plain; charset=utf-8"
-		allowInline = true
-	case ".docx":
-		contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-	case ".pptx":
-		contentType = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-	case ".xlsx":
-		contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-	case ".zip":
-		contentType = "application/zip"
-	}
+	contentType, allowInline := resolveAttachmentMIME(ext)
 
 	disposition := "attachment"
 	if c.Query("inline") == "1" && allowInline {
@@ -456,10 +493,43 @@ func (h *UploadHandler) ServeClassAttachmentFile(c *gin.Context, storedName, dis
 	http.ServeContent(c.Writer, c.Request, cleanStored, info.ModTime(), f)
 }
 
-// RemoveClassAttachmentFile best-effort deletes an uploaded classroom file from disk.
+// resolveAttachmentMIME derives Content-Type strictly from the validated stored file extension
+// (NEVER from user-supplied displayName) to prevent Stored XSS.
+func resolveAttachmentMIME(ext string) (string, bool) {
+	switch ext {
+	case ".pdf":
+		return "application/pdf", true
+	case ".jpg", ".jpeg":
+		return "image/jpeg", true
+	case ".png":
+		return "image/png", true
+	case ".webp":
+		return "image/webp", true
+	case ".gif":
+		return "image/gif", true
+	case ".txt", ".md", ".csv":
+		return "text/plain; charset=utf-8", true
+	case ".docx":
+		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document", false
+	case ".pptx":
+		return "application/vnd.openxmlformats-officedocument.presentationml.presentation", false
+	case ".xlsx":
+		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", false
+	case ".zip":
+		return "application/zip", false
+	default:
+		return "application/octet-stream", false
+	}
+}
+
+// RemoveClassAttachmentFile best-effort deletes an uploaded classroom file from disk or object store.
 func (h *UploadHandler) RemoveClassAttachmentFile(storedName string) {
 	cleanStored := strings.ToLower(strings.TrimSpace(storedName))
 	if !models.IsSafeStoredFilename(cleanStored) {
+		return
+	}
+	if h.store != nil && h.store.Driver() == "s3" {
+		_ = h.store.Delete(context.Background(), "class_files/"+cleanStored)
 		return
 	}
 	_ = os.Remove(filepath.Join(h.baseDir, "class_files", cleanStored))

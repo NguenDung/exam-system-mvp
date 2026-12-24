@@ -254,9 +254,26 @@ func (s *examService) CreateExam(ctx context.Context, teacherID uint, req dto.Cr
 
 	desc := strings.TrimSpace(req.Description)
 	accessPwd := strings.TrimSpace(req.AccessPassword)
+	examMode := models.SafeExamMode(req.ExamMode)
+	maxAttempts := 1
+	if examMode == models.ExamModePractice {
+		if req.MaxAttempts != nil {
+			maxAttempts = *req.MaxAttempts
+		} else {
+			maxAttempts = 0 // unlimited by default for practice exams
+		}
+	}
 	shuffleQuestions := true
 	if req.ShuffleQuestions != nil {
 		shuffleQuestions = *req.ShuffleQuestions
+	}
+	shuffleOptions := false
+	if req.ShuffleOptions != nil {
+		shuffleOptions = *req.ShuffleOptions
+	}
+	dynamicCount := 0
+	if req.DynamicQuestionCount != nil && *req.DynamicQuestionCount > 0 {
+		dynamicCount = *req.DynamicQuestionCount
 	}
 	isShared := false
 	if req.IsShared != nil {
@@ -264,18 +281,22 @@ func (s *examService) CreateExam(ctx context.Context, teacherID uint, req dto.Cr
 	}
 	for attempt := 0; attempt < maxCodeGenerateAttempts; attempt++ {
 		exam := models.Exam{
-			TeacherID:        teacherID,
-			ExamCode:         utils.GenerateExamCode(),
-			Title:            title,
-			Description:      desc,
-			Duration:         duration,
-			StartTime:        req.StartTime,
-			EndTime:          req.EndTime,
-			Status:           "draft",
-			AccessPassword:   accessPwd,
-			ShuffleQuestions: shuffleQuestions,
-			IsShared:         isShared,
-			ClassroomID:      classroomID,
+			TeacherID:            teacherID,
+			ExamCode:             utils.GenerateExamCode(),
+			Title:                title,
+			Description:          desc,
+			Duration:             duration,
+			StartTime:            req.StartTime,
+			EndTime:              req.EndTime,
+			Status:               "draft",
+			ExamMode:             examMode,
+			MaxAttempts:          maxAttempts,
+			AccessPassword:       accessPwd,
+			ShuffleQuestions:     shuffleQuestions,
+			ShuffleOptions:       shuffleOptions,
+			DynamicQuestionCount: dynamicCount,
+			IsShared:             isShared,
+			ClassroomID:          classroomID,
 		}
 		if err := s.examRepo.CreateExam(ctx, &exam); err != nil {
 			if isUniqueConstraintError(err) {
@@ -395,9 +416,27 @@ func (s *examService) CloneExam(ctx context.Context, teacherID, sourceExamID uin
 	if req.AccessPassword != nil {
 		clonePwd = strings.TrimSpace(*req.AccessPassword)
 	}
+	examMode := models.SafeExamMode(src.ExamMode)
+	if req.ExamMode != nil {
+		examMode = models.SafeExamMode(*req.ExamMode)
+	}
+	maxAttempts := src.MaxAttempts
+	if examMode == models.ExamModeOfficial {
+		maxAttempts = 1
+	} else if req.MaxAttempts != nil {
+		maxAttempts = *req.MaxAttempts
+	}
 	shuffleQuestions := src.ShuffleQuestions
 	if req.ShuffleQuestions != nil {
 		shuffleQuestions = *req.ShuffleQuestions
+	}
+	shuffleOptions := src.ShuffleOptions
+	if req.ShuffleOptions != nil {
+		shuffleOptions = *req.ShuffleOptions
+	}
+	dynamicCount := src.DynamicQuestionCount
+	if req.DynamicQuestionCount != nil && *req.DynamicQuestionCount >= 0 {
+		dynamicCount = *req.DynamicQuestionCount
 	}
 	isShared := false
 	if req.IsShared != nil {
@@ -406,18 +445,22 @@ func (s *examService) CloneExam(ctx context.Context, teacherID, sourceExamID uin
 
 	for attempt := 0; attempt < maxCodeGenerateAttempts; attempt++ {
 		clone := &models.Exam{
-			TeacherID:        teacherID,
-			ExamCode:         utils.GenerateExamCode(),
-			Title:            title,
-			Description:      description,
-			Duration:         duration,
-			StartTime:        startTime,
-			EndTime:          endTime,
-			Status:           "draft",
-			AccessPassword:   clonePwd,
-			ShuffleQuestions: shuffleQuestions,
-			IsShared:         isShared,
-			ClassroomID:      classroomID,
+			TeacherID:            teacherID,
+			ExamCode:             utils.GenerateExamCode(),
+			Title:                title,
+			Description:          description,
+			Duration:             duration,
+			StartTime:            startTime,
+			EndTime:              endTime,
+			Status:               "draft",
+			ExamMode:             examMode,
+			MaxAttempts:          maxAttempts,
+			AccessPassword:       clonePwd,
+			ShuffleQuestions:     shuffleQuestions,
+			ShuffleOptions:       shuffleOptions,
+			DynamicQuestionCount: dynamicCount,
+			IsShared:             isShared,
+			ClassroomID:          classroomID,
 		}
 		created, err := s.examRepo.CloneExamAtomic(ctx, teacherID, sourceExamID, clone)
 		if err != nil {
@@ -569,8 +612,32 @@ func (s *examService) UpdateExam(ctx context.Context, teacherID, examID uint, re
 	if req.AccessPassword != nil {
 		updates["access_password"] = strings.TrimSpace(*req.AccessPassword)
 	}
+	if req.ExamMode != nil {
+		mode := models.SafeExamMode(*req.ExamMode)
+		updates["exam_mode"] = mode
+		if mode == models.ExamModeOfficial {
+			updates["max_attempts"] = 1
+		}
+	}
+	if req.MaxAttempts != nil {
+		effMode := models.SafeExamMode(exam.ExamMode)
+		if req.ExamMode != nil {
+			effMode = models.SafeExamMode(*req.ExamMode)
+		}
+		if effMode == models.ExamModePractice {
+			updates["max_attempts"] = *req.MaxAttempts
+		} else {
+			updates["max_attempts"] = 1
+		}
+	}
 	if req.ShuffleQuestions != nil {
 		updates["shuffle_questions"] = *req.ShuffleQuestions
+	}
+	if req.ShuffleOptions != nil {
+		updates["shuffle_options"] = *req.ShuffleOptions
+	}
+	if req.DynamicQuestionCount != nil {
+		updates["dynamic_question_count"] = *req.DynamicQuestionCount
 	}
 	if req.IsShared != nil {
 		updates["is_shared"] = *req.IsShared
@@ -1621,9 +1688,10 @@ func (s *examService) ResetStudentPassword(ctx context.Context, teacherID uint, 
 	}
 
 	updates := map[string]interface{}{
-		"password_hash":     string(hash),
-		"token_version":     gorm.Expr("COALESCE(token_version, 1) + 1"),
-		"active_session_id": "",
+		"password_hash":        string(hash),
+		"must_change_password": true,
+		"token_version":        gorm.Expr("COALESCE(token_version, 1) + 1"),
+		"active_session_id":    "",
 	}
 	if err := s.userRepo.UpdateFields(ctx, student, updates); err != nil {
 		return nil, err

@@ -7,43 +7,55 @@ import (
 )
 
 type CreateExamRequest struct {
-	Title            string    `json:"title" binding:"required,max=200"`
-	Description      string    `json:"description" binding:"omitempty,max=2000"`
-	Duration         int       `json:"duration" binding:"omitempty,gt=0,lte=720"`
-	DurationMinutes  int       `json:"duration_minutes" binding:"omitempty,gt=0,lte=720"`
-	StartTime        time.Time `json:"start_time" binding:"required"`
-	EndTime          time.Time `json:"end_time" binding:"required"`
-	ClassroomID      *uint     `json:"classroom_id" binding:"omitempty,gt=0"`
-	AccessPassword   string    `json:"access_password" binding:"omitempty,max=50"`
-	ShuffleQuestions *bool     `json:"shuffle_questions"`
-	IsShared         *bool     `json:"is_shared"`
+	Title                string    `json:"title" binding:"required,max=200"`
+	Description          string    `json:"description" binding:"omitempty,max=2000"`
+	Duration             int       `json:"duration" binding:"omitempty,gt=0,lte=720"`
+	DurationMinutes      int       `json:"duration_minutes" binding:"omitempty,gt=0,lte=720"`
+	StartTime            time.Time `json:"start_time" binding:"required"`
+	EndTime              time.Time `json:"end_time" binding:"required"`
+	ClassroomID          *uint     `json:"classroom_id" binding:"omitempty,gt=0"`
+	AccessPassword       string    `json:"access_password" binding:"omitempty,max=50"`
+	ExamMode             string    `json:"exam_mode" binding:"omitempty,oneof=official practice OFFICIAL PRACTICE"`
+	MaxAttempts          *int      `json:"max_attempts" binding:"omitempty,gte=0,lte=50"`
+	ShuffleQuestions     *bool     `json:"shuffle_questions"`
+	ShuffleOptions       *bool     `json:"shuffle_options"`
+	DynamicQuestionCount *int      `json:"dynamic_question_count" binding:"omitempty,gte=0,lte=500"`
+	IsShared             *bool     `json:"is_shared"`
 }
 
 type UpdateExamRequest struct {
-	Title            *string    `json:"title" binding:"omitempty,max=200"`
-	Description      *string    `json:"description" binding:"omitempty,max=2000"`
-	Duration         *int       `json:"duration" binding:"omitempty,gt=0,lte=720"`
-	DurationMinutes  *int       `json:"duration_minutes" binding:"omitempty,gt=0,lte=720"`
-	StartTime        *time.Time `json:"start_time"`
-	EndTime          *time.Time `json:"end_time"`
-	Status           *string    `json:"status" binding:"omitempty,oneof=draft published"`
-	ClassroomID      *uint      `json:"classroom_id" binding:"omitempty,gte=0"`
-	AccessPassword   *string    `json:"access_password" binding:"omitempty,max=50"`
-	ShuffleQuestions *bool      `json:"shuffle_questions"`
-	IsShared         *bool      `json:"is_shared"`
+	Title                *string    `json:"title" binding:"omitempty,max=200"`
+	Description          *string    `json:"description" binding:"omitempty,max=2000"`
+	Duration             *int       `json:"duration" binding:"omitempty,gt=0,lte=720"`
+	DurationMinutes      *int       `json:"duration_minutes" binding:"omitempty,gt=0,lte=720"`
+	StartTime            *time.Time `json:"start_time"`
+	EndTime              *time.Time `json:"end_time"`
+	Status               *string    `json:"status" binding:"omitempty,oneof=draft published"`
+	ClassroomID          *uint      `json:"classroom_id" binding:"omitempty,gte=0"`
+	AccessPassword       *string    `json:"access_password" binding:"omitempty,max=50"`
+	ExamMode             *string    `json:"exam_mode" binding:"omitempty,oneof=official practice OFFICIAL PRACTICE"`
+	MaxAttempts          *int       `json:"max_attempts" binding:"omitempty,gte=0,lte=50"`
+	ShuffleQuestions     *bool      `json:"shuffle_questions"`
+	ShuffleOptions       *bool      `json:"shuffle_options"`
+	DynamicQuestionCount *int       `json:"dynamic_question_count" binding:"omitempty,gte=0,lte=500"`
+	IsShared             *bool      `json:"is_shared"`
 }
 
 type CloneExamRequest struct {
-	Title            *string    `json:"title" binding:"omitempty,max=200"`
-	Description      *string    `json:"description" binding:"omitempty,max=2000"`
-	Duration         *int       `json:"duration" binding:"omitempty,gt=0,lte=720"`
-	DurationMinutes  *int       `json:"duration_minutes" binding:"omitempty,gt=0,lte=720"`
-	StartTime        *time.Time `json:"start_time"`
-	EndTime          *time.Time `json:"end_time"`
-	ClassroomID      *uint      `json:"classroom_id" binding:"omitempty,gte=0"`
-	AccessPassword   *string    `json:"access_password" binding:"omitempty,max=50"`
-	ShuffleQuestions *bool      `json:"shuffle_questions"`
-	IsShared         *bool      `json:"is_shared"`
+	Title                *string    `json:"title" binding:"omitempty,max=200"`
+	Description          *string    `json:"description" binding:"omitempty,max=2000"`
+	Duration             *int       `json:"duration" binding:"omitempty,gt=0,lte=720"`
+	DurationMinutes      *int       `json:"duration_minutes" binding:"omitempty,gt=0,lte=720"`
+	StartTime            *time.Time `json:"start_time"`
+	EndTime              *time.Time `json:"end_time"`
+	ClassroomID          *uint      `json:"classroom_id" binding:"omitempty,gte=0"`
+	AccessPassword       *string    `json:"access_password" binding:"omitempty,max=50"`
+	ExamMode             *string    `json:"exam_mode" binding:"omitempty,oneof=official practice OFFICIAL PRACTICE"`
+	MaxAttempts          *int       `json:"max_attempts" binding:"omitempty,gte=0,lte=50"`
+	ShuffleQuestions     *bool      `json:"shuffle_questions"`
+	ShuffleOptions       *bool      `json:"shuffle_options"`
+	DynamicQuestionCount *int       `json:"dynamic_question_count" binding:"omitempty,gte=0,lte=500"`
+	IsShared             *bool      `json:"is_shared"`
 }
 
 type SetShareRequest struct {
@@ -246,7 +258,9 @@ type StartExamResponse struct {
 	StartTime        time.Time              `json:"start_time"`
 	EndTime          time.Time              `json:"end_time"`
 	RemainingSeconds int64                  `json:"remaining_seconds"`
+	ExamMode         string                 `json:"exam_mode"`
 	ShuffleQuestions bool                   `json:"shuffle_questions"`
+	ShuffleOptions   bool                   `json:"shuffle_options"`
 	SavedAnswers     []models.AttemptAnswer `json:"saved_answers,omitempty"`
 	AutoSubmitted    bool                   `json:"auto_submitted,omitempty"`
 	Message          string                 `json:"message,omitempty"`
@@ -341,24 +355,30 @@ type StudentListItem struct {
 }
 
 type AvailableExamItem struct {
-	ID               uint                `json:"id"`
-	ExamCode         string              `json:"exam_code"`
-	Title            string              `json:"title"`
-	Description      string              `json:"description"`
-	Duration         int                 `json:"duration"`
-	StartTime        time.Time           `json:"start_time"`
-	EndTime          time.Time           `json:"end_time"`
-	RequiresPassword bool                `json:"requires_password"`
-	ClassroomID      *uint               `json:"classroom_id,omitempty"`
-	ClassroomName    string              `json:"classroom_name,omitempty"`
-	ClassroomCode    string              `json:"classroom_code,omitempty"`
-	QuestionCount    int64               `json:"question_count"`
-	TotalPoints      float64             `json:"total_points"`
-	ExamStatus       string              `json:"exam_status"`
-	AttemptStatus    string              `json:"attempt_status"`
-	AttemptID        *uint               `json:"attempt_id,omitempty"`
-	Score            *float64            `json:"score,omitempty"`
-	Attempt          *models.ExamAttempt `json:"attempt,omitempty"`
+	ID                   uint                `json:"id"`
+	ExamCode             string              `json:"exam_code"`
+	Title                string              `json:"title"`
+	Description          string              `json:"description"`
+	Duration             int                 `json:"duration"`
+	StartTime            time.Time           `json:"start_time"`
+	EndTime              time.Time           `json:"end_time"`
+	ExamMode             string              `json:"exam_mode"`
+	MaxAttempts          int                 `json:"max_attempts"`
+	ShuffleOptions       bool                `json:"shuffle_options"`
+	DynamicQuestionCount int                 `json:"dynamic_question_count,omitempty"`
+	RequiresPassword     bool                `json:"requires_password"`
+	ClassroomID          *uint               `json:"classroom_id,omitempty"`
+	ClassroomName        string              `json:"classroom_name,omitempty"`
+	ClassroomCode        string              `json:"classroom_code,omitempty"`
+	QuestionCount        int64               `json:"question_count"`
+	TotalPoints          float64             `json:"total_points"`
+	ExamStatus           string              `json:"exam_status"`
+	AttemptStatus        string              `json:"attempt_status"`
+	AttemptID            *uint               `json:"attempt_id,omitempty"`
+	AttemptsUsed         int                 `json:"attempts_used,omitempty"`
+	CanRetake            bool                `json:"can_retake,omitempty"`
+	Score                *float64            `json:"score,omitempty"`
+	Attempt              *models.ExamAttempt `json:"attempt,omitempty"`
 }
 
 type LookupExamResponse struct {

@@ -21,18 +21,20 @@ func NewUserHandler(svc service.UserService) *UserHandler {
 func toUserProfileResponse(user *models.User) dto.UserProfileResponse {
 	createdAt := user.CreatedAt
 	return dto.UserProfileResponse{
-		ID:          user.ID,
-		FullName:    user.FullName,
-		Email:       user.Email,
-		Role:        user.Role,
-		IsAdmin:     user.IsAdmin,
-		AvatarURL:   user.AvatarURL,
-		Bio:         user.Bio,
-		Department:  user.Department,
-		Major:       user.Major,
-		Cohort:      user.Cohort,
-		StudentCode: user.StudentCode,
-		CreatedAt:   &createdAt,
+		ID:                 user.ID,
+		FullName:           user.FullName,
+		Email:              user.Email,
+		Role:               user.Role,
+		IsAdmin:            user.IsAdmin,
+		MustChangePassword: user.MustChangePassword,
+		AuthProvider:       user.AuthProvider,
+		AvatarURL:          user.AvatarURL,
+		Bio:                user.Bio,
+		Department:         user.Department,
+		Major:              user.Major,
+		Cohort:             user.Cohort,
+		StudentCode:        user.StudentCode,
+		CreatedAt:          &createdAt,
 	}
 }
 

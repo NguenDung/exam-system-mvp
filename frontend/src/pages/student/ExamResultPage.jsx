@@ -4,6 +4,7 @@ import { useLanguage } from '../../contexts/useLanguage';
 import { studentAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 import QuestionMediaView from '../../components/QuestionMediaView';
+import RichQuestionText from '../../components/RichQuestionText';
 import {
   getQuestionTypeMeta,
   getVisibleOptionLabels,
@@ -253,7 +254,9 @@ export default function ExamResultPage() {
                       {idx + 1}
                     </span>
                     <div className="flex-1 min-w-0">
-                      <p className="font-medium text-slate-900 dark:text-slate-100 text-sm whitespace-pre-wrap">{a.prompt}</p>
+                      <div className="font-medium text-slate-900 dark:text-slate-100 text-sm">
+                        <RichQuestionText text={a.prompt} />
+                      </div>
                       <div className="flex items-center gap-2 flex-wrap mt-1">
                         <span className="text-xs text-slate-400 dark:text-slate-500">
                           {tr('Trọng số:', 'Weight:')} {a.points} {tr('điểm', 'pts')}
@@ -319,7 +322,9 @@ export default function ExamResultPage() {
                           >
                             {opt}
                           </span>
-                          <span className="break-words flex-1">{a[field]}</span>
+                          <span className="break-words flex-1">
+                            <RichQuestionText text={a[field]} inline />
+                          </span>
                           {isChosen && (
                             <span className="ml-auto text-xs font-medium flex-shrink-0">
                               {canReveal
@@ -343,7 +348,7 @@ export default function ExamResultPage() {
                       <span className="font-bold text-sky-800 dark:text-sky-300 mr-1.5">
                         {tr('Giải thích đáp án:', 'Explanation:')}
                       </span>
-                      <span className="whitespace-pre-wrap">{a.explanation}</span>
+                      <RichQuestionText text={a.explanation} inline />
                     </div>
                   )}
                   {isUnanswered && (

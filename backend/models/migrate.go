@@ -11,6 +11,8 @@ import (
 func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(
 		&User{},
+		&Department{},
+		&Semester{},
 		&Classroom{},
 		&ClassroomMember{},
 		&ClassAnnouncement{},
@@ -23,6 +25,9 @@ func Migrate(db *gorm.DB) error {
 		&AuditLog{},
 		&Notification{},
 		&UploadedFile{},
+		&PasswordResetToken{},
+		&RefreshToken{},
+		&SchemaMigration{},
 	); err != nil {
 		return fmt.Errorf("auto migrate schema: %w", err)
 	}
@@ -36,10 +41,36 @@ func Migrate(db *gorm.DB) error {
 	}
 
 	if err := db.Exec(`
-		CREATE UNIQUE INDEX IF NOT EXISTS idx_exam_attempts_exam_user
-		ON exam_attempts (exam_id, user_id)
+		UPDATE exams
+		SET exam_mode = 'official'
+		WHERE exam_mode IS NULL OR exam_mode = ''
 	`).Error; err != nil {
-		return fmt.Errorf("create unique index idx_exam_attempts_exam_user: %w", err)
+		return fmt.Errorf("backfill exams exam_mode: %w", err)
+	}
+
+	if err := db.Exec(`
+		UPDATE exam_attempts
+		SET attempt_number = 1
+		WHERE attempt_number IS NULL OR attempt_number < 1
+	`).Error; err != nil {
+		return fmt.Errorf("backfill exam_attempts attempt_number: %w", err)
+	}
+
+	// Migrate legacy (exam_id, user_id) unique constraint to (exam_id, user_id, attempt_number)
+	// plus a partial unique index guaranteeing at most one active in_progress attempt per (exam_id, user_id).
+	_ = db.Exec(`DROP INDEX IF EXISTS idx_exam_attempts_exam_user`).Error
+	if err := db.Exec(`
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_exam_attempts_exam_user_num
+		ON exam_attempts (exam_id, user_id, attempt_number)
+	`).Error; err != nil {
+		return fmt.Errorf("create unique index idx_exam_attempts_exam_user_num: %w", err)
+	}
+	if err := db.Exec(`
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_exam_attempts_one_in_progress
+		ON exam_attempts (exam_id, user_id)
+		WHERE status = 'in_progress'
+	`).Error; err != nil {
+		return fmt.Errorf("create unique index idx_exam_attempts_one_in_progress: %w", err)
 	}
 
 	if err := db.Exec(`
@@ -183,6 +214,10 @@ func Migrate(db *gorm.DB) error {
 		ON audit_logs (actor_id, created_at DESC, id DESC)
 	`).Error; err != nil {
 		return fmt.Errorf("create index idx_audit_logs_actor_created_id: %w", err)
+	}
+
+	if err := RunVersionedMigrations(db); err != nil {
+		return fmt.Errorf("run versioned migrations: %w", err)
 	}
 
 	return nil

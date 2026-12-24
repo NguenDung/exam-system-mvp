@@ -35,6 +35,7 @@ var (
 type ClassroomService interface {
 	CreateClass(ctx context.Context, teacherID uint, req dto.CreateClassRequest) (*models.Classroom, error)
 	UpdateClass(ctx context.Context, teacherID, classID uint, req dto.UpdateClassRequest) (*models.Classroom, error)
+	ArchiveClass(ctx context.Context, teacherID, classID uint, isArchived bool) (*models.Classroom, error)
 	RotateClassCode(ctx context.Context, teacherID, classID uint) (*models.Classroom, error)
 	DeleteClass(ctx context.Context, teacherID, classID uint) error
 	AddMember(ctx context.Context, teacherID, classID uint, req dto.AddClassMemberRequest) (*dto.MemberInfo, error)
@@ -102,6 +103,7 @@ func (s *classroomService) CreateClass(ctx context.Context, teacherID uint, req 
 			InviteToken:        utils.GenerateUUIDv7(),
 			Description:        desc,
 			TeacherID:          teacherID,
+			SemesterID:         req.SemesterID,
 			IsEnrollmentLocked: req.IsEnrollmentLocked,
 			RequireApproval:    req.RequireApproval,
 		}
@@ -145,6 +147,16 @@ func (s *classroomService) UpdateClass(ctx context.Context, teacherID, classID u
 	if req.RequireApproval != nil {
 		updates["require_approval"] = *req.RequireApproval
 	}
+	if req.SemesterID != nil {
+		if *req.SemesterID == 0 {
+			updates["semester_id"] = nil
+		} else {
+			updates["semester_id"] = *req.SemesterID
+		}
+	}
+	if req.IsArchived != nil {
+		updates["is_archived"] = *req.IsArchived
+	}
 
 	if len(updates) > 0 {
 		if err := s.classRepo.Update(ctx, class, updates); err != nil {
@@ -152,7 +164,11 @@ func (s *classroomService) UpdateClass(ctx context.Context, teacherID, classID u
 		}
 	}
 
-	return s.classRepo.FindByID(ctx, classID)
+	return s.classRepo.FindByIDWithTeacher(ctx, classID)
+}
+
+func (s *classroomService) ArchiveClass(ctx context.Context, teacherID, classID uint, isArchived bool) (*models.Classroom, error) {
+	return s.UpdateClass(ctx, teacherID, classID, dto.UpdateClassRequest{IsArchived: &isArchived})
 }
 
 func (s *classroomService) RotateClassCode(ctx context.Context, teacherID, classID uint) (*models.Classroom, error) {
@@ -484,6 +500,11 @@ func (s *classroomService) ListClasses(ctx context.Context, userID uint, role st
 		if role == models.RoleTeacher {
 			inviteToken = cl.InviteToken
 		}
+		var semCode, semName string
+		if cl.Semester != nil {
+			semCode = cl.Semester.Code
+			semName = cl.Semester.Name
+		}
 		items = append(items, dto.ClassListItem{
 			ID:                 cl.ID,
 			Name:               cl.Name,
@@ -492,8 +513,12 @@ func (s *classroomService) ListClasses(ctx context.Context, userID uint, role st
 			Description:        cl.Description,
 			TeacherID:          cl.TeacherID,
 			TeacherName:        cl.Teacher.FullName,
+			SemesterID:         cl.SemesterID,
+			SemesterCode:       semCode,
+			SemesterName:       semName,
 			IsEnrollmentLocked: cl.IsEnrollmentLocked,
 			RequireApproval:    cl.RequireApproval,
+			IsArchived:         cl.IsArchived,
 			MemberCount:        memberCounts[cl.ID],
 			PendingMemberCount: pendingCounts[cl.ID],
 			ExamCount:          examCounts[cl.ID],
@@ -506,6 +531,11 @@ func (s *classroomService) ListClasses(ctx context.Context, userID uint, role st
 	// Never leak active/rotated class codes or invite UUIDs to pending (unapproved) students.
 	var pendingItems []dto.ClassListItem
 	for _, cl := range pendingRaw {
+		var semCode, semName string
+		if cl.Semester != nil {
+			semCode = cl.Semester.Code
+			semName = cl.Semester.Name
+		}
 		pendingItems = append(pendingItems, dto.ClassListItem{
 			ID:                 cl.ID,
 			Name:               cl.Name,
@@ -514,8 +544,12 @@ func (s *classroomService) ListClasses(ctx context.Context, userID uint, role st
 			Description:        cl.Description,
 			TeacherID:          cl.TeacherID,
 			TeacherName:        cl.Teacher.FullName,
+			SemesterID:         cl.SemesterID,
+			SemesterCode:       semCode,
+			SemesterName:       semName,
 			IsEnrollmentLocked: cl.IsEnrollmentLocked,
 			RequireApproval:    cl.RequireApproval,
+			IsArchived:         cl.IsArchived,
 			MemberCount:        memberCounts[cl.ID],
 			ExamCount:          examCounts[cl.ID],
 			MembershipStatus:   models.MemberStatusPending,
@@ -649,27 +683,38 @@ func (s *classroomService) GetClassDetail(ctx context.Context, userID uint, role
 		for _, ex := range publishedExams {
 			stats := qStatsMap[ex.ID]
 			item := dto.ClassDetailStudentExam{
-				ID:               ex.ID,
-				ExamCode:         ex.ExamCode,
-				Title:            ex.Title,
-				Description:      ex.Description,
-				Duration:         ex.Duration,
-				StartTime:        ex.StartTime,
-				EndTime:          ex.EndTime,
-				Status:           ex.Status,
-				RequiresPassword: strings.TrimSpace(ex.AccessPassword) != "",
-				ClassroomID:      ex.ClassroomID,
-				QuestionCount:    stats.Count,
-				TotalPoints:      stats.Points,
-				AttemptStatus:    "not_attempted",
+				ID:                   ex.ID,
+				ExamCode:             ex.ExamCode,
+				Title:                ex.Title,
+				Description:          ex.Description,
+				Duration:             ex.Duration,
+				StartTime:            ex.StartTime,
+				EndTime:              ex.EndTime,
+				Status:               ex.Status,
+				ExamMode:             models.SafeExamMode(ex.ExamMode),
+				MaxAttempts:          ex.MaxAttempts,
+				ShuffleOptions:       ex.ShuffleOptions,
+				DynamicQuestionCount: ex.DynamicQuestionCount,
+				RequiresPassword:     strings.TrimSpace(ex.AccessPassword) != "",
+				ClassroomID:          ex.ClassroomID,
+				QuestionCount:        stats.Count,
+				TotalPoints:          stats.Points,
+				AttemptStatus:        "not_attempted",
 			}
 			if att, hasAtt := attemptMap[ex.ID]; hasAtt {
 				attID := att.ID
 				score := att.Score
 				item.AttemptID = &attID
 				item.Score = &score
+				item.AttemptsUsed = att.AttemptNumber
+				if item.AttemptsUsed < 1 {
+					item.AttemptsUsed = 1
+				}
 				if att.Status == "completed" {
 					item.AttemptStatus = "submitted"
+					if models.SafeExamMode(ex.ExamMode) == models.ExamModePractice && !now.After(ex.EndTime) && (ex.MaxAttempts == 0 || item.AttemptsUsed < ex.MaxAttempts) {
+						item.CanRetake = true
+					}
 				} else {
 					deadline := models.AttemptDeadlineWithExtra(att.StartedAt, ex.Duration, att.ExtraMinutes, ex.EndTime)
 					if !now.Before(deadline) {
@@ -694,6 +739,12 @@ func (s *classroomService) GetClassDetail(ctx context.Context, userID uint, role
 		inviteToken = class.InviteToken
 	}
 
+	var detailSemCode, detailSemName string
+	if class.Semester != nil {
+		detailSemCode = class.Semester.Code
+		detailSemName = class.Semester.Name
+	}
+
 	return &dto.ClassDetailResponse{
 		Class: dto.ClassDetailClass{
 			ID:                 class.ID,
@@ -702,8 +753,12 @@ func (s *classroomService) GetClassDetail(ctx context.Context, userID uint, role
 			InviteToken:        inviteToken,
 			Description:        class.Description,
 			TeacherID:          class.TeacherID,
+			SemesterID:         class.SemesterID,
+			SemesterCode:       detailSemCode,
+			SemesterName:       detailSemName,
 			IsEnrollmentLocked: class.IsEnrollmentLocked,
 			RequireApproval:    class.RequireApproval,
+			IsArchived:         class.IsArchived,
 			CreatedAt:          class.CreatedAt,
 		},
 		Teacher: dto.ClassDetailTeacher{

@@ -10,6 +10,7 @@ import { FestiveSnowCanvas } from './components/FestiveDecorations';
 import ProtectedRoute from './components/ProtectedRoute';
 import TeacherLayout from './components/TeacherLayout';
 import StudentLayout from './components/StudentLayout';
+import AdminLayout from './components/AdminLayout';
 import Spinner from './components/Spinner';
 import ErrorBoundary from './components/ErrorBoundary';
 
@@ -21,6 +22,8 @@ const TeacherResultsPage = lazy(() => import('./pages/teacher/TeacherResultsPage
 const TeacherStudentsPage = lazy(() => import('./pages/teacher/TeacherStudentsPage'));
 const TeacherQuestionBankPage = lazy(() => import('./pages/teacher/TeacherQuestionBankPage'));
 const AdminSystemLogsPage = lazy(() => import('./pages/teacher/AdminSystemLogsPage'));
+const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage'));
+const AdminCatalogPage = lazy(() => import('./pages/admin/AdminCatalogPage'));
 const StudentHomePage = lazy(() => import('./pages/student/StudentHomePage'));
 const ExamTakingPage = lazy(() => import('./pages/student/ExamTakingPage'));
 const ExamResultPage = lazy(() => import('./pages/student/ExamResultPage'));
@@ -70,6 +73,15 @@ export default function App() {
                 {/* Public */}
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<RegisterPage />} />
+
+                {/* Admin Dedicated Portal */}
+                <Route element={<ProtectedRoute adminOnly />}>
+                  <Route element={<AdminLayout />}>
+                    <Route path="/admin" element={<AdminDashboardPage />} />
+                    <Route path="/admin/catalog" element={<AdminCatalogPage />} />
+                    <Route path="/admin/logs" element={<AdminSystemLogsPage />} />
+                  </Route>
+                </Route>
 
                 {/* Teacher Dedicated */}
                 <Route element={<ProtectedRoute role="teacher" />}>

@@ -1088,6 +1088,16 @@ export default function StudentHomePage() {
                                 {tr(STATUS_LABELS.expired.labelVi, STATUS_LABELS.expired.labelEn)}
                               </span>
                             )}
+                            {ex.exam_mode === 'practice' && (
+                              <span className="px-2 py-0.5 rounded text-[11px] font-semibold border bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800">
+                                {tr('Luyện tập', 'Practice')}
+                                {ex.max_attempts > 0
+                                  ? ` (${ex.attempts_used || 0}/${ex.max_attempts})`
+                                  : ex.attempts_used > 0
+                                    ? ` (${ex.attempts_used})`
+                                    : ''}
+                              </span>
+                            )}
                             {ex.requires_password && (
                               <span className="px-2 py-0.5 rounded text-[11px] font-semibold border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800">
                                 {tr('Có mật khẩu', 'Password')}
@@ -1189,13 +1199,24 @@ export default function StudentHomePage() {
                         )}
 
                         {isFinished && (
-                          <button
-                            type="button"
-                            onClick={() => navigate(attemptId ? `/student/attempts/${attemptId}/result` : '/student/history')}
-                            className="w-full btn-secondary text-xs py-2 font-medium"
-                          >
-                            {tr(`Xem kết quả (${scoreDisplay} điểm)`, `View Results (${scoreDisplay} pts)`)}
-                          </button>
+                          <div className={ex.can_retake && isExamOpen ? 'grid grid-cols-2 gap-2' : ''}>
+                            <button
+                              type="button"
+                              onClick={() => navigate(attemptId ? `/student/attempts/${attemptId}/result` : '/student/history')}
+                              className="w-full btn-secondary text-xs py-2 font-medium"
+                            >
+                              {tr(`Xem kết quả (${scoreDisplay})`, `Results (${scoreDisplay})`)}
+                            </button>
+                            {ex.can_retake && isExamOpen && (
+                              <button
+                                type="button"
+                                onClick={() => openStartModal(ex)}
+                                className="w-full btn-primary text-xs py-2 bg-violet-600 hover:bg-violet-700 focus:ring-violet-500"
+                              >
+                                {tr('Làm lại lượt mới', 'Practice Again')}
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>

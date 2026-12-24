@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { profileAPI } from '../api/endpoints';
+import { authAPI, profileAPI } from '../api/endpoints';
 import { startEventStream, stopEventStream } from '../utils/sseClient';
 import { AuthContext } from './useAuth';
 
@@ -33,6 +33,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(() => {
+    authAPI.logout().catch(() => {});
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     setHasToken(false);

@@ -1,8 +1,14 @@
 import api from './axios';
 
 export const authAPI = {
-  login: (data) => api.post('/auth/login', data),
+  login: (data) => api.post('/auth/login', data, { withCredentials: true }),
   register: (data) => api.post('/auth/register', data),
+  refresh: () => api.post('/auth/refresh', {}, { withCredentials: true }),
+  logout: () => api.post('/auth/logout', {}, { withCredentials: true }),
+  forgotPassword: (email) => api.post('/auth/forgot-password', { email }),
+  resetPassword: (data) => api.post('/auth/reset-password', data),
+  getSSOProviders: () => api.get('/auth/sso/providers'),
+  exchangeSSOCode: (code) => api.post('/auth/sso/exchange', { code }, { withCredentials: true }),
 };
 
 export const profileAPI = {
@@ -20,14 +26,25 @@ export const classroomAPI = {
   get: (id) => api.get(`/classes/${id}`),
   create: (data) => api.post('/teacher/classes', data),
   update: (id, data) => api.put(`/teacher/classes/${id}`, data),
+  archive: (id, isArchived) => api.patch(`/teacher/classes/${id}/archive`, { is_archived: isArchived }),
   rotateCode: (id) => api.post(`/teacher/classes/${id}/rotate-code`),
   delete: (id) => api.delete(`/teacher/classes/${id}`),
   addMember: (id, data) => api.post(`/teacher/classes/${id}/members`, data),
+  importMembers: (id, file, { dryRun = false } = {}) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return api.post(`/teacher/classes/${id}/members/import`, fd, {
+      params: dryRun ? { dry_run: 1 } : undefined,
+      timeout: 60000,
+    });
+  },
   approveMember: (id, studentId) => api.patch(`/teacher/classes/${id}/members/${studentId}/approve`),
   approveAllMembers: (id) => api.post(`/teacher/classes/${id}/members/approve-all`),
   rejectMember: (id, studentId) => api.delete(`/teacher/classes/${id}/members/${studentId}/reject`),
   removeMember: (id, studentId) => api.delete(`/teacher/classes/${id}/members/${studentId}`),
   getGradebook: (id) => api.get(`/teacher/classes/${id}/gradebook`),
+  exportGradebookXLSX: (id) =>
+    api.get(`/teacher/classes/${id}/gradebook/export`, { responseType: 'blob', timeout: 60000 }),
   createAnnouncement: (id, data) => api.post(`/teacher/classes/${id}/announcements`, data),
   updateAnnouncement: (id, announcementId, data) => api.put(`/teacher/classes/${id}/announcements/${announcementId}`, data),
   deleteAnnouncement: (id, announcementId) => api.delete(`/teacher/classes/${id}/announcements/${announcementId}`),
@@ -92,6 +109,34 @@ export const teacherAPI = {
   updateUserRole: (id, role) => api.patch(`/teacher/users/${id}/role`, { role }),
   getAuditLogs: (params) => api.get('/teacher/audit-logs', { params }),
   exportResultsCSV: (examId) => api.get(`/teacher/exams/${examId}/results/export`, { responseType: 'blob' }),
+  exportResultsXLSX: (examId) =>
+    api.get(`/teacher/exams/${examId}/results/export-xlsx`, { responseType: 'blob', timeout: 60000 }),
+  downloadTemplate: (type) =>
+    api.get(`/teacher/templates/${type}`, { responseType: 'blob', timeout: 30000 }),
+  importStudents: (file, { dryRun = false } = {}) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return api.post('/teacher/students/import', fd, {
+      params: dryRun ? { dry_run: 1 } : undefined,
+      timeout: 60000,
+    });
+  },
+  importExamQuestions: (examId, file, { dryRun = false } = {}) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return api.post(`/teacher/exams/${examId}/questions/import`, fd, {
+      params: dryRun ? { dry_run: 1 } : undefined,
+      timeout: 60000,
+    });
+  },
+  importQuestionBank: (file, { dryRun = false } = {}) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return api.post('/teacher/question-bank/import', fd, {
+      params: dryRun ? { dry_run: 1 } : undefined,
+      timeout: 60000,
+    });
+  },
 };
 
 export const studentAPI = {
@@ -148,6 +193,18 @@ export const systemAPI = {
   getShareInfo: () => api.get('/system/share'),
 };
 
+export const catalogAPI = {
+  getDepartments: (params) => api.get('/catalog/departments', { params }),
+  getSemesters: () => api.get('/catalog/semesters'),
+};
+
 export const adminAPI = {
+  getOverview: () => api.get('/admin/overview'),
   getSystemLogs: (params) => api.get('/admin/system-logs', { params }),
+  createDepartment: (data) => api.post('/admin/departments', data),
+  updateDepartment: (id, data) => api.put(`/admin/departments/${id}`, data),
+  deleteDepartment: (id) => api.delete(`/admin/departments/${id}`),
+  createSemester: (data) => api.post('/admin/semesters', data),
+  updateSemester: (id, data) => api.put(`/admin/semesters/${id}`, data),
+  setCurrentSemester: (id) => api.patch(`/admin/semesters/${id}/set-current`),
 };

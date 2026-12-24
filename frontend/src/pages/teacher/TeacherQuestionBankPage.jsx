@@ -8,6 +8,8 @@ import ToastBanner from '../../components/ToastBanner';
 import PaginationBar from '../../components/PaginationBar';
 import CreateExamModal from '../../components/CreateExamModal';
 import BulkQuestionImportModal from '../../components/BulkQuestionImportModal';
+import ExcelImportModal from '../../components/ExcelImportModal';
+import RichQuestionText from '../../components/RichQuestionText';
 import { PageBannerHeader } from '../../components/CmcBrand';
 import QuestionMediaView from '../../components/QuestionMediaView';
 import QuestionMediaUploader from '../../components/QuestionMediaUploader';
@@ -530,7 +532,9 @@ function BankQuestionCard({ item, index, checked, isDepartmentView, togglingShar
             </span>
           </div>
 
-          <p className="font-semibold text-slate-900 dark:text-slate-100 mb-3 whitespace-pre-wrap leading-relaxed">{item.prompt}</p>
+          <div className="font-semibold text-slate-900 dark:text-slate-100 mb-3 leading-relaxed">
+            <RichQuestionText text={item.prompt} />
+          </div>
 
           {item.media_url && (
             <div className="mb-3" onClick={(e) => e.stopPropagation()}>
@@ -648,6 +652,7 @@ export default function TeacherQuestionBankPage() {
   const [editingItem, setEditingItem] = useState(null);
   const [saving, setSaving] = useState(false);
   const [showBulkModal, setShowBulkModal] = useState(false);
+  const [showExcelModal, setShowExcelModal] = useState(false);
   const [bulkImporting, setBulkImporting] = useState(false);
   const [showToolsMenu, setShowToolsMenu] = useState(false);
 
@@ -856,6 +861,9 @@ export default function TeacherQuestionBankPage() {
           }
           actions={
             <>
+              <button type="button" onClick={() => setShowExcelModal(true)} className="btn-secondary btn-sm">
+                {tr('Import Excel / CSV', 'Import Excel / CSV')}
+              </button>
               <button type="button" onClick={() => setShowBulkModal(true)} className="btn-secondary btn-sm">
                 {tr('Dán nhanh nhiều câu', 'Bulk Paste')}
               </button>
@@ -1240,6 +1248,14 @@ export default function TeacherQuestionBankPage() {
           }}
         />
       )}
+
+      <ExcelImportModal
+        isOpen={showExcelModal}
+        onClose={() => setShowExcelModal(false)}
+        mode="question_bank"
+        title={tr('Import câu hỏi vào Kho từ Excel / CSV', 'Import Questions to Bank (Excel / CSV)')}
+        onImported={() => fetchBank(1, scope)}
+      />
     </div>
   );
 }

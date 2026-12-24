@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import { useLanguage } from '../contexts/useLanguage';
-import { classroomAPI } from '../api/endpoints';
+import { catalogAPI, classroomAPI } from '../api/endpoints';
 import PaginationBar from '../components/PaginationBar';
 import { PageBannerHeader, CmcBannerPattern } from '../components/CmcBrand';
 import { getClassBannerGradient } from '../utils/classTheme';
@@ -21,6 +21,8 @@ export default function ClassroomsPage() {
 
   const [classes, setClasses] = useState([]);
   const [pendingClasses, setPendingClasses] = useState([]);
+  const [semesters, setSemesters] = useState([]);
+  const [archiveFilter, setArchiveFilter] = useState('active'); // 'active' | 'all' | 'archived'
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, page_size: 20, total: 0, total_pages: 1 });
   const [loading, setLoading] = useState(true);
@@ -31,6 +33,7 @@ export default function ClassroomsPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newClassName, setNewClassName] = useState('');
   const [newClassDesc, setNewClassDesc] = useState('');
+  const [newSemesterId, setNewSemesterId] = useState('');
   const [newRequireApproval, setNewRequireApproval] = useState(false);
   const [newLockEnrollment, setNewLockEnrollment] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -39,6 +42,7 @@ export default function ClassroomsPage() {
   const [editingClass, setEditingClass] = useState(null);
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
+  const [editSemesterId, setEditSemesterId] = useState('');
   const [editRequireApproval, setEditRequireApproval] = useState(false);
   const [editLockEnrollment, setEditLockEnrollment] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -80,6 +84,25 @@ export default function ClassroomsPage() {
     };
   }, [fetchClasses, page]);
 
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(async () => {
+      try {
+        const res = await catalogAPI.listSemesters();
+        if (!active) return;
+        const list = res.data?.semesters || [];
+        setSemesters(list);
+        const current = list.find((s) => s.is_current);
+        if (current) setNewSemesterId(String(current.id));
+      } catch {
+        // Optional semester catalog lookup
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleCopyText = (text, key) => {
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(text).catch(() => { });
@@ -117,6 +140,7 @@ export default function ClassroomsPage() {
       const { data } = await classroomAPI.create({
         name: newClassName.trim(),
         description: newClassDesc.trim(),
+        semester_id: newSemesterId ? parseInt(newSemesterId, 10) : null,
         require_approval: newRequireApproval,
         is_enrollment_locked: newLockEnrollment,
       });
@@ -153,6 +177,7 @@ export default function ClassroomsPage() {
       await classroomAPI.update(editingClass.id, {
         name: editName.trim(),
         description: editDesc.trim(),
+        semester_id: editSemesterId ? parseInt(editSemesterId, 10) : 0,
         require_approval: editRequireApproval,
         is_enrollment_locked: editLockEnrollment,
       });
@@ -163,6 +188,22 @@ export default function ClassroomsPage() {
       setModalError(err.response?.data?.error || tr('Không thể cập nhật lớp học', 'Failed to update class'));
     } finally {
       setUpdating(false);
+    }
+  };
+
+  const handleToggleArchive = async (cls) => {
+    try {
+      setError('');
+      setSuccess('');
+      await classroomAPI.archive(cls.id, !cls.is_archived);
+      setSuccess(
+        !cls.is_archived
+          ? tr(`Đã lưu trữ lớp học "${cls.name}".`, `Archived class "${cls.name}".`)
+          : tr(`Đã khôi phục lớp học "${cls.name}".`, `Restored class "${cls.name}".`)
+      );
+      fetchClasses(page);
+    } catch (err) {
+      setError(err.response?.data?.error || tr('Không thể cập nhật trạng thái lưu trữ.', 'Failed to update archive status.'));
     }
   };
 
@@ -323,6 +364,30 @@ export default function ClassroomsPage() {
         </div>
       )}
 
+      {/* Archive Status Filter (Teacher) */}
+      {isTeacher && classes.some((c) => c.is_archived) && (
+        <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 border border-slate-200 dark:border-slate-700">
+          {[
+            { id: 'active', label: tr('Đang hoạt động', 'Active') },
+            { id: 'all', label: tr('Tất cả', 'All') },
+            { id: 'archived', label: tr('Đã lưu trữ', 'Archived') },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setArchiveFilter(tab.id)}
+              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+                archiveFilter === tab.id
+                  ? 'bg-white dark:bg-slate-900 text-[#0055B8] dark:text-[#56C8FF] shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Class List */}
       {loading ? (
         <div className="py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
@@ -343,7 +408,13 @@ export default function ClassroomsPage() {
       ) : (
         <>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {classes.map((cls) => {
+          {classes
+            .filter((cls) => {
+              if (!isTeacher || archiveFilter === 'all') return true;
+              if (archiveFilter === 'archived') return Boolean(cls.is_archived);
+              return !cls.is_archived;
+            })
+            .map((cls) => {
             const coverGradient = getClassBannerGradient(cls.code || cls.id);
             return (
               <div
@@ -403,8 +474,18 @@ export default function ClassroomsPage() {
                       {cls.description || tr('Chưa có mô tả cho lớp học phần này.', 'No description provided for this course class.')}
                     </p>
 
-                    {(cls.is_enrollment_locked || cls.require_approval || (isTeacher && cls.pending_member_count > 0)) && (
+                    {(cls.semester_code || cls.is_archived || cls.is_enrollment_locked || cls.require_approval || (isTeacher && cls.pending_member_count > 0)) && (
                       <div className="flex items-center gap-1.5 flex-wrap mt-2.5">
+                        {cls.semester_code && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800">
+                            {cls.semester_code}
+                          </span>
+                        )}
+                        {cls.is_archived && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
+                            {tr('Đã lưu trữ', 'Archived')}
+                          </span>
+                        )}
                         {cls.is_enrollment_locked && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800">
                             {tr('Khóa ghi danh', 'Enrollment Locked')}
@@ -463,12 +544,21 @@ export default function ClassroomsPage() {
                           setEditingClass(cls);
                           setEditName(cls.name);
                           setEditDesc(cls.description || '');
+                          setEditSemesterId(cls.semester_id ? String(cls.semester_id) : '');
                           setEditRequireApproval(Boolean(cls.require_approval));
                           setEditLockEnrollment(Boolean(cls.is_enrollment_locked));
                         }}
                         className="text-xs text-slate-600 dark:text-slate-300 hover:text-[#0055B8] dark:hover:text-[#56C8FF] font-semibold"
                       >
                         {tr('Sửa', 'Edit')}
+                      </button>
+                      <span className="text-slate-300 dark:text-slate-700">|</span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleArchive(cls)}
+                        className="text-xs text-amber-700 dark:text-amber-400 hover:underline font-semibold"
+                      >
+                        {cls.is_archived ? tr('Khôi phục', 'Restore') : tr('Lưu trữ', 'Archive')}
                       </button>
                       <span className="text-slate-300 dark:text-slate-700">|</span>
                       <button
@@ -558,6 +648,25 @@ export default function ClassroomsPage() {
                   className="w-full text-sm px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-blue-500 focus:outline-none"
                 />
               </div>
+              {semesters.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
+                    {tr('Học kỳ áp dụng', 'Academic Semester')}
+                  </label>
+                  <select
+                    value={newSemesterId}
+                    onChange={(e) => setNewSemesterId(e.target.value)}
+                    className="w-full text-sm px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                  >
+                    <option value="">{tr('Không gắn học kỳ cụ thể', 'No specific semester')}</option>
+                    {semesters.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.code} — {s.name}{s.is_current ? ` (${tr('Hiện hành', 'Current')})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="space-y-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 p-3">
                 <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-700 dark:text-slate-300">
                   <input
@@ -643,6 +752,25 @@ export default function ClassroomsPage() {
                   className="w-full text-sm px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-blue-500 focus:outline-none"
                 />
               </div>
+              {semesters.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase mb-1">
+                    {tr('Học kỳ áp dụng', 'Academic Semester')}
+                  </label>
+                  <select
+                    value={editSemesterId}
+                    onChange={(e) => setEditSemesterId(e.target.value)}
+                    className="w-full text-sm px-3 py-2 border border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                  >
+                    <option value="">{tr('Không gắn học kỳ cụ thể', 'No specific semester')}</option>
+                    {semesters.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.code} — {s.name}{s.is_current ? ` (${tr('Hiện hành', 'Current')})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="space-y-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 p-3">
                 <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-700 dark:text-slate-300">
                   <input

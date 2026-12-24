@@ -3,6 +3,7 @@ import { teacherAPI } from '../../api/endpoints';
 import { useLanguage } from '../../contexts/useLanguage';
 import Spinner from '../../components/Spinner';
 import PaginationBar from '../../components/PaginationBar';
+import ExcelImportModal from '../../components/ExcelImportModal';
 import { PageBannerHeader } from '../../components/CmcBrand';
 
 export default function TeacherStudentsPage() {
@@ -17,6 +18,7 @@ export default function TeacherStudentsPage() {
 
   // Modals state
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showExcelImport, setShowExcelImport] = useState(false);
   const [editingStudent, setEditingStudent] = useState(null);
   const [deletingStudent, setDeletingStudent] = useState(null);
   const [resettingStudent, setResettingStudent] = useState(null);
@@ -201,9 +203,18 @@ export default function TeacherStudentsPage() {
           </svg>
         }
         actions={
-          <button onClick={openCreateModal} className="btn-primary">
-            {tr('+ Thêm sinh viên', '+ Add Student')}
-          </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setShowExcelImport(true)}
+              className="btn-secondary"
+            >
+              {tr('Import Excel / CSV', 'Import Excel / CSV')}
+            </button>
+            <button onClick={openCreateModal} className="btn-primary">
+              {tr('+ Thêm sinh viên', '+ Add Student')}
+            </button>
+          </div>
         }
       />
 
@@ -743,6 +754,13 @@ export default function TeacherStudentsPage() {
           </div>
         </div>
       )}
+      <ExcelImportModal
+        isOpen={showExcelImport}
+        onClose={() => setShowExcelImport(false)}
+        mode="students"
+        title={tr('Import danh sách sinh viên từ Excel / CSV', 'Bulk Import Students (Excel / CSV)')}
+        onImported={() => fetchStudents(activeQuery, 1)}
+      />
     </div>
   );
 }

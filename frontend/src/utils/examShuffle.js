@@ -29,15 +29,39 @@ function mulberry32(seed) {
 }
 
 /**
- * Deterministically shuffle options A/B/C/D for a given attempt and question.
- * True/False questions keep fixed 2-option order (A/B) without shuffling.
+ * Deterministically resolve option display order for a given attempt and question.
+ * - True/False questions keep fixed 2-option order (A/B) without shuffling.
+ * - If server returns `optionOrder` (e.g. ["C","A","D","B"]), honor it authoritatively.
+ * - If `shuffleOptions === false`, keep fixed canonical A/B/C/D order.
  */
-export function getShuffledOptions(attemptId, questionId, questionType = 'single') {
+export function getShuffledOptions(attemptId, questionId, questionType = 'single', opts = {}) {
   if (normalizeQuestionType(questionType) === 'true_false') {
     return [
       { displayLabel: 'A', originalKey: 'A', field: OPTION_FIELDS.A },
       { displayLabel: 'B', originalKey: 'B', field: OPTION_FIELDS.B },
     ];
+  }
+
+  const { optionOrder, shuffleOptions } = opts || {};
+  if (Array.isArray(optionOrder) && optionOrder.length >= 2) {
+    const valid = optionOrder
+      .map((k) => String(k || '').trim().toUpperCase())
+      .filter((k) => Boolean(OPTION_FIELDS[k]));
+    if (valid.length >= 2) {
+      return valid.map((originalKey, index) => ({
+        displayLabel: DISPLAY_LABELS[index] || originalKey,
+        originalKey,
+        field: OPTION_FIELDS[originalKey],
+      }));
+    }
+  }
+
+  if (shuffleOptions === false) {
+    return ORIGINAL_OPTIONS.map((originalKey, index) => ({
+      displayLabel: DISPLAY_LABELS[index],
+      originalKey,
+      field: OPTION_FIELDS[originalKey],
+    }));
   }
 
   const seedInput = `${attemptId ?? '0'}:${questionId ?? '0'}`;

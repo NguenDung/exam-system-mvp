@@ -1,10 +1,25 @@
 package repository
 
 import (
+	"errors"
 	"strings"
 
 	"gorm.io/gorm"
 )
+
+// isUniqueError reports whether err is a PostgreSQL or SQLite unique constraint violation.
+func isUniqueError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unique constraint failed") ||
+		strings.Contains(msg, "duplicate key value violates unique constraint") ||
+		strings.Contains(msg, "sqlstate 23505")
+}
 
 // forUpdateSQL returns PostgreSQL pessimistic row-locking syntax (" FOR UPDATE")
 // while staying portable on SQLite in unit/integration tests.

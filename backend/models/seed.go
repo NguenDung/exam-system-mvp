@@ -3013,6 +3013,8 @@ func ResetAllData(db *gorm.DB) error {
 		if tx.Dialector.Name() == "postgres" {
 			if err := tx.Exec(`
 				TRUNCATE TABLE
+					refresh_tokens,
+					password_reset_tokens,
 					uploaded_files,
 					notifications,
 					audit_logs,
@@ -3024,6 +3026,8 @@ func ResetAllData(db *gorm.DB) error {
 					class_announcements,
 					classroom_members,
 					classrooms,
+					semesters,
+					departments,
 					question_bank_items,
 					users
 				RESTART IDENTITY CASCADE
@@ -3035,6 +3039,8 @@ func ResetAllData(db *gorm.DB) error {
 
 		// SQLite / generic SQL: delete in strict child-to-parent foreign-key order (including soft-deleted rows).
 		orderedModels := []interface{}{
+			&RefreshToken{},
+			&PasswordResetToken{},
 			&UploadedFile{},
 			&Notification{},
 			&AuditLog{},
@@ -3046,6 +3052,8 @@ func ResetAllData(db *gorm.DB) error {
 			&ClassAnnouncement{},
 			&ClassroomMember{},
 			&Classroom{},
+			&Semester{},
+			&Department{},
 			&QuestionBankItem{},
 			&User{},
 		}

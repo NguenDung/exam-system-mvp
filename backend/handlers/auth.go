@@ -11,10 +11,16 @@ import (
 
 type AuthHandler struct {
 	authService service.AuthService
+	v2          *AuthV2Handler
 }
 
 func NewAuthHandler(authService service.AuthService) *AuthHandler {
 	return &AuthHandler{authService: authService}
+}
+
+// SetV2Handler attaches AuthV2Handler so Login automatically issues rotating HttpOnly refresh cookies.
+func (h *AuthHandler) SetV2Handler(v2 *AuthV2Handler) {
+	h.v2 = v2
 }
 
 // Register godoc
@@ -77,13 +83,19 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
+	if h.v2 != nil && res.SessionID != "" {
+		_ = h.v2.IssueRefreshCookie(c, res.User.ID, res.SessionID)
+	}
+
 	c.Set("user_id", res.User.ID)
 	c.Set("email", res.User.Email)
 	c.Set("role", res.User.Role)
+	c.Set("session_id", logger.SessionPrefix(res.SessionID))
 	c.Request = c.Request.WithContext(logger.WithActor(c.Request.Context(), logger.Actor{
-		UserID: res.User.ID,
-		Email:  res.User.Email,
-		Role:   res.User.Role,
+		UserID:        res.User.ID,
+		Email:         res.User.Email,
+		Role:          res.User.Role,
+		SessionPrefix: res.SessionID,
 	}))
 
 	response.OK(c, res)

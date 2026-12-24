@@ -11,12 +11,16 @@ import (
 	"exam-system-mvp/config"
 	"exam-system-mvp/handlers"
 	"exam-system-mvp/logger"
+	"exam-system-mvp/mailer"
+	"exam-system-mvp/middleware"
 	"exam-system-mvp/repository"
 	"exam-system-mvp/router"
 	"exam-system-mvp/service"
 	"exam-system-mvp/sse"
+	"exam-system-mvp/storage"
 
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
 
@@ -31,6 +35,8 @@ type Server struct {
 	httpServer        *http.Server
 	examTakingService service.ExamTakingService
 	sseHub            *sse.Hub
+	redisClient       *redis.Client
+	mailClient        mailer.Mailer
 
 	workerMu     sync.Mutex
 	workerCancel context.CancelFunc
@@ -97,8 +103,40 @@ func NewWithLogger(cfg *config.Config, db *gorm.DB, appLogger *slog.Logger) *Ser
 	examRepo := repository.NewExamRepository(db)
 	appealRepo := repository.NewAppealRepository(db)
 
-	// 2. Services & Real-Time SSE Hub
+	// 2. Services, Real-Time SSE Hub, Optional Redis Bridge, Mailer & Object Storage
 	sseHub := sse.NewHub()
+	var redisClient *redis.Client
+	if strings.TrimSpace(cfg.Redis.Addr) != "" {
+		rdb := redis.NewClient(&redis.Options{
+			Addr:     cfg.Redis.Addr,
+			Password: cfg.Redis.Password,
+			DB:       cfg.Redis.DB,
+		})
+		pingCtx, pingCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if err := rdb.Ping(pingCtx).Err(); err != nil {
+			appLogger.Warn("Redis configured but unreachable; continuing with local in-memory SSE & rate limiting",
+				slog.String("component", "system"),
+				slog.String("redis_addr", cfg.Redis.Addr),
+				slog.Any("error", err),
+			)
+			_ = rdb.Close()
+		} else {
+			redisClient = rdb
+			sseHub.AttachRedis(context.Background(), rdb)
+			middleware.SetRedisRateLimitClient(rdb)
+			appLogger.Info("Redis connected for distributed SSE Pub/Sub and rate limiting",
+				slog.String("component", "system"),
+				slog.String("event", "system.redis.connected"),
+				slog.String("redis_addr", cfg.Redis.Addr),
+			)
+		}
+		pingCancel()
+	}
+
+	mailClient := mailer.New(cfg.SMTP)
+	objStore := storage.New(cfg.Storage)
+	metricsReg := middleware.NewMetricsRegistry(db, sseHub, cfg.Metrics.Token)
+
 	notifSvc := service.NewNotificationService(notifRepo, appLogger)
 	notifSvc.SetEventPublisher(sseHub)
 	authSvc := service.NewAuthService(userRepo, cfg.JWT)
@@ -114,9 +152,15 @@ func NewWithLogger(cfg *config.Config, db *gorm.DB, appLogger *slog.Logger) *Ser
 	appealSvc := service.NewAppealService(appealRepo, examRepo, notifSvc, cfg.Exam.AppealWindow)
 
 	// 3. Handlers
-	uploadHandler := handlers.NewUploadHandler("", db)
+	uploadHandler := handlers.NewUploadHandler(cfg.Storage.LocalDir, db)
+	uploadHandler.SetStorage(objStore)
+	authHandler := handlers.NewAuthHandler(authSvc)
+	authV2Handler := handlers.NewAuthV2Handler(db, cfg, mailClient, sseHub)
+	authHandler.SetV2Handler(authV2Handler)
+
 	h := router.Handlers{
-		Auth:         handlers.NewAuthHandler(authSvc),
+		Auth:         authHandler,
+		AuthV2:       authV2Handler,
 		User:         handlers.NewUserHandler(userSvc),
 		Classroom:    handlers.NewClassroomHandler(classSvc, uploadHandler),
 		Exam:         handlers.NewExamHandler(examSvc),
@@ -126,6 +170,9 @@ func NewWithLogger(cfg *config.Config, db *gorm.DB, appLogger *slog.Logger) *Ser
 		Upload:       uploadHandler,
 		SSE:          handlers.NewSSEHandler(sseHub),
 		SystemLog:    handlers.NewSystemLogHandler(cfg.Log.FilePath),
+		Catalog:      handlers.NewCatalogHandler(db, sseHub),
+		Excel:        handlers.NewExcelHandler(db, examSvc, classSvc),
+		Metrics:      metricsReg,
 	}
 
 	// 4. Router & HTTP Server
@@ -148,7 +195,14 @@ func NewWithLogger(cfg *config.Config, db *gorm.DB, appLogger *slog.Logger) *Ser
 		httpServer:        httpSrv,
 		examTakingService: examTakingSvc,
 		sseHub:            sseHub,
+		redisClient:       redisClient,
+		mailClient:        mailClient,
 	}
+}
+
+// Mailer exposes the configured mailer (used by integration tests to inspect dev outbox OTPs).
+func (s *Server) Mailer() mailer.Mailer {
+	return s.mailClient
 }
 
 // Engine returns the underlying Gin engine (useful for HTTP integration tests).
@@ -226,6 +280,10 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	}
 	s.workerWG.Wait()
 
+	if s.redisClient != nil {
+		middleware.SetRedisRateLimitClient(nil)
+		_ = s.redisClient.Close()
+	}
 	if s.closeLog != nil {
 		_ = s.closeLog()
 	}

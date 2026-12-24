@@ -208,6 +208,45 @@ func (h *ClassroomHandler) TeacherRemoveClassMember(c *gin.Context) {
 	response.MessageKey(c, "msg.classroom.member_removed")
 }
 
+// TeacherArchiveClass godoc
+// @Summary Lưu trữ hoặc khôi phục lớp học phần (Archive / Unarchive)
+// @Tags Teacher Classrooms
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID lớp học phần"
+// @Param request body dto.ArchiveClassRequest true "Trạng thái lưu trữ"
+// @Success 200 {object} dto.ClassEnvelope
+// @Failure 400 {object} dto.ErrorResponse
+// @Failure 404 {object} dto.ErrorResponse
+// @Router /api/teacher/classes/{id}/archive [patch]
+func (h *ClassroomHandler) TeacherArchiveClass(c *gin.Context) {
+	teacherIDVal, _ := c.Get("user_id")
+	teacherID := teacherIDVal.(uint)
+
+	classID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	var req dto.ArchiveClassRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err)
+		return
+	}
+
+	class, err := h.service.ArchiveClass(c.Request.Context(), teacherID, classID, req.IsArchived)
+	if err != nil {
+		response.FromError(c, err)
+		return
+	}
+
+	response.OK(c, dto.ClassEnvelope{
+		Message: response.T(c, "msg.classroom.updated"),
+		Class:   class,
+	})
+}
+
 // StudentJoinClass godoc
 // @Summary Sinh viên tham gia lớp học phần bằng mã lớp
 // @Tags Classrooms

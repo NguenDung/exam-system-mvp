@@ -230,36 +230,9 @@ func setupTestServer(t *testing.T) *gin.Engine {
 	config.EnableSQLitePragmas(db, cfg.Database.BusyTimeoutMs)
 
 	// Migrate schema
-	if err := db.AutoMigrate(
-		&models.User{},
-		&models.Classroom{},
-		&models.ClassroomMember{},
-		&models.ClassAnnouncement{},
-		&models.Exam{},
-		&models.Question{},
-		&models.QuestionBankItem{},
-		&models.ExamAttempt{},
-		&models.AttemptAnswer{},
-		&models.Appeal{},
-		&models.AuditLog{},
-		&models.Notification{},
-		&models.UploadedFile{},
-	); err != nil {
-		t.Fatalf("AutoMigrate failed: %v", err)
+	if err := models.Migrate(db); err != nil {
+		t.Fatalf("Migrate failed: %v", err)
 	}
-
-	// SQLite unique index for (exam_id, user_id), (attempt_id, question_id), (classroom_id, student_id), and (submission_id)
-	db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_ea_exam_user ON exam_attempts(exam_id, user_id)`)
-	db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_aa_attempt_question ON attempt_answers(attempt_id, question_id)`)
-	db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_classroom_members_class_student ON classroom_members(classroom_id, student_id)`)
-	db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_appeals_submission_unique ON appeals(submission_id)`)
-	db.Exec(`CREATE INDEX IF NOT EXISTS idx_exam_attempts_status_started_at ON exam_attempts(status, started_at)`)
-	db.Exec(`CREATE INDEX IF NOT EXISTS idx_exam_attempts_user_status ON exam_attempts(user_id, status)`)
-	db.Exec(`CREATE INDEX IF NOT EXISTS idx_notifications_user_read_created ON notifications(user_id, is_read, created_at)`)
-	db.Exec(`CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC, id DESC)`)
-	db.Exec(`CREATE INDEX IF NOT EXISTS idx_exams_status_classroom_start ON exams(status, classroom_id, start_time)`)
-	db.Exec(`CREATE INDEX IF NOT EXISTS idx_audit_logs_created_id ON audit_logs(created_at DESC, id DESC)`)
-	db.Exec(`CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_created_id ON audit_logs(actor_id, created_at DESC, id DESC)`)
 
 	models.SeedData(db)
 

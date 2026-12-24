@@ -25,6 +25,7 @@ import (
 // Handlers groups all initialized HTTP handler instances passed into SetupRouter.
 type Handlers struct {
 	Auth         *handlers.AuthHandler
+	AuthV2       *handlers.AuthV2Handler
 	User         *handlers.UserHandler
 	Classroom    *handlers.ClassroomHandler
 	Exam         *handlers.ExamHandler
@@ -34,6 +35,9 @@ type Handlers struct {
 	Upload       *handlers.UploadHandler
 	SSE          *handlers.SSEHandler
 	SystemLog    *handlers.SystemLogHandler
+	Catalog      *handlers.CatalogHandler
+	Excel        *handlers.ExcelHandler
+	Metrics      *middleware.MetricsRegistry
 }
 
 // healthCheck godoc
@@ -81,6 +85,9 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 	}
 	r.Use(middleware.RequestIDMiddleware())
 	r.Use(i18n.Middleware())
+	if h.Metrics != nil && cfg.Metrics.Enabled {
+		r.Use(h.Metrics.Middleware())
+	}
 	r.Use(middleware.LoggerMiddleware(logger))
 	r.Use(middleware.RecoveryMiddleware(logger))
 	r.NoRoute(func(c *gin.Context) {
@@ -102,6 +109,9 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 	r.Use(middleware.SecurityMiddleware(cfg.Security.MaxBodyBytes))
 
 	r.Match([]string{"GET", "HEAD"}, "/health", healthCheck)
+	if h.Metrics != nil && cfg.Metrics.Enabled {
+		r.GET("/metrics", h.Metrics.Handler())
+	}
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	api := r.Group("/api")
@@ -111,6 +121,16 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 	{
 		auth.POST("/register", middleware.UserOrIPRateLimit(cfg.RateLimit.LookupMax, cfg.RateLimit.LookupWindow, cfg.RateLimit.Disabled), h.Auth.Register)
 		auth.POST("/login", middleware.LoginRateLimit(cfg.RateLimit.LoginMax, cfg.RateLimit.LoginWindow, cfg.RateLimit.Disabled), h.Auth.Login)
+		if h.AuthV2 != nil {
+			auth.POST("/refresh", h.AuthV2.Refresh)
+			auth.POST("/logout", h.AuthV2.Logout)
+			auth.POST("/forgot-password", middleware.LoginRateLimit(cfg.RateLimit.LoginMax, cfg.RateLimit.LoginWindow, cfg.RateLimit.Disabled), h.AuthV2.ForgotPassword)
+			auth.POST("/reset-password", middleware.LoginRateLimit(cfg.RateLimit.LoginMax, cfg.RateLimit.LoginWindow, cfg.RateLimit.Disabled), h.AuthV2.ResetPassword)
+			auth.GET("/sso/providers", h.AuthV2.SSOProviders)
+			auth.GET("/sso/:provider/login", h.AuthV2.SSOLogin)
+			auth.GET("/sso/:provider/callback", h.AuthV2.SSOCallback)
+			auth.POST("/sso/exchange", h.AuthV2.SSOExchange)
+		}
 	}
 
 	authMiddleware := middleware.AuthRequired(cfg.JWT.Secret, db)
@@ -168,6 +188,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		teacher.PATCH("/users/:id/role", h.User.TeacherUpdateUserRole)
 		teacher.POST("/classes", h.Classroom.TeacherCreateClass)
 		teacher.PUT("/classes/:id", h.Classroom.TeacherUpdateClass)
+		teacher.PATCH("/classes/:id/archive", h.Classroom.TeacherArchiveClass)
 		teacher.POST("/classes/:id/rotate-code", h.Classroom.TeacherRotateClassCode)
 		teacher.DELETE("/classes/:id", h.Classroom.TeacherDeleteClass)
 		teacher.POST("/classes/:id/members", h.Classroom.TeacherAddClassMember)
@@ -181,6 +202,15 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		teacher.DELETE("/classes/:id/announcements/:announcementId", h.Classroom.TeacherDeleteAnnouncement)
 		if h.Upload != nil {
 			teacher.POST("/uploads", h.Upload.TeacherUpload)
+		}
+		if h.Excel != nil {
+			teacher.GET("/templates/:type", h.Excel.DownloadTemplate)
+			teacher.POST("/students/import", h.Excel.ImportStudents)
+			teacher.POST("/classes/:id/members/import", h.Excel.ImportClassMembers)
+			teacher.POST("/exams/:id/questions/import", h.Excel.ImportExamQuestions)
+			teacher.POST("/question-bank/import", h.Excel.ImportQuestionBank)
+			teacher.GET("/classes/:id/gradebook/export", h.Excel.ExportClassGradebookXLSX)
+			teacher.GET("/exams/:id/results/export-xlsx", h.Excel.ExportExamResultsXLSX)
 		}
 	}
 
@@ -214,6 +244,10 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		common.GET("/classes/:id/announcements", h.Classroom.ListClassAnnouncements)
 		common.GET("/classes/:id/announcements/:announcementId/download", h.Classroom.DownloadAnnouncementAttachment)
 		common.GET("/exams/schedule", h.ExamTaking.GetExamSchedule)
+		if h.Catalog != nil {
+			common.GET("/catalog/departments", h.Catalog.ListDepartments)
+			common.GET("/catalog/semesters", h.Catalog.ListSemesters)
+		}
 	}
 
 	notifications := api.Group("/notifications")
@@ -226,11 +260,22 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		notifications.DELETE("/:id", h.Notification.DeleteNotification)
 	}
 
-	if h.SystemLog != nil {
+	if h.SystemLog != nil || h.Catalog != nil {
 		admin := api.Group("/admin")
 		admin.Use(authMiddleware, middleware.RequireAdmin())
 		{
-			admin.GET("/system-logs", h.SystemLog.QuerySystemLogs)
+			if h.SystemLog != nil {
+				admin.GET("/system-logs", h.SystemLog.QuerySystemLogs)
+			}
+			if h.Catalog != nil {
+				admin.GET("/overview", h.Catalog.AdminOverview)
+				admin.POST("/departments", h.Catalog.AdminCreateDepartment)
+				admin.PUT("/departments/:id", h.Catalog.AdminUpdateDepartment)
+				admin.DELETE("/departments/:id", h.Catalog.AdminDeleteDepartment)
+				admin.POST("/semesters", h.Catalog.AdminCreateSemester)
+				admin.PUT("/semesters/:id", h.Catalog.AdminUpdateSemester)
+				admin.PATCH("/semesters/:id/set-current", h.Catalog.AdminSetCurrentSemester)
+			}
 		}
 	}
 

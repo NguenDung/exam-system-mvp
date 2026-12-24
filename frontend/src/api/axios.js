@@ -39,11 +39,45 @@ export function resolveMediaUrl(url) {
 
 const api = axios.create({
   baseURL: API_BASE_URL,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 10000,
+  timeout: 15000,
 });
+
+// Single-flight promise to coalesce concurrent 401 silent refresh calls.
+let activeRefreshPromise = null;
+
+async function attemptSilentRefresh() {
+  if (!activeRefreshPromise) {
+    activeRefreshPromise = axios
+      .post(
+        `${API_BASE_URL}/auth/refresh`,
+        {},
+        {
+          withCredentials: true,
+          headers: { 'Accept-Language': getStoredLanguage() },
+          timeout: 10000,
+        }
+      )
+      .then((res) => {
+        syncServerClock(res?.headers);
+        const token = res?.data?.token;
+        if (!token) throw new Error('missing refreshed token');
+        localStorage.setItem('token', token);
+        if (res?.data?.user) {
+          localStorage.setItem('user', JSON.stringify(res.data.user));
+        }
+        window.dispatchEvent(new CustomEvent('app:auth-refresh'));
+        return token;
+      })
+      .finally(() => {
+        activeRefreshPromise = null;
+      });
+  }
+  return activeRefreshPromise;
+}
 
 // Attach bearer JWT token and dynamic Accept-Language header on every request.
 api.interceptors.request.use(
@@ -96,7 +130,50 @@ api.interceptors.response.use(
 
     if (error.response?.status === 401) {
       const reqUrl = error.config?.url || '';
-      if (!reqUrl.includes('/auth/login')) {
+      const isAuthEndpoint =
+        reqUrl.includes('/auth/login') ||
+        reqUrl.includes('/auth/register') ||
+        reqUrl.includes('/auth/refresh') ||
+        reqUrl.includes('/auth/logout') ||
+        reqUrl.includes('/auth/forgot-password') ||
+        reqUrl.includes('/auth/reset-password') ||
+        reqUrl.includes('/auth/sso/');
+
+      if (
+        !isAuthEndpoint &&
+        !error.config?._retry &&
+        payload?.code !== 'AUTH_SESSION_REVOKED' &&
+        localStorage.getItem('token')
+      ) {
+        error.config._retry = true;
+        return attemptSilentRefresh()
+          .then((newToken) => {
+            error.config.headers = error.config.headers || {};
+            error.config.headers.Authorization = `Bearer ${newToken}`;
+            return api(error.config);
+          })
+          .catch(() => {
+            const notice =
+              payload?.error ||
+              (isEn
+                ? 'Your session has expired. Please sign in again.'
+                : 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+            try {
+              sessionStorage.setItem(AUTH_NOTICE_KEY, notice);
+            } catch {
+              // Ignore storage quota errors
+            }
+            localStorage.removeItem('token');
+            localStorage.removeItem('user');
+            window.dispatchEvent(new CustomEvent('app:auth-logout', { detail: { code: payload?.code, notice } }));
+            if (window.location.pathname !== '/login') {
+              window.location.href = '/login';
+            }
+            return Promise.reject(error);
+          });
+      }
+
+      if (!isAuthEndpoint) {
         const notice =
           payload?.code === 'AUTH_SESSION_REVOKED'
             ? (payload?.error ||

@@ -5,6 +5,7 @@ import { getServerNowMs } from '../../api/axios';
 import { studentAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 import QuestionMediaView from '../../components/QuestionMediaView';
+import RichQuestionText from '../../components/RichQuestionText';
 import {
   getQuestionTypeMeta,
   getVisibleOptionLabels,
@@ -360,9 +361,10 @@ export default function StudentHistoryDetailPage() {
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <p className="font-semibold text-slate-900 dark:text-slate-100 text-sm sm:text-base whitespace-pre-wrap">
-                      {tr('Câu', 'Question')} {index + 1}: {answer.prompt}
-                    </p>
+                    <div className="font-semibold text-slate-900 dark:text-slate-100 text-sm sm:text-base">
+                      <span>{tr('Câu', 'Question')} {index + 1}: </span>
+                      <RichQuestionText text={answer.prompt} inline />
+                    </div>
                     <div className="mt-1 flex items-center gap-2 flex-wrap">
                       <span className="text-xs text-slate-500 dark:text-slate-400">
                         {tr('Trọng số:', 'Weight:')} {answer.points} {tr('điểm', 'pts')}
@@ -416,7 +418,7 @@ export default function StudentHistoryDetailPage() {
                         }`}
                       >
                         <span className="mr-2 font-bold">{option}.</span>
-                        {answer[`option_${option.toLowerCase()}`]}
+                        <RichQuestionText text={answer[`option_${option.toLowerCase()}`]} inline />
                         {isChosen && (
                           <span className="ml-2 text-xs font-medium text-slate-600 dark:text-slate-400">
                             {tr('(Lựa chọn của bạn)', '(Your choice)')}
@@ -436,7 +438,7 @@ export default function StudentHistoryDetailPage() {
                     <span className="font-bold text-sky-800 dark:text-sky-300 mr-1.5">
                       {tr('Giải thích đáp án:', 'Explanation:')}
                     </span>
-                    <span className="whitespace-pre-wrap">{answer.explanation}</span>
+                    <RichQuestionText text={answer.explanation} inline />
                   </div>
                 )}
                 <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-600 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-2">

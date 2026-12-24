@@ -7,6 +7,7 @@ import { studentAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 import LanguageToggle from '../../components/LanguageToggle';
 import QuestionMediaView from '../../components/QuestionMediaView';
+import RichQuestionText from '../../components/RichQuestionText';
 import { getShuffledOptions } from '../../utils/examShuffle';
 import {
   getQuestionTypeMeta,
@@ -311,6 +312,8 @@ export default function ExamTakingPage() {
   const [confirmError, setConfirmError] = useState('');
   const [attempt, setAttempt] = useState(null);
   const [shuffleQuestions, setShuffleQuestions] = useState(true);
+  const [shuffleOptions, setShuffleOptions] = useState(false);
+  const [examMode, setExamMode] = useState('official');
   const [questions, setQuestions] = useState([]);
   const [answers, setAnswers] = useState({});
   const [flagged, setFlagged] = useState({});
@@ -429,6 +432,8 @@ export default function ExamTakingPage() {
       attemptRef.current = data.attempt;
       setAttempt(data.attempt);
       setShuffleQuestions(data.shuffle_questions !== false);
+      setShuffleOptions(Boolean(data.shuffle_options));
+      setExamMode(data.exam_mode || 'official');
       setViolationCount(data.attempt?.violation_count || 0);
       const currentlyFullscreen = Boolean(getFullscreenElement());
       setIsFullscreen(currentlyFullscreen);
@@ -1284,7 +1289,10 @@ export default function ExamTakingPage() {
   const currentQType = normalizeQuestionType(currentQuestion.question_type);
   const currentTypeMeta = getQuestionTypeMeta(currentQType, lang);
   const isCurrentFlagged = !!flagged[currentQuestion.id];
-  const shuffledOptions = getShuffledOptions(attempt?.id, currentQuestion.id, currentQType);
+  const shuffledOptions = getShuffledOptions(attempt?.id, currentQuestion.id, currentQType, {
+    optionOrder: currentQuestion.option_order,
+    shuffleOptions,
+  });
   const selectedDisplayLabels = shuffledOptions
     .filter((opt) => isOptionSelected(chosenOption, opt.originalKey))
     .map((opt) => opt.displayLabel);
@@ -1385,11 +1393,25 @@ export default function ExamTakingPage() {
               <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                 <div className="font-bold text-xs sm:text-sm tracking-tight text-white truncate">
                   {tr('Phiên làm bài', 'Attempt')} <span className="font-mono text-sky-200">#{attempt?.id}</span>
+                  {attempt?.attempt_number > 1 && (
+                    <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-400/25 text-sky-100 border border-sky-300/30">
+                      {tr(`Lượt ${attempt.attempt_number}`, `Try #${attempt.attempt_number}`)}
+                    </span>
+                  )}
                 </div>
+                {examMode === 'practice' && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-400/25 text-violet-100 border border-violet-300/40 whitespace-nowrap">
+                    {tr('Chế độ Luyện tập', 'Practice Mode')}
+                  </span>
+                )}
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 text-sky-100 border border-white/20 whitespace-nowrap">
                   {shuffleQuestions
-                    ? tr('Đảo câu & đáp án', 'Shuffled Q&A')
-                    : tr('Thứ tự câu cố định', 'Fixed Question Order')}
+                    ? shuffleOptions
+                      ? tr('Đảo câu & đáp án', 'Shuffled Q&A')
+                      : tr('Đảo thứ tự câu hỏi', 'Shuffled Questions')
+                    : shuffleOptions
+                      ? tr('Đảo đáp án', 'Shuffled Options')
+                      : tr('Thứ tự cố định', 'Fixed Order')}
                 </span>
                 {SUPPORTS_FULLSCREEN && isFullscreen && (
                   <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-400/20 text-emerald-200 border border-emerald-300/30 whitespace-nowrap">
@@ -1600,9 +1622,9 @@ export default function ExamTakingPage() {
 
               {/* Question Prompt */}
               <div className="py-2 mb-5 space-y-3">
-                <p className={`text-slate-900 dark:text-slate-100 font-medium leading-relaxed whitespace-pre-wrap ${promptFontClass}`}>
-                  {currentQuestion.prompt}
-                </p>
+                <div className={`text-slate-900 dark:text-slate-100 font-medium leading-relaxed ${promptFontClass}`}>
+                  <RichQuestionText text={currentQuestion.prompt} />
+                </div>
                 {currentQType === 'multiple' && (
                   <p className="text-xs font-medium text-violet-700 dark:text-violet-300 bg-violet-50/80 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800/70 rounded-lg px-3 py-1.5 inline-flex items-center gap-1.5">
                     <span>☑</span>
@@ -1657,7 +1679,9 @@ export default function ExamTakingPage() {
                       >
                         {opt.displayLabel}
                       </span>
-                      <span className="flex-1 leading-snug">{currentQuestion[opt.field]}</span>
+                      <span className="flex-1 leading-snug">
+                        <RichQuestionText text={currentQuestion[opt.field]} inline />
+                      </span>
                     </button>
                   );
                 })}

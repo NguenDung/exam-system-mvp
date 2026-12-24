@@ -37,6 +37,7 @@ const (
 	defaultDBSlowQueryThresholdMs     = 200
 	defaultJWTSecret                  = "exam_mvp_super_secret_key_2026"
 	defaultJWTExpiryHours             = 24
+	defaultJWTRefreshExpiryDays       = 7
 	defaultCORSMaxAgeHours            = 12
 	defaultSecurityMaxBodyBytes       = int64(2 * 1024 * 1024)
 	defaultPrimaryTeacherEmail        = "teacher@test.com"
@@ -79,6 +80,11 @@ type Config struct {
 	Worker    WorkerConfig
 	Exam      ExamConfig
 	Log       LogConfig
+	SMTP      SMTPConfig
+	SSO       SSOConfig
+	Redis     RedisConfig
+	Storage   StorageConfig
+	Metrics   MetricsConfig
 }
 
 type ServerConfig struct {
@@ -109,8 +115,9 @@ type DatabaseConfig struct {
 }
 
 type JWTConfig struct {
-	Secret string
-	Expiry time.Duration
+	Secret        string
+	Expiry        time.Duration
+	RefreshExpiry time.Duration
 }
 
 type CORSConfig struct {
@@ -152,6 +159,47 @@ type LogConfig struct {
 	MaxBackups int
 	MaxAgeDays int
 	ToStdout   bool
+}
+
+type SMTPConfig struct {
+	Host     string
+	Port     int
+	Username string
+	Password string
+	From     string
+}
+
+type SSOConfig struct {
+	FrontendURL          string
+	BackendPublicURL     string
+	AllowedDomains       []string
+	GoogleClientID       string
+	GoogleClientSecret   string
+	MicrosoftClientID    string
+	MicrosoftClientSecret string
+	MicrosoftTenantID    string
+}
+
+type RedisConfig struct {
+	Addr     string
+	Password string
+	DB       int
+}
+
+type StorageConfig struct {
+	Driver    string // "local" | "s3"
+	LocalDir  string
+	Endpoint  string
+	Region    string
+	Bucket    string
+	AccessKey string
+	SecretKey string
+	UseSSL    bool
+}
+
+type MetricsConfig struct {
+	Enabled bool
+	Token   string
 }
 
 // IsProduction reports whether the application is running in production mode.
@@ -275,8 +323,9 @@ func LoadFromEnv() *Config {
 			SlowQueryThreshold: time.Duration(getEnvPositiveInt("DB_SLOW_QUERY_THRESHOLD_MS", defaultDBSlowQueryThresholdMs)) * time.Millisecond,
 		},
 		JWT: JWTConfig{
-			Secret: getEnvString("JWT_SECRET", defaultJWTSecret),
-			Expiry: time.Duration(getEnvPositiveInt("JWT_EXPIRY_HOURS", defaultJWTExpiryHours)) * time.Hour,
+			Secret:        getEnvString("JWT_SECRET", defaultJWTSecret),
+			Expiry:        time.Duration(getEnvPositiveInt("JWT_EXPIRY_HOURS", defaultJWTExpiryHours)) * time.Hour,
+			RefreshExpiry: time.Duration(getEnvPositiveInt("JWT_REFRESH_EXPIRY_DAYS", defaultJWTRefreshExpiryDays)) * 24 * time.Hour,
 		},
 		CORS: CORSConfig{
 			AllowOrigins: getEnvSlice("CORS_ALLOW_ORIGINS", []string{
@@ -314,6 +363,42 @@ func LoadFromEnv() *Config {
 			MaxBackups: getEnvNonNegativeInt("LOG_MAX_BACKUPS", defaultLogMaxBackups),
 			MaxAgeDays: getEnvNonNegativeInt("LOG_MAX_AGE_DAYS", defaultLogMaxAgeDays),
 			ToStdout:   getEnvBool("LOG_TO_STDOUT", defaultLogToStdout),
+		},
+		SMTP: SMTPConfig{
+			Host:     getEnvString("SMTP_HOST", ""),
+			Port:     getEnvPositiveInt("SMTP_PORT", 587),
+			Username: getEnvString("SMTP_USERNAME", ""),
+			Password: getEnvString("SMTP_PASSWORD", ""),
+			From:     getEnvString("SMTP_FROM", "CUni Exam <no-reply@cmcu.edu.vn>"),
+		},
+		SSO: SSOConfig{
+			FrontendURL:           strings.TrimRight(getEnvString("SSO_FRONTEND_URL", "http://localhost:5173"), "/"),
+			BackendPublicURL:      strings.TrimRight(getEnvString("SSO_BACKEND_URL", "http://localhost:8081"), "/"),
+			AllowedDomains:        getEnvSlice("SSO_ALLOWED_DOMAINS", nil),
+			GoogleClientID:        getEnvString("SSO_GOOGLE_CLIENT_ID", ""),
+			GoogleClientSecret:    getEnvString("SSO_GOOGLE_CLIENT_SECRET", ""),
+			MicrosoftClientID:     getEnvString("SSO_MICROSOFT_CLIENT_ID", ""),
+			MicrosoftClientSecret: getEnvString("SSO_MICROSOFT_CLIENT_SECRET", ""),
+			MicrosoftTenantID:     getEnvString("SSO_MICROSOFT_TENANT_ID", "common"),
+		},
+		Redis: RedisConfig{
+			Addr:     getEnvString("REDIS_ADDR", ""),
+			Password: getEnvString("REDIS_PASSWORD", ""),
+			DB:       getEnvNonNegativeInt("REDIS_DB", 0),
+		},
+		Storage: StorageConfig{
+			Driver:    getEnvEnum("STORAGE_DRIVER", "local", []string{"local", "s3"}),
+			LocalDir:  getEnvString("UPLOAD_DIR", "uploads"),
+			Endpoint:  strings.TrimRight(getEnvString("S3_ENDPOINT", ""), "/"),
+			Region:    getEnvString("S3_REGION", "us-east-1"),
+			Bucket:    getEnvString("S3_BUCKET", "cuni-exam-uploads"),
+			AccessKey: getEnvString("S3_ACCESS_KEY", ""),
+			SecretKey: getEnvString("S3_SECRET_KEY", ""),
+			UseSSL:    getEnvBool("S3_USE_SSL", false),
+		},
+		Metrics: MetricsConfig{
+			Enabled: getEnvBool("METRICS_ENABLED", true),
+			Token:   getEnvString("METRICS_TOKEN", ""),
 		},
 	}
 }

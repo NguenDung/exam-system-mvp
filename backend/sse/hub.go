@@ -1,7 +1,10 @@
 package sse
 
 import (
+	"context"
 	"sync"
+
+	"github.com/redis/go-redis/v9"
 )
 
 const maxConnectionsPerUser = 5
@@ -25,10 +28,13 @@ type Disconnector interface {
 }
 
 // Hub manages active per-user SSE subscriber channels safely across goroutines.
+// Supports optional Redis Pub/Sub bridging for horizontally scaled multi-replica deployments.
 type Hub struct {
-	mu      sync.RWMutex
-	clients map[uint][]chan Event
-	closed  bool
+	mu          sync.RWMutex
+	clients     map[uint][]chan Event
+	closed      bool
+	redisClient *redis.Client
+	redisCancel context.CancelFunc
 }
 
 // NewHub creates an initialized SSE Hub.
@@ -83,11 +89,17 @@ func (h *Hub) Subscribe(userID uint) (<-chan Event, func()) {
 	return ch, unsubscribe
 }
 
-// DisconnectUser immediately closes and removes all active SSE streams for userID.
+// DisconnectUser immediately closes and removes all active SSE streams for userID
+// locally and across any Redis-connected peer replicas.
 func (h *Hub) DisconnectUser(userID uint) {
 	if h == nil || userID == 0 {
 		return
 	}
+	h.disconnectLocal(userID)
+	_ = h.disconnectViaRedis(userID)
+}
+
+func (h *Hub) disconnectLocal(userID uint) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	subs, ok := h.clients[userID]
@@ -100,13 +112,20 @@ func (h *Hub) DisconnectUser(userID uint) {
 	delete(h.clients, userID)
 }
 
-// PublishToUser broadcasts an SSE event non-blockingly to every active stream of userID.
+// PublishToUser broadcasts an SSE event non-blockingly to every active stream of userID
+// (bridged through Redis Pub/Sub when attached, or directly in-memory otherwise).
 func (h *Hub) PublishToUser(userID uint, eventType string, data any) {
 	if h == nil || userID == 0 || eventType == "" {
 		return
 	}
 	ev := Event{Type: eventType, Data: data}
+	if h.publishViaRedis(userID, ev) {
+		return
+	}
+	h.deliverLocal(userID, ev)
+}
 
+func (h *Hub) deliverLocal(userID uint, ev Event) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	if h.closed {
@@ -143,6 +162,10 @@ func (h *Hub) CloseAll() {
 		return
 	}
 	h.closed = true
+	if h.redisCancel != nil {
+		h.redisCancel()
+		h.redisCancel = nil
+	}
 	for userID, subs := range h.clients {
 		for _, ch := range subs {
 			close(ch)

@@ -192,19 +192,23 @@ func (s *examTakingService) GetAvailableExams(ctx context.Context, studentID uin
 		stats := qStatsMap[exam.ID]
 
 		item := dto.AvailableExamItem{
-			ID:               exam.ID,
-			ExamCode:         exam.ExamCode,
-			Title:            exam.Title,
-			Description:      exam.Description,
-			Duration:         exam.Duration,
-			StartTime:        exam.StartTime,
-			EndTime:          exam.EndTime,
-			RequiresPassword: strings.TrimSpace(exam.AccessPassword) != "",
-			ClassroomID:      exam.ClassroomID,
-			QuestionCount:    stats.Count,
-			TotalPoints:      stats.Points,
-			ExamStatus:       examTimeStatus,
-			AttemptStatus:    attemptStatus,
+			ID:                   exam.ID,
+			ExamCode:             exam.ExamCode,
+			Title:                exam.Title,
+			Description:          exam.Description,
+			Duration:             exam.Duration,
+			StartTime:            exam.StartTime,
+			EndTime:              exam.EndTime,
+			ExamMode:             models.SafeExamMode(exam.ExamMode),
+			MaxAttempts:          exam.MaxAttempts,
+			ShuffleOptions:       exam.ShuffleOptions,
+			DynamicQuestionCount: exam.DynamicQuestionCount,
+			RequiresPassword:     strings.TrimSpace(exam.AccessPassword) != "",
+			ClassroomID:          exam.ClassroomID,
+			QuestionCount:        stats.Count,
+			TotalPoints:          stats.Points,
+			ExamStatus:           examTimeStatus,
+			AttemptStatus:        attemptStatus,
 		}
 		if exam.ClassroomID != nil {
 			if cls, ok := classByID[*exam.ClassroomID]; ok {
@@ -218,6 +222,13 @@ func (s *examTakingService) GetAvailableExams(ctx context.Context, studentID uin
 			item.AttemptID = &attemptID
 			item.Score = &score
 			item.Attempt = attempt
+			item.AttemptsUsed = attempt.AttemptNumber
+			if item.AttemptsUsed < 1 {
+				item.AttemptsUsed = 1
+			}
+			if attempt.Status == "completed" && models.SafeExamMode(exam.ExamMode) == models.ExamModePractice && examTimeStatus == "open" && (exam.MaxAttempts == 0 || item.AttemptsUsed < exam.MaxAttempts) {
+				item.CanRetake = true
+			}
 		}
 		items = append(items, item)
 	}
@@ -356,7 +367,21 @@ func (s *examTakingService) StartExam(ctx context.Context, studentID, examID uin
 		return nil, err
 	}
 
-	if exam.ShuffleQuestions {
+	if assignedIDs := models.ParseAssignedQuestionIDs(attempt.AssignedQuestionIDs); len(assignedIDs) > 0 {
+		byID := make(map[uint]models.Question, len(questions))
+		for _, q := range questions {
+			byID[q.ID] = q
+		}
+		subset := make([]models.Question, 0, len(assignedIDs))
+		for _, qid := range assignedIDs {
+			if q, ok := byID[qid]; ok {
+				subset = append(subset, q)
+			}
+		}
+		if len(subset) > 0 {
+			questions = subset
+		}
+	} else if exam.ShuffleQuestions {
 		r := rand.New(rand.NewSource(int64(attempt.ID)))
 		r.Shuffle(len(questions), func(i, j int) {
 			questions[i], questions[j] = questions[j], questions[i]
@@ -365,7 +390,9 @@ func (s *examTakingService) StartExam(ctx context.Context, studentID, examID uin
 
 	safeQuestions := make([]models.QuestionSafe, 0, len(questions))
 	for _, q := range questions {
-		safeQuestions = append(safeQuestions, models.ToQuestionSafe(q))
+		sq := models.ToQuestionSafe(q)
+		sq.OptionOrder = models.DeterministicOptionOrder(attempt.ID, q.ID, q.QuestionType, exam.ShuffleOptions)
+		safeQuestions = append(safeQuestions, sq)
 	}
 
 	savedAnswers, err := s.examRepo.GetAttemptAnswers(ctx, attempt.ID)
@@ -398,7 +425,9 @@ func (s *examTakingService) StartExam(ctx context.Context, studentID, examID uin
 		StartTime:        exam.StartTime,
 		EndTime:          exam.EndTime,
 		RemainingSeconds: remainingSeconds,
+		ExamMode:         models.SafeExamMode(exam.ExamMode),
 		ShuffleQuestions: exam.ShuffleQuestions,
+		ShuffleOptions:   exam.ShuffleOptions,
 		SavedAnswers:     savedAnswers,
 	}, nil
 }
@@ -655,15 +684,36 @@ func (s *examTakingService) GetResult(ctx context.Context, studentID, attemptID 
 		return nil, ErrExamNotSubmitted
 	}
 
-	hasActiveExtended, extErr := s.examRepo.HasActiveExtendedAttempt(ctx, exam.ID, now)
-	if extErr != nil {
-		return nil, fmt.Errorf("failed to check active extended attempts: %w", extErr)
+	var showCorrectAnswers bool
+	if models.SafeExamMode(exam.ExamMode) == models.ExamModePractice {
+		// Practice exams reveal answers & explanations immediately after submission for self-study.
+		showCorrectAnswers = true
+	} else {
+		hasActiveExtended, extErr := s.examRepo.HasActiveExtendedAttempt(ctx, exam.ID, now)
+		if extErr != nil {
+			return nil, fmt.Errorf("failed to check active extended attempts: %w", extErr)
+		}
+		showCorrectAnswers = now.After(exam.EndTime) && !hasActiveExtended
 	}
-	showCorrectAnswers := now.After(exam.EndTime) && !hasActiveExtended
 
 	questions, err := s.examRepo.GetQuestionsByExamID(ctx, attempt.ExamID)
 	if err != nil {
 		return nil, err
+	}
+	if assignedIDs := models.ParseAssignedQuestionIDs(attempt.AssignedQuestionIDs); len(assignedIDs) > 0 {
+		byID := make(map[uint]models.Question, len(questions))
+		for _, q := range questions {
+			byID[q.ID] = q
+		}
+		subset := make([]models.Question, 0, len(assignedIDs))
+		for _, qid := range assignedIDs {
+			if q, ok := byID[qid]; ok {
+				subset = append(subset, q)
+			}
+		}
+		if len(subset) > 0 {
+			questions = subset
+		}
 	}
 
 	savedAnswers, err := s.examRepo.GetAttemptAnswers(ctx, attemptID)

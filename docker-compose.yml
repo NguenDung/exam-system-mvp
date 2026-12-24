@@ -22,6 +22,37 @@ services:
     networks:
       - exam_network
 
+  redis:
+    image: redis:7-alpine
+    container_name: exam_mvp_redis
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - exam_network
+
+  # Optional S3-compatible MinIO object storage (start with: docker compose --profile s3 up -d)
+  minio:
+    image: minio/minio:latest
+    container_name: exam_mvp_minio
+    profiles: ["s3"]
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin123}
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    networks:
+      - exam_network
+
   backend:
     build:
       context: ./backend
@@ -30,6 +61,8 @@ services:
     restart: unless-stopped
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     environment:
       APP_ENV: ${APP_ENV:-production}
@@ -57,6 +90,14 @@ services:
       LOG_MAX_BACKUPS: "5"
       LOG_MAX_AGE_DAYS: ${LOG_MAX_AGE_DAYS:-14}
       LOG_TO_STDOUT: ${LOG_TO_STDOUT:-false}
+      REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET: ${S3_BUCKET:-cuni-exam-uploads}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      METRICS_ENABLED: ${METRICS_ENABLED:-true}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
       UPLOAD_DIR: uploads
       PUBLIC_SHARE_URL_FILE: /app/share/public_url.txt
     volumes:
@@ -128,4 +169,6 @@ volumes:
   postgres_data:
     driver: local
   tunnel_share:
+    driver: local
+  minio_data:
     driver: local

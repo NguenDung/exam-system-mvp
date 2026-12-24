@@ -911,6 +911,56 @@ func seedV18RichDataset(
 	// Mark CLD-DONE and SOC-LIVE as same-faculty shared (Khoa CNTT -> 6 shared exams total).
 	_ = db.Model(&Exam{}).Where("exam_code IN ?", []string{"CLD-DONE", "SOC-LIVE"}).Update("is_shared", true).Error
 
+	// Enable v2.0.0 showcase flags: LLM-PUBLIC as unlimited Practice mode with shuffled options,
+	// and CLD-LIVE with shuffled A/B/C/D options so QA can test both modes immediately!
+	_ = db.Model(&Exam{}).Where("exam_code = ?", "LLM-PUBLIC").Updates(map[string]interface{}{
+		"exam_mode":       ExamModePractice,
+		"max_attempts":    0,
+		"shuffle_options": true,
+	}).Error
+	_ = db.Model(&Exam{}).Where("exam_code = ?", "CLD-LIVE").Update("shuffle_options", true).Error
+
+	// Seed normalized CMC University Departments & Semesters catalog and bind active classrooms to HK1 2026-2027.
+	deptSpecs := []Department{
+		{Code: "FIT", Name: "Khoa Công nghệ thông tin", Description: "CNTT (ICT), Khoa học máy tính, An toàn thông tin & Kỹ thuật phần mềm", IsActive: true},
+		{Code: "FAI", Name: "Khoa Trí tuệ nhân tạo & Khoa học dữ liệu", Description: "Trí tuệ nhân tạo, Học máy, Khoa học dữ liệu & RAG", IsActive: true},
+		{Code: "FME", Name: "Khoa Vi điện tử & Viễn thông", Description: "Thiết kế vi mạch, Hệ thống nhúng, Hệ điều hành & IoT", IsActive: true},
+		{Code: "FDE", Name: "Khoa Kinh tế số & TMĐT", Description: "Thương mại điện tử, Phân tích dữ liệu kinh doanh & BI", IsActive: true},
+		{Code: "FFL", Name: "Khoa Ngoại ngữ & Kỹ năng số", Description: "Tiếng Anh CNTT, Nhật ngữ công nghệ & Kỹ năng học thuật", IsActive: true},
+	}
+	for _, d := range deptSpecs {
+		var c int64
+		if err := db.Model(&Department{}).Where("code = ?", d.Code).Count(&c).Error; err == nil && c == 0 {
+			_ = db.Create(&d).Error
+		}
+	}
+
+	semStartPrev := now.AddDate(0, -6, 0)
+	semEndPrev := now.AddDate(0, -2, 0)
+	semStartCur := now.AddDate(0, -1, 0)
+	semEndCur := now.AddDate(0, 3, 0)
+	semStartNext := now.AddDate(0, 4, 0)
+	semEndNext := now.AddDate(0, 8, 0)
+	semSpecs := []Semester{
+		{Code: "2025-HK2", Name: "Học kỳ 2 năm học 2025-2026", StartDate: &semStartPrev, EndDate: &semEndPrev, IsCurrent: false, IsArchived: true},
+		{Code: "2026-HK1", Name: "Học kỳ 1 năm học 2026-2027", StartDate: &semStartCur, EndDate: &semEndCur, IsCurrent: true, IsArchived: false},
+		{Code: "2026-HK2", Name: "Học kỳ 2 năm học 2026-2027", StartDate: &semStartNext, EndDate: &semEndNext, IsCurrent: false, IsArchived: false},
+	}
+	var currentSem Semester
+	for _, s := range semSpecs {
+		var existing Semester
+		if err := db.Where("code = ?", s.Code).First(&existing).Error; err != nil {
+			_ = db.Create(&s).Error
+			existing = s
+		}
+		if existing.IsCurrent {
+			currentSem = existing
+		}
+	}
+	if currentSem.ID > 0 {
+		_ = db.Model(&Classroom{}).Where("semester_id IS NULL").Update("semester_id", currentSem.ID).Error
+	}
+
 	// 5. Add 30 rich Question Bank Items (+30 -> 145 total, +6 shared Khoa CNTT -> 18 shared total).
 	v18BankItems := []QuestionBankItem{
 		// --- GV001 (Cloud & DevOps / Architecture — 12 items, 4 shared) ---

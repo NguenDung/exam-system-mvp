@@ -64,6 +64,21 @@ func TestSeedDataAndDemoShowcaseIdempotent(t *testing.T) {
 	assertCount(&Notification{}, 80, "showcase notifications")
 	assertCount(&AuditLog{}, 60, "showcase audit_logs")
 	assertCount(&UploadedFile{}, 8, "showcase uploaded_files")
+	assertCount(&Department{}, 5, "showcase departments")
+	assertCount(&Semester{}, 3, "showcase semesters")
+
+	var migCount int64
+	db.Model(&SchemaMigration{}).Count(&migCount)
+	if migCount < 2 {
+		t.Fatalf("expected >= 2 applied schema_migrations, got %d", migCount)
+	}
+	var practiceExam Exam
+	if err := db.Where("exam_code = ?", "LLM-PUBLIC").First(&practiceExam).Error; err != nil {
+		t.Fatalf("expected LLM-PUBLIC exam: %v", err)
+	}
+	if practiceExam.ExamMode != ExamModePractice || !practiceExam.ShuffleOptions {
+		t.Fatalf("expected LLM-PUBLIC to be practice + shuffle_options=true, got mode=%q shuffle=%v", practiceExam.ExamMode, practiceExam.ShuffleOptions)
+	}
 
 	// Verify role split (8 teachers + 23 students), approval queues, locks, passwords, and fixed-order exams.
 	var teacherCount, studentCount, pendingMembers, lockedClasses, passwordExams, fixedOrderExams, fileAnns int64

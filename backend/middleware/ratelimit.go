@@ -70,6 +70,10 @@ func (rl *ipRateLimiter) cleanupLocked(cutoff time.Time) {
 }
 
 func (rl *ipRateLimiter) allow(key string) bool {
+	if allowed, ok := allowViaRedis(key, rl.limit, rl.window); ok {
+		return allowed
+	}
+
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 

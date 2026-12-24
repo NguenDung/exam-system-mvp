@@ -2012,19 +2012,32 @@ func (r *gormExamRepository) StartAttemptAtomic(
 			}
 		}
 
-		// Look up any existing attempt BEFORE enforcing exam.EndTime so students whose time
+		// Look up latest attempt BEFORE enforcing exam.EndTime so students whose time
 		// was extended past exam.EndTime (extra_minutes > 0) can still resume after a refresh.
-		err := tx.Where("exam_id = ? AND user_id = ?", examID, studentID).First(&attempt).Error
+		nextAttemptNumber := 1
+		err := tx.Where("exam_id = ? AND user_id = ?", examID, studentID).
+			Order("attempt_number DESC, id DESC").
+			First(&attempt).Error
 		if err == nil {
-			if attempt.Status == "in_progress" && now.After(exam.EndTime) {
-				deadline := computeAttemptDeadline(attempt, exam)
-				if !now.Before(deadline) {
-					return nil
+			if attempt.Status == "in_progress" {
+				if now.After(exam.EndTime) {
+					deadline := computeAttemptDeadline(attempt, exam)
+					if !now.Before(deadline) {
+						return nil
+					}
 				}
+				return nil
 			}
-			return nil
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			// Completed attempt exists: official exams allow only 1 attempt; practice exams may allow retakes.
+			if models.SafeExamMode(exam.ExamMode) != models.ExamModePractice {
+				return nil
+			}
+			if exam.MaxAttempts > 0 && attempt.AttemptNumber >= exam.MaxAttempts {
+				return nil
+			}
+			nextAttemptNumber = attempt.AttemptNumber + 1
+			attempt = models.ExamAttempt{}
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
 
@@ -2044,22 +2057,52 @@ func (r *gormExamRepository) StartAttemptAtomic(
 			}
 		}
 
+		// Per-student dynamic variant: draw a deterministic/unique subset of question IDs when DynamicQuestionCount > 0.
+		assignedIDsStr := ""
+		if exam.DynamicQuestionCount > 0 {
+			var allQIDs []uint
+			if err := tx.Model(&models.Question{}).
+				Where("exam_id = ?", examID).
+				Order("sort_order ASC, id ASC").
+				Pluck("id", &allQIDs).Error; err != nil {
+				return err
+			}
+			if len(allQIDs) > 0 && exam.DynamicQuestionCount < len(allQIDs) {
+				seed := int64(examID)*1000003 ^ int64(studentID)*9176 ^ int64(nextAttemptNumber)*31337 ^ now.UnixNano()
+				rng := rand.New(rand.NewSource(seed))
+				rng.Shuffle(len(allQIDs), func(i, j int) {
+					allQIDs[i], allQIDs[j] = allQIDs[j], allQIDs[i]
+				})
+				assignedIDsStr = models.FormatAssignedQuestionIDs(allQIDs[:exam.DynamicQuestionCount])
+			}
+		}
+
 		newAttempt := models.ExamAttempt{
-			ExamID:         examID,
-			UserID:         studentID,
-			Status:         "in_progress",
-			StartedAt:      now,
-			ViolationCount: 0,
+			ExamID:              examID,
+			UserID:              studentID,
+			AttemptNumber:       nextAttemptNumber,
+			AssignedQuestionIDs: assignedIDsStr,
+			Status:              "in_progress",
+			StartedAt:           now,
+			ViolationCount:      0,
 		}
 		res := tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "exam_id"}, {Name: "user_id"}},
+			Columns:   []clause.Column{{Name: "exam_id"}, {Name: "user_id"}, {Name: "attempt_number"}},
 			DoNothing: true,
 		}).Create(&newAttempt)
 		if res.Error != nil {
+			// Handle concurrent duplicate in_progress from partial unique index cleanly.
+			if isUniqueError(res.Error) {
+				if fErr := tx.Where("exam_id = ? AND user_id = ?", examID, studentID).
+					Order("attempt_number DESC, id DESC").
+					First(&attempt).Error; fErr == nil {
+					return nil
+				}
+			}
 			return res.Error
 		}
 		if res.RowsAffected == 0 {
-			if err := tx.Where("exam_id = ? AND user_id = ?", examID, studentID).First(&attempt).Error; err != nil {
+			if err := tx.Where("exam_id = ? AND user_id = ? AND attempt_number = ?", examID, studentID, nextAttemptNumber).First(&attempt).Error; err != nil {
 				return err
 			}
 			return nil
@@ -2085,7 +2128,10 @@ func (r *gormExamRepository) FindAttemptByID(ctx context.Context, id uint) (*mod
 
 func (r *gormExamRepository) FindAttemptByExamAndUser(ctx context.Context, examID, userID uint) (*models.ExamAttempt, error) {
 	var attempt models.ExamAttempt
-	if err := r.db.WithContext(ctx).Where("exam_id = ? AND user_id = ?", examID, userID).First(&attempt).Error; err != nil {
+	if err := r.db.WithContext(ctx).
+		Where("exam_id = ? AND user_id = ?", examID, userID).
+		Order("attempt_number DESC, id DESC").
+		First(&attempt).Error; err != nil {
 		return nil, err
 	}
 	return &attempt, nil
@@ -2100,6 +2146,7 @@ func (r *gormExamRepository) FindAttemptsByExamIDsAndUser(ctx context.Context, e
 	var attempts []models.ExamAttempt
 	if err := r.db.WithContext(ctx).
 		Where("user_id = ? AND exam_id IN ?", userID, uniqueIDs).
+		Order("attempt_number ASC, id ASC").
 		Find(&attempts).Error; err != nil {
 		return nil, err
 	}
@@ -2780,6 +2827,22 @@ func gradeClaimedAttemptInTx(tx *gorm.DB, attempt *models.ExamAttempt, now time.
 		Order("sort_order ASC, id ASC").
 		Find(&questions).Error; err != nil {
 		return err
+	}
+
+	if assignedIDs := models.ParseAssignedQuestionIDs(attempt.AssignedQuestionIDs); len(assignedIDs) > 0 {
+		byID := make(map[uint]models.Question, len(questions))
+		for _, q := range questions {
+			byID[q.ID] = q
+		}
+		subset := make([]models.Question, 0, len(assignedIDs))
+		for _, qid := range assignedIDs {
+			if q, ok := byID[qid]; ok {
+				subset = append(subset, q)
+			}
+		}
+		if len(subset) > 0 {
+			questions = subset
+		}
 	}
 
 	var savedAnswers []models.AttemptAnswer

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { AUTH_NOTICE_KEY } from '../api/axios';
+import { API_BASE_URL, AUTH_NOTICE_KEY } from '../api/axios';
 import { authAPI } from '../api/endpoints';
 import { useAuth } from '../contexts/useAuth';
 import { useLanguage } from '../contexts/useLanguage';
@@ -92,13 +92,114 @@ export default function LoginPage() {
   const [mapOpen, setMapOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [sessionNotice] = useState(consumeInitialSessionNotice);
+  const [sessionNotice, setSessionNotice] = useState(consumeInitialSessionNotice);
+  const [ssoProviders, setSsoProviders] = useState([]);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotStep, setForgotStep] = useState(1);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotCode, setForgotCode] = useState('');
+  const [forgotNewPwd, setForgotNewPwd] = useState('');
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotError, setForgotError] = useState('');
+  const [forgotSuccess, setForgotSuccess] = useState('');
   const { login } = useAuth();
   const { lang, tr } = useLanguage();
   const { activeTheme } = useFestive();
   const seasonMeta = getSeasonMeta(activeTheme);
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(async () => {
+      try {
+        const res = await authAPI.getSSOProviders();
+        if (active && Array.isArray(res.data?.providers)) {
+          setSsoProviders(res.data.providers.filter((p) => p.enabled));
+        }
+      } catch {
+        // Optional SSO discovery failure should not block standard login
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      const ssoCode = params.get('sso_code');
+      const ssoErr = params.get('sso_error');
+      if (ssoErr && active) {
+        setError(decodeURIComponent(ssoErr));
+        window.history.replaceState({}, '', '/login');
+        return;
+      }
+      if (ssoCode && active) {
+        setLoading(true);
+        try {
+          const { data } = await authAPI.exchangeSSOCode(ssoCode);
+          if (!active) return;
+          window.history.replaceState({}, '', '/login');
+          login(data.token, data.user);
+          navigate(data.user.role === 'teacher' ? '/teacher' : '/student', { replace: true });
+        } catch (err) {
+          if (active) {
+            setError(err?.response?.data?.error || 'SSO authentication failed.');
+            window.history.replaceState({}, '', '/login');
+          }
+        } finally {
+          if (active) setLoading(false);
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [login, navigate]);
+
+  const handleRequestOTP = async (e) => {
+    e.preventDefault();
+    setForgotLoading(true);
+    setForgotError('');
+    setForgotSuccess('');
+    try {
+      const res = await authAPI.forgotPassword({ email: forgotEmail.trim() });
+      setForgotSuccess(
+        res.data?.message ||
+          tr('Đã gửi mã OTP 6 chữ số tới email của bạn.', 'A 6-digit OTP has been sent to your email.')
+      );
+      setForgotStep(2);
+    } catch (err) {
+      setForgotError(
+        err?.response?.data?.error || tr('Không thể gửi mã OTP.', 'Failed to send OTP code.')
+      );
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
+  const handleConfirmReset = async (e) => {
+    e.preventDefault();
+    setForgotLoading(true);
+    setForgotError('');
+    try {
+      const res = await authAPI.resetPassword({
+        email: forgotEmail.trim(),
+        code: forgotCode.trim(),
+        new_password: forgotNewPwd,
+      });
+      setSessionNotice(
+        res.data?.message ||
+          tr('Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.', 'Password reset succeeded. Please sign in.')
+      );
+      setForm((f) => ({ ...f, email: forgotEmail.trim(), password: '' }));
+      setForgotOpen(false);
+      setForgotStep(1);
+      setForgotCode('');
+      setForgotNewPwd('');
+    } catch (err) {
+      setForgotError(
+        err?.response?.data?.error || tr('Mã OTP không hợp lệ hoặc đã hết hạn.', 'Invalid or expired OTP code.')
+      );
+    } finally {
+      setForgotLoading(false);
+    }
+  };
 
   const { loginSteps, trustBadges } = getCmcUniversityData(lang);
   const newsSlides = getCmcNewsSlides(lang);
@@ -788,7 +889,50 @@ export default function LoginPage() {
                   {loading ? <Spinner size="sm" /> : null}
                   <span>{loading ? tr('Đang xác thực...', 'Signing in...') : tr('Đăng nhập', 'Sign In')}</span>
                 </button>
+
+                <div className="flex items-center justify-between pt-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotEmail(form.email || '');
+                      setForgotStep(1);
+                      setForgotError('');
+                      setForgotSuccess('');
+                      setForgotOpen(true);
+                    }}
+                    className="font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline"
+                  >
+                    {tr('Quên mật khẩu? (OTP Email)', 'Forgot password? (Email OTP)')}
+                  </button>
+                  <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                    {tr('Phiên bảo mật HttpOnly', 'HttpOnly session')}
+                  </span>
+                </div>
               </form>
+
+              {ssoProviders.length > 0 && (
+                <div className="mt-3.5 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <div className="h-px flex-1 bg-slate-200 dark:bg-[#1B3154]" />
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      {tr('Hoặc đăng nhập SSO Trường', 'Or University SSO')}
+                    </span>
+                    <div className="h-px flex-1 bg-slate-200 dark:bg-[#1B3154]" />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {ssoProviders.map((prov) => (
+                      <a
+                        key={prov.id}
+                        href={`${API_BASE_URL}/auth/sso/${prov.id}/login`}
+                        className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#24436F] bg-slate-50 dark:bg-[#0E1E38] hover:bg-[#EBF5FF] dark:hover:bg-[#132B52] text-xs font-bold text-slate-700 dark:text-slate-100 transition-colors"
+                      >
+                        <span>{prov.id === 'google' ? 'G' : '⊞'}</span>
+                        <span>{prov.name}</span>
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Divider */}
               <div className="my-4 flex items-center gap-3">
@@ -927,6 +1071,111 @@ export default function LoginPage() {
       </div>
 
       <CmcCampusMapModal open={mapOpen} onClose={() => setMapOpen(false)} />
+
+      {forgotOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0B1628] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#1E3A63] shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-[#182A46]">
+              <div>
+                <h3 className="text-base font-extrabold text-[#123A97] dark:text-[#7CD4FF]">
+                  {tr('Khôi phục mật khẩu bằng mã OTP', 'Reset Password via Email OTP')}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {forgotStep === 1
+                    ? tr('Bước 1/2: Nhập email tài khoản đã đăng ký', 'Step 1/2: Enter your registered email')
+                    : tr('Bước 2/2: Nhập mã OTP 6 số và mật khẩu mới', 'Step 2/2: Enter 6-digit OTP and new password')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setForgotOpen(false)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none"
+              >
+                &times;
+              </button>
+            </div>
+
+            {forgotStep === 1 ? (
+              <form onSubmit={handleRequestOTP} className="p-5 space-y-4">
+                <div>
+                  <label className="label">{tr('Email tài khoản *', 'Account Email *')}</label>
+                  <input
+                    type="email"
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="student@test.com"
+                    className="input"
+                    required
+                  />
+                </div>
+                {forgotError && (
+                  <p className="text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 p-2.5 rounded-lg border border-rose-200 dark:border-rose-800">
+                    {forgotError}
+                  </p>
+                )}
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setForgotOpen(false)} className="btn-secondary text-xs">
+                    {tr('Hủy', 'Cancel')}
+                  </button>
+                  <button type="submit" disabled={forgotLoading} className="btn-primary text-xs">
+                    {forgotLoading ? tr('Đang gửi...', 'Sending...') : tr('Gửi mã OTP →', 'Send OTP →')}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleConfirmReset} className="p-5 space-y-3.5">
+                {forgotSuccess && (
+                  <p className="text-xs text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 p-2.5 rounded-lg border border-emerald-200 dark:border-emerald-800">
+                    {forgotSuccess}
+                  </p>
+                )}
+                <div>
+                  <label className="label">{tr('Mã OTP 6 chữ số *', '6-Digit OTP Code *')}</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={forgotCode}
+                    onChange={(e) => setForgotCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="123456"
+                    className="input font-mono tracking-[0.35em] text-center text-base font-bold"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="label">{tr('Mật khẩu mới (tối thiểu 6 ký tự) *', 'New Password (min 6 chars) *')}</label>
+                  <input
+                    type="password"
+                    minLength={6}
+                    value={forgotNewPwd}
+                    onChange={(e) => setForgotNewPwd(e.target.value)}
+                    placeholder="••••••••"
+                    className="input"
+                    required
+                  />
+                </div>
+                {forgotError && (
+                  <p className="text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 p-2.5 rounded-lg border border-rose-200 dark:border-rose-800">
+                    {forgotError}
+                  </p>
+                )}
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setForgotStep(1)}
+                    className="text-xs font-semibold text-slate-500 hover:underline"
+                  >
+                    &larr; {tr('Đổi email', 'Change email')}
+                  </button>
+                  <button type="submit" disabled={forgotLoading} className="btn-primary text-xs">
+                    {forgotLoading ? tr('Đang xác nhận...', 'Verifying...') : tr('Xác nhận đổi mật khẩu', 'Confirm Reset')}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

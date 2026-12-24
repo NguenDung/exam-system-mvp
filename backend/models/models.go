@@ -1,6 +1,8 @@
 package models
 
 import (
+	"math/rand"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,7 +33,84 @@ const (
 
 	MediaTypeImage = "image"
 	MediaTypeAudio = "audio"
+
+	ExamModeOfficial = "official"
+	ExamModePractice = "practice"
 )
+
+// NormalizeExamMode returns canonical exam mode ('official' | 'practice').
+func NormalizeExamMode(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", ExamModeOfficial:
+		return ExamModeOfficial, true
+	case ExamModePractice:
+		return ExamModePractice, true
+	default:
+		return "", false
+	}
+}
+
+// SafeExamMode returns a valid canonical exam mode, defaulting unknown/empty to 'official'.
+func SafeExamMode(raw string) string {
+	if norm, ok := NormalizeExamMode(raw); ok {
+		return norm
+	}
+	return ExamModeOfficial
+}
+
+// DeterministicOptionOrder returns a deterministic permutation of ["A","B","C","D"] for a
+// specific (attemptID, questionID) pair when shuffle is enabled on single/multiple questions.
+// True/False questions keep their natural A/B order.
+func DeterministicOptionOrder(attemptID, questionID uint, qType string, shuffle bool) []string {
+	if !shuffle || SafeQuestionType(qType) == QuestionTypeTrueFalse || attemptID == 0 || questionID == 0 {
+		return nil
+	}
+	order := []string{"A", "B", "C", "D"}
+	seed := int64(attemptID)*1000003 ^ int64(questionID)*9176 ^ 0x5f3759df
+	r := rand.New(rand.NewSource(seed))
+	r.Shuffle(len(order), func(i, j int) {
+		order[i], order[j] = order[j], order[i]
+	})
+	return order
+}
+
+// FormatAssignedQuestionIDs serializes an ordered slice of question IDs as comma-separated text.
+func FormatAssignedQuestionIDs(ids []uint) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id > 0 {
+			parts = append(parts, strconv.FormatUint(uint64(id), 10))
+		}
+	}
+	return strings.Join(parts, ",")
+}
+
+// ParseAssignedQuestionIDs parses comma-separated question IDs stored on ExamAttempt.
+func ParseAssignedQuestionIDs(raw string) []uint {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	parts := strings.Split(trimmed, ",")
+	out := make([]uint, 0, len(parts))
+	seen := make(map[uint]struct{}, len(parts))
+	for _, p := range parts {
+		v, err := strconv.ParseUint(strings.TrimSpace(p), 10, 64)
+		if err != nil || v == 0 {
+			continue
+		}
+		uid := uint(v)
+		if _, dup := seen[uid]; dup {
+			continue
+		}
+		seen[uid] = struct{}{}
+		out = append(out, uid)
+	}
+	return out
+}
 
 // NormalizeQuestionType returns canonical question type ('single' | 'multiple' | 'true_false').
 func NormalizeQuestionType(raw string) (string, bool) {
@@ -191,6 +270,8 @@ type User struct {
 	StudentCode        string         `gorm:"size:50;index" json:"student_code"`
 	ActiveSessionID    string         `gorm:"size:64;default:''" json:"-"`
 	TokenVersion       uint           `gorm:"not null;default:1" json:"-"`
+	MustChangePassword bool           `gorm:"not null;default:false" json:"must_change_password"`
+	AuthProvider       string         `gorm:"size:32;default:'local'" json:"auth_provider,omitempty"`
 	CreatedByTeacherID *uint          `gorm:"index" json:"-"`
 	CreatedAt          time.Time      `json:"created_at"`
 	UpdatedAt          time.Time      `json:"updated_at"`
@@ -211,9 +292,13 @@ type Exam struct {
 	StartTime   time.Time      `json:"start_time"`
 	EndTime     time.Time      `json:"end_time"`
 	PublishedAt      *time.Time     `json:"published_at"`
-	Status           string         `gorm:"not null;default:'draft';size:20" json:"status"`
-	ShuffleQuestions bool           `gorm:"not null;default:true" json:"shuffle_questions"`
-	IsShared         bool           `gorm:"not null;default:false;index" json:"is_shared"`
+	Status               string         `gorm:"not null;default:'draft';size:20" json:"status"`
+	ExamMode             string         `gorm:"not null;default:'official';size:20;index" json:"exam_mode"`
+	MaxAttempts          int            `gorm:"not null;default:1" json:"max_attempts"`
+	ShuffleQuestions     bool           `gorm:"not null;default:true" json:"shuffle_questions"`
+	ShuffleOptions       bool           `gorm:"not null;default:false" json:"shuffle_options"`
+	DynamicQuestionCount int            `gorm:"not null;default:0" json:"dynamic_question_count"`
+	IsShared             bool           `gorm:"not null;default:false;index" json:"is_shared"`
 	AccessPassword   string         `gorm:"size:100;default:''" json:"-"`
 	RequiresPassword bool           `gorm:"-" json:"requires_password"`
 	RoomPassword     string         `gorm:"-" json:"access_password,omitempty"`
@@ -318,18 +403,19 @@ type QuestionBankItem struct {
 }
 
 type QuestionSafe struct {
-	ID           uint    `json:"id"`
-	ExamID       uint    `json:"exam_id"`
-	SortOrder    int     `json:"sort_order"`
-	QuestionType string  `json:"question_type"`
-	Prompt       string  `json:"prompt"`
-	OptionA      string  `json:"option_a"`
-	OptionB      string  `json:"option_b"`
-	OptionC      string  `json:"option_c"`
-	OptionD      string  `json:"option_d"`
-	MediaURL     string  `json:"media_url,omitempty"`
-	MediaType    string  `json:"media_type,omitempty"`
-	Points       float64 `json:"points"`
+	ID           uint     `json:"id"`
+	ExamID       uint     `json:"exam_id"`
+	SortOrder    int      `json:"sort_order"`
+	QuestionType string   `json:"question_type"`
+	Prompt       string   `json:"prompt"`
+	OptionA      string   `json:"option_a"`
+	OptionB      string   `json:"option_b"`
+	OptionC      string   `json:"option_c"`
+	OptionD      string   `json:"option_d"`
+	OptionOrder  []string `json:"option_order,omitempty"`
+	MediaURL     string   `json:"media_url,omitempty"`
+	MediaType    string   `json:"media_type,omitempty"`
+	Points       float64  `json:"points"`
 }
 
 func ToQuestionSafe(q Question) QuestionSafe {
@@ -354,10 +440,12 @@ func ToQuestionSafe(q Question) QuestionSafe {
 }
 
 type ExamAttempt struct {
-	ID             uint       `gorm:"primaryKey;autoIncrement" json:"id"`
-	ExamID         uint       `gorm:"not null;index" json:"exam_id"`
-	UserID         uint       `gorm:"not null;index" json:"user_id"`
-	Status         string     `gorm:"not null;default:'in_progress';size:20;index" json:"status"`
+	ID                  uint       `gorm:"primaryKey;autoIncrement" json:"id"`
+	ExamID              uint       `gorm:"not null;index" json:"exam_id"`
+	UserID              uint       `gorm:"not null;index" json:"user_id"`
+	AttemptNumber       int        `gorm:"not null;default:1" json:"attempt_number"`
+	AssignedQuestionIDs string     `gorm:"type:text;default:''" json:"-"`
+	Status              string     `gorm:"not null;default:'in_progress';size:20;index" json:"status"`
 	Score          float64    `gorm:"not null;default:0;type:decimal(8,2)" json:"score"`
 	TeacherNote    string     `gorm:"type:text" json:"teacher_note"`
 	ViolationCount int        `gorm:"not null;default:0" json:"violation_count"`
@@ -438,13 +526,16 @@ type Classroom struct {
 	InviteToken        string         `gorm:"size:36;default:''" json:"invite_token"`
 	Description        string         `gorm:"type:text" json:"description"`
 	TeacherID          uint           `gorm:"not null;index" json:"teacher_id"`
+	SemesterID         *uint          `gorm:"index" json:"semester_id,omitempty"`
 	IsEnrollmentLocked bool           `gorm:"not null;default:false" json:"is_enrollment_locked"`
 	RequireApproval    bool           `gorm:"not null;default:false" json:"require_approval"`
+	IsArchived         bool           `gorm:"not null;default:false;index" json:"is_archived"`
 	CreatedAt          time.Time      `json:"created_at"`
 	UpdatedAt          time.Time      `json:"updated_at"`
 	DeletedAt          gorm.DeletedAt `gorm:"index" json:"-"`
 
 	Teacher       User                `gorm:"foreignKey:TeacherID" json:"teacher,omitempty"`
+	Semester      *Semester           `gorm:"foreignKey:SemesterID" json:"semester,omitempty"`
 	Members       []ClassroomMember   `gorm:"foreignKey:ClassroomID;constraint:OnDelete:CASCADE" json:"members,omitempty"`
 	Exams         []Exam              `gorm:"foreignKey:ClassroomID" json:"exams,omitempty"`
 	Announcements []ClassAnnouncement `gorm:"foreignKey:ClassroomID;constraint:OnDelete:CASCADE" json:"announcements,omitempty"`
@@ -495,4 +586,62 @@ type UploadedFile struct {
 	OriginalName string    `gorm:"size:255" json:"original_name"`
 	Size         int64     `gorm:"not null;default:0" json:"size"`
 	CreatedAt    time.Time `json:"created_at"`
+}
+
+// Department stores normalized university faculties/departments managed by Admins.
+type Department struct {
+	ID          uint      `gorm:"primaryKey;autoIncrement" json:"id"`
+	Code        string    `gorm:"uniqueIndex;not null;size:32" json:"code"`
+	Name        string    `gorm:"uniqueIndex;not null;size:255" json:"name"`
+	Description string    `gorm:"type:text;default:''" json:"description"`
+	IsActive    bool      `gorm:"not null;default:true;index" json:"is_active"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// Semester stores academic terms so classrooms can be grouped and archived cleanly across semesters.
+type Semester struct {
+	ID         uint       `gorm:"primaryKey;autoIncrement" json:"id"`
+	Code       string     `gorm:"uniqueIndex;not null;size:32" json:"code"`
+	Name       string     `gorm:"not null;size:255" json:"name"`
+	StartDate  *time.Time `json:"start_date,omitempty"`
+	EndDate    *time.Time `json:"end_date,omitempty"`
+	IsCurrent  bool       `gorm:"not null;default:false;index" json:"is_current"`
+	IsArchived bool       `gorm:"not null;default:false;index" json:"is_archived"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+// PasswordResetToken stores hashed one-time verification codes for self-service forgot-password flows.
+type PasswordResetToken struct {
+	ID        uint       `gorm:"primaryKey;autoIncrement" json:"id"`
+	UserID    uint       `gorm:"not null;index" json:"user_id"`
+	CodeHash  string     `gorm:"not null;size:255" json:"-"`
+	ExpiresAt time.Time  `gorm:"not null;index" json:"expires_at"`
+	UsedAt    *time.Time `json:"used_at,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+
+	User User `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE" json:"-"`
+}
+
+// RefreshToken stores SHA-256 hashed rotating refresh tokens bound to HttpOnly cookies and active sessions.
+type RefreshToken struct {
+	ID        uint       `gorm:"primaryKey;autoIncrement" json:"id"`
+	UserID    uint       `gorm:"not null;index" json:"user_id"`
+	TokenHash string     `gorm:"uniqueIndex;not null;size:128" json:"-"`
+	SessionID string     `gorm:"not null;size:64;index" json:"-"`
+	ExpiresAt time.Time  `gorm:"not null;index" json:"expires_at"`
+	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+	ClientIP  string     `gorm:"size:64;default:''" json:"client_ip,omitempty"`
+	UserAgent string     `gorm:"size:255;default:''" json:"user_agent,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+
+	User User `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE" json:"-"`
+}
+
+// SchemaMigration tracks applied versioned SQL migrations in the schema_migrations ledger.
+type SchemaMigration struct {
+	Version   string    `gorm:"primaryKey;size:32" json:"version"`
+	Name      string    `gorm:"not null;size:255" json:"name"`
+	AppliedAt time.Time `gorm:"not null" json:"applied_at"`
 }

@@ -17,6 +17,8 @@ import PaginationBar from '../../components/PaginationBar';
 import ReuseQuestionsModal from '../../components/ReuseQuestionsModal';
 import CreateExamModal from '../../components/CreateExamModal';
 import BulkQuestionImportModal from '../../components/BulkQuestionImportModal';
+import ExcelImportModal from '../../components/ExcelImportModal';
+import RichQuestionText from '../../components/RichQuestionText';
 import TeacherAttemptDetailModal from '../../components/TeacherAttemptDetailModal';
 import QuestionMediaView from '../../components/QuestionMediaView';
 import QuestionMediaUploader from '../../components/QuestionMediaUploader';
@@ -416,7 +418,9 @@ function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savin
               </span>
             )}
           </div>
-          <p className="font-medium text-slate-900 dark:text-slate-100 mb-3 whitespace-pre-wrap">{q.prompt}</p>
+          <div className="font-medium text-slate-900 dark:text-slate-100 mb-3">
+            <RichQuestionText text={q.prompt} />
+          </div>
           {q.media_url && (
             <div className="mb-3">
               <QuestionMediaView mediaUrl={q.media_url} mediaType={q.media_type} compact />
@@ -441,7 +445,9 @@ function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savin
                   >
                     {opt}
                   </span>
-                  <span className="truncate">{q[`option_${opt.toLowerCase()}`]}</span>
+                  <span className="break-words flex-1">
+                    <RichQuestionText text={q[`option_${opt.toLowerCase()}`]} inline />
+                  </span>
                   {isCorrect && (
                     <span className="ml-auto text-xs text-emerald-700 dark:text-emerald-300 font-medium flex-shrink-0">
                       {tr('Đáp án đúng', 'Correct')}
@@ -453,7 +459,8 @@ function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savin
           </div>
           {q.explanation && (
             <div className="mt-2.5 px-3 py-2 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200">
-              <strong>{tr('Giải thích đáp án:', 'Explanation:')}</strong> {q.explanation}
+              <strong className="mr-1">{tr('Giải thích đáp án:', 'Explanation:')}</strong>
+              <RichQuestionText text={q.explanation} inline />
             </div>
           )}
           <div className="flex items-center gap-4 mt-3 text-xs text-slate-500">
@@ -655,6 +662,7 @@ export default function TeacherExamDetailPage() {
   const [editingQuestion, setEditingQuestion] = useState(null);
   const [editingQuestionSaving, setEditingQuestionSaving] = useState(false);
   const [showBulkModal, setShowBulkModal] = useState(false);
+  const [showExcelModal, setShowExcelModal] = useState(false);
   const [bulkImporting, setBulkImporting] = useState(false);
   const [showReuseModal, setShowReuseModal] = useState(false);
   const [showRandomDrawModal, setShowRandomDrawModal] = useState(false);
@@ -672,6 +680,7 @@ export default function TeacherExamDetailPage() {
   const [showAuditModal, setShowAuditModal] = useState(false);
   const [showReportPreview, setShowReportPreview] = useState(false);
   const [exportingCSV, setExportingCSV] = useState(false);
+  const [exportingXLSX, setExportingXLSX] = useState(false);
   const [nowMs, setNowMs] = useServerNow(5000);
 
   useEffect(() => {
@@ -907,6 +916,24 @@ export default function TeacherExamDetailPage() {
     }
   };
 
+  const handleExportXLSX = async () => {
+    setExportingXLSX(true);
+    try {
+      const response = await teacherAPI.exportResultsXLSX(id);
+      downloadBlob(
+        response.data,
+        `${isEn ? 'results' : 'bang-diem'}-${exam.exam_code || id}.xlsx`,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      showToast(tr('Đã tải xuống bảng điểm Excel (.xlsx) chuẩn CMC University', 'Downloaded formatted Excel (.xlsx) results'));
+    } catch (err) {
+      const message = await extractBlobError(err, tr('Lỗi khi xuất bảng điểm Excel (.xlsx)', 'Failed to export Excel (.xlsx) results'));
+      showToast(message, 'error');
+    } finally {
+      setExportingXLSX(false);
+    }
+  };
+
   if (loading) return <div className="flex justify-center py-20"><Spinner size="lg" /></div>;
   if (loadError) {
     return (
@@ -1016,6 +1043,11 @@ export default function TeacherExamDetailPage() {
               {isLiveNow && (
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap bg-[#EBF5FF] text-[#0055B8] dark:bg-[#0055B8]/30 dark:text-[#7CC9FF]">
                   {tr('Đang diễn ra', 'Live')}
+                </span>
+              )}
+              {exam.exam_mode === 'practice' && (
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300 border border-violet-200 dark:border-violet-800">
+                  {tr('Chế độ Luyện tập', 'Practice Mode')}
                 </span>
               )}
               {exam.requires_password && (
@@ -1303,6 +1335,24 @@ export default function TeacherExamDetailPage() {
                     : tr('Tắt (giữ nguyên thứ tự câu như khi soạn)', 'Disabled (fixed question order)')}
                 </dd>
               </div>
+              <div>
+                <dt className="text-slate-500">{tr('Chế độ thi & Xáo trộn đáp án', 'Exam Mode & Option Shuffling')}</dt>
+                <dd className="font-medium">
+                  {exam.exam_mode === 'practice'
+                    ? tr(
+                        `Luyện tập (${exam.max_attempts > 0 ? `tối đa ${exam.max_attempts} lượt` : 'không giới hạn lượt'})`,
+                        `Practice (${exam.max_attempts > 0 ? `max ${exam.max_attempts} tries` : 'unlimited tries'})`
+                      )
+                    : tr('Thi chính thức (1 lượt)', 'Official Exam (1 attempt)')}
+                  {' · '}
+                  {exam.shuffle_options
+                    ? tr('Đảo đáp án A/B/C/D', 'Shuffled A/B/C/D')
+                    : tr('Giữ thứ tự A/B/C/D', 'Fixed A/B/C/D')}
+                  {exam.dynamic_question_count > 0
+                    ? ` · ${tr(`Rút ${exam.dynamic_question_count} câu/thí sinh`, `Pool ${exam.dynamic_question_count} Qs/student`)}`
+                    : ''}
+                </dd>
+              </div>
               {exam.description && (
                 <div className="sm:col-span-2"><dt className="text-slate-500">{tr('Mô tả kỳ thi', 'Exam Description')}</dt><dd className="text-slate-800 whitespace-pre-wrap">{exam.description}</dd></div>
               )}
@@ -1372,6 +1422,13 @@ export default function TeacherExamDetailPage() {
                     className="btn-secondary btn-sm"
                   >
                     {tr('Dán nhanh nhiều câu', 'Bulk Paste')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowExcelModal(true)}
+                    className="btn-secondary btn-sm text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                  >
+                    {tr('Import Excel / CSV', 'Import Excel / CSV')}
                   </button>
                 </>
               )}
@@ -1613,6 +1670,13 @@ export default function TeacherExamDetailPage() {
                     className="btn-primary btn-sm"
                   >
                     {tr('Xem & Xuất biên bản A4', 'Preview & Export A4 Report')}
+                  </button>
+                  <button
+                    onClick={handleExportXLSX}
+                    disabled={exportingXLSX || allResults.length === 0}
+                    className="btn-secondary btn-sm text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                  >
+                    {exportingXLSX ? tr('Đang xuất .xlsx...', 'Exporting .xlsx...') : tr('Xuất Excel (.xlsx)', 'Export Excel (.xlsx)')}
                   </button>
                   <button
                     onClick={handleExportCSV}
@@ -2127,6 +2191,15 @@ export default function TeacherExamDetailPage() {
             'success'
           )
         }
+      />
+
+      <ExcelImportModal
+        isOpen={showExcelModal}
+        onClose={() => setShowExcelModal(false)}
+        mode="exam_questions"
+        targetId={id}
+        title={tr(`Import câu hỏi vào đề ${exam?.exam_code || ''}`, `Import Questions to Exam ${exam?.exam_code || ''}`)}
+        onImported={() => fetchData()}
       />
     </div>
   );

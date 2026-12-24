@@ -118,6 +118,10 @@ export default function CreateExamModal({
     classroom_id: defaultClassroomStr,
     access_password: '',
     shuffle_questions: initialSourceExam ? initialSourceExam.shuffle_questions !== false : true,
+    shuffle_options: initialSourceExam ? Boolean(initialSourceExam.shuffle_options) : false,
+    exam_mode: initialSourceExam?.exam_mode === 'practice' ? 'practice' : 'official',
+    max_attempts: initialSourceExam?.exam_mode === 'practice' ? (initialSourceExam?.max_attempts ?? 0) : 1,
+    dynamic_question_count: initialSourceExam?.dynamic_question_count || 0,
     is_shared: false,
   });
   const [loading, setLoading] = useState(false);
@@ -173,6 +177,10 @@ export default function CreateExamModal({
         end_time: prev.end_time,
         access_password: prev.access_password,
         shuffle_questions: prev.shuffle_questions,
+        shuffle_options: prev.shuffle_options,
+        exam_mode: prev.exam_mode,
+        max_attempts: prev.max_attempts,
+        dynamic_question_count: prev.dynamic_question_count,
         is_shared: prev.is_shared,
       }));
       autoFilledRef.current = null;
@@ -217,6 +225,10 @@ export default function CreateExamModal({
           : prev.end_time,
       access_password: prev.access_password,
       shuffle_questions: src.shuffle_questions !== false,
+      shuffle_options: Boolean(src.shuffle_options),
+      exam_mode: src.exam_mode === 'practice' ? 'practice' : 'official',
+      max_attempts: src.exam_mode === 'practice' ? (src.max_attempts ?? 0) : 1,
+      dynamic_question_count: src.dynamic_question_count || 0,
       is_shared: prev.is_shared,
     }));
     autoFilledRef.current = nextAuto;
@@ -276,6 +288,10 @@ export default function CreateExamModal({
             classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : null,
             access_password: form.access_password.trim(),
             shuffle_questions: Boolean(form.shuffle_questions),
+            shuffle_options: Boolean(form.shuffle_options),
+            exam_mode: form.exam_mode,
+            max_attempts: form.exam_mode === 'practice' ? Math.max(0, parseInt(form.max_attempts, 10) || 0) : 1,
+            dynamic_question_count: Math.max(0, parseInt(form.dynamic_question_count, 10) || 0),
             is_shared: Boolean(form.is_shared),
           };
           const { data } = await teacherAPI.createExam(payload);
@@ -296,6 +312,10 @@ export default function CreateExamModal({
           classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : 0,
           access_password: form.access_password.trim(),
           shuffle_questions: Boolean(form.shuffle_questions),
+          shuffle_options: Boolean(form.shuffle_options),
+          exam_mode: form.exam_mode,
+          max_attempts: form.exam_mode === 'practice' ? Math.max(0, parseInt(form.max_attempts, 10) || 0) : 1,
+          dynamic_question_count: Math.max(0, parseInt(form.dynamic_question_count, 10) || 0),
           is_shared: Boolean(form.is_shared),
         };
         const { data } = await teacherAPI.cloneExam(parseInt(sourceExamId, 10), clonePayload);
@@ -310,6 +330,10 @@ export default function CreateExamModal({
           classroom_id: form.classroom_id ? parseInt(form.classroom_id, 10) : null,
           access_password: form.access_password.trim(),
           shuffle_questions: Boolean(form.shuffle_questions),
+          shuffle_options: Boolean(form.shuffle_options),
+          exam_mode: form.exam_mode,
+          max_attempts: form.exam_mode === 'practice' ? Math.max(0, parseInt(form.max_attempts, 10) || 0) : 1,
+          dynamic_question_count: Math.max(0, parseInt(form.dynamic_question_count, 10) || 0),
           is_shared: Boolean(form.is_shared),
         };
         const { data } = await teacherAPI.createExam(payload);
@@ -661,6 +685,74 @@ export default function CreateExamModal({
             </p>
           </div>
 
+          {/* Exam Mode (Official vs Practice) + Dynamic Pool */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 p-3.5 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="label text-xs">{tr('Chế độ thi', 'Exam Mode')}</label>
+                <select
+                  name="exam_mode"
+                  value={form.exam_mode}
+                  onChange={(e) => {
+                    const nextMode = e.target.value;
+                    setForm((f) => ({
+                      ...f,
+                      exam_mode: nextMode,
+                      max_attempts: nextMode === 'practice' ? 0 : 1,
+                    }));
+                  }}
+                  className="input text-xs"
+                >
+                  <option value="official">{tr('Thi chính thức (1 lượt · khóa đáp án đến hết giờ)', 'Official Exam (1 try · answer key after close)')}</option>
+                  <option value="practice">{tr('Ôn tập / Luyện tập (nhiều lượt · xem đáp án ngay)', 'Practice Mode (multi-try · instant answer key)')}</option>
+                </select>
+              </div>
+              {form.exam_mode === 'practice' ? (
+                <div>
+                  <label className="label text-xs">{tr('Số lượt làm tối đa (0 = Không giới hạn)', 'Max Attempts (0 = Unlimited)')}</label>
+                  <input
+                    name="max_attempts"
+                    type="number"
+                    min="0"
+                    max="50"
+                    value={form.max_attempts}
+                    onChange={handleChange}
+                    className="input text-xs"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="label text-xs">{tr('Rút đề ngẫu nhiên mỗi SV (0 = Dùng hết)', 'Dynamic Pool per Student (0 = All)')}</label>
+                  <input
+                    name="dynamic_question_count"
+                    type="number"
+                    min="0"
+                    max="500"
+                    value={form.dynamic_question_count}
+                    onChange={handleChange}
+                    className="input text-xs"
+                    placeholder="0"
+                  />
+                </div>
+              )}
+            </div>
+            {form.exam_mode === 'practice' && (
+              <div>
+                <label className="label text-xs">{tr('Số câu rút ngẫu nhiên cho mỗi lượt (0 = Dùng toàn bộ câu trong đề)', 'Random questions per attempt (0 = Use all questions)')}</label>
+                <input
+                  name="dynamic_question_count"
+                  type="number"
+                  min="0"
+                  max="500"
+                  value={form.dynamic_question_count}
+                  onChange={handleChange}
+                  className="input text-xs"
+                  placeholder="0"
+                />
+              </div>
+            )}
+          </div>
+
           <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 cursor-pointer">
             <input
               type="checkbox"
@@ -676,6 +768,26 @@ export default function CreateExamModal({
                 {tr(
                   'Bật để giảm nguy cơ trao đổi bài. Tắt nếu đề có câu hỏi theo trình tự bài đọc/nghe cố định.',
                   'Enable to reduce answer sharing. Disable if questions follow a fixed reading/listening sequence.'
+                )}
+              </span>
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(form.shuffle_options)}
+              onChange={(e) => setForm((f) => ({ ...f, shuffle_options: e.target.checked }))}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+            />
+            <span className="text-xs leading-relaxed">
+              <strong className="block text-slate-900 dark:text-slate-100">
+                {tr('Xáo trộn thứ tự phương án A/B/C/D theo từng thí sinh', 'Shuffle answer choices A/B/C/D per student')}
+              </strong>
+              <span className="text-slate-500 dark:text-slate-400">
+                {tr(
+                  'Hệ thống tự đảo thứ tự hiển thị A/B/C/D trên máy chủ (câu Đúng/Sai vẫn giữ nguyên).',
+                  'Server deterministically permutes choice order per attempt while preserving exact grading.'
                 )}
               </span>
             </span>

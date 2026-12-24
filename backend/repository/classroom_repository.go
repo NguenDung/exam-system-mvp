@@ -74,7 +74,7 @@ func (r *gormClassroomRepository) FindByID(ctx context.Context, id uint) (*model
 
 func (r *gormClassroomRepository) FindByIDWithTeacher(ctx context.Context, id uint) (*models.Classroom, error) {
 	var class models.Classroom
-	if err := r.db.WithContext(ctx).Preload("Teacher").First(&class, id).Error; err != nil {
+	if err := r.db.WithContext(ctx).Preload("Teacher").Preload("Semester").First(&class, id).Error; err != nil {
 		return nil, err
 	}
 	return &class, nil
@@ -87,8 +87,8 @@ func (r *gormClassroomRepository) FindByCode(ctx context.Context, code string) (
 	}
 	var class models.Classroom
 	res := r.db.WithContext(ctx).Raw(`
-		SELECT id, name, code, invite_token, description, teacher_id,
-		       is_enrollment_locked, require_approval, created_at, updated_at, deleted_at
+		SELECT id, name, code, invite_token, description, teacher_id, semester_id,
+		       is_enrollment_locked, require_approval, is_archived, created_at, updated_at, deleted_at
 		FROM classrooms
 		WHERE deleted_at IS NULL
 		  AND (UPPER(code) = ? OR LOWER(invite_token) = ?)
@@ -176,6 +176,38 @@ func (r *gormClassroomRepository) hydrateClassroomTeachers(ctx context.Context, 
 			classes[i].Teacher = t
 		}
 	}
+
+	semIDs := make([]uint, 0, len(classes))
+	for _, c := range classes {
+		if c.SemesterID != nil && *c.SemesterID > 0 {
+			semIDs = append(semIDs, *c.SemesterID)
+		}
+	}
+	uniqueSemIDs := dedupUintIDs(semIDs)
+	if len(uniqueSemIDs) > 0 {
+		semIn, semArgs := sqlInPlaceholders(uniqueSemIDs)
+		var semesters []models.Semester
+		if err := r.db.WithContext(ctx).Raw(`
+			SELECT id, code, name, start_date, end_date, is_current, is_archived, created_at, updated_at
+			FROM semesters
+			WHERE id IN `+semIn,
+			semArgs...,
+		).Scan(&semesters).Error; err != nil {
+			return err
+		}
+		semMap := make(map[uint]models.Semester, len(semesters))
+		for _, s := range semesters {
+			semMap[s.ID] = s
+		}
+		for i := range classes {
+			if classes[i].SemesterID != nil {
+				if sem, ok := semMap[*classes[i].SemesterID]; ok {
+					semCopy := sem
+					classes[i].Semester = &semCopy
+				}
+			}
+		}
+	}
 	return nil
 }
 
@@ -199,11 +231,11 @@ func (r *gormClassroomRepository) FindByTeacherIDPaginated(ctx context.Context, 
 
 	classes := make([]models.Classroom, 0)
 	if err := r.db.WithContext(ctx).Raw(`
-		SELECT id, name, code, invite_token, description, teacher_id,
-		       is_enrollment_locked, require_approval, created_at, updated_at, deleted_at
+		SELECT id, name, code, invite_token, description, teacher_id, semester_id,
+		       is_enrollment_locked, require_approval, is_archived, created_at, updated_at, deleted_at
 		FROM classrooms
 		WHERE teacher_id = ? AND deleted_at IS NULL
-		ORDER BY created_at DESC, id DESC
+		ORDER BY is_archived ASC, created_at DESC, id DESC
 		LIMIT ? OFFSET ?
 	`, teacherID, pageSize, offset).Scan(&classes).Error; err != nil {
 		return nil, 0, err
@@ -218,14 +250,14 @@ func (r *gormClassroomRepository) FindByTeacherIDPaginated(ctx context.Context, 
 func (r *gormClassroomRepository) FindEnrolledByStudentID(ctx context.Context, studentID uint) ([]models.Classroom, error) {
 	classes := make([]models.Classroom, 0)
 	if err := r.db.WithContext(ctx).Raw(`
-		SELECT c.id, c.name, c.code, c.invite_token, c.description, c.teacher_id,
-		       c.is_enrollment_locked, c.require_approval, c.created_at, c.updated_at, c.deleted_at
+		SELECT c.id, c.name, c.code, c.invite_token, c.description, c.teacher_id, c.semester_id,
+		       c.is_enrollment_locked, c.require_approval, c.is_archived, c.created_at, c.updated_at, c.deleted_at
 		FROM classrooms c
 		INNER JOIN classroom_members cm ON cm.classroom_id = c.id
 		WHERE c.deleted_at IS NULL
 		  AND cm.student_id = ?
 		  AND cm.status = ?
-		ORDER BY c.created_at DESC, c.id DESC
+		ORDER BY c.is_archived ASC, c.created_at DESC, c.id DESC
 	`, studentID, models.MemberStatusApproved).Scan(&classes).Error; err != nil {
 		return nil, err
 	}
@@ -261,14 +293,14 @@ func (r *gormClassroomRepository) FindEnrolledByStudentIDPaginated(ctx context.C
 
 	classes := make([]models.Classroom, 0)
 	if err := r.db.WithContext(ctx).Raw(`
-		SELECT c.id, c.name, c.code, c.invite_token, c.description, c.teacher_id,
-		       c.is_enrollment_locked, c.require_approval, c.created_at, c.updated_at, c.deleted_at
+		SELECT c.id, c.name, c.code, c.invite_token, c.description, c.teacher_id, c.semester_id,
+		       c.is_enrollment_locked, c.require_approval, c.is_archived, c.created_at, c.updated_at, c.deleted_at
 		FROM classrooms c
 		INNER JOIN classroom_members cm ON cm.classroom_id = c.id
 		WHERE c.deleted_at IS NULL
 		  AND cm.student_id = ?
 		  AND cm.status = ?
-		ORDER BY c.created_at DESC, c.id DESC
+		ORDER BY c.is_archived ASC, c.created_at DESC, c.id DESC
 		LIMIT ? OFFSET ?
 	`, studentID, models.MemberStatusApproved, pageSize, offset).Scan(&classes).Error; err != nil {
 		return nil, 0, err
@@ -291,7 +323,7 @@ func (r *gormClassroomRepository) FindPendingByStudentID(ctx context.Context, st
 		return []models.Classroom{}, nil
 	}
 	var classes []models.Classroom
-	err := r.db.WithContext(ctx).Where("id IN ?", classIDs).Preload("Teacher").Order("created_at DESC, id DESC").Find(&classes).Error
+	err := r.db.WithContext(ctx).Where("id IN ?", classIDs).Preload("Teacher").Preload("Semester").Order("created_at DESC, id DESC").Find(&classes).Error
 	return classes, err
 }
 
@@ -335,7 +367,7 @@ func (r *gormClassroomRepository) JoinClassAtomic(ctx context.Context, classID, 
 			return err
 		}
 
-		if class.IsEnrollmentLocked {
+		if class.IsEnrollmentLocked || class.IsArchived {
 			return apperror.ErrClassroomEnrollmentLocked
 		}
 
@@ -501,11 +533,12 @@ func (r *gormClassroomRepository) GetStudentAttemptsByExamIDs(ctx context.Contex
 	args := append([]any{studentID}, inArgs...)
 	var attempts []models.ExamAttempt
 	if err := r.db.WithContext(ctx).Raw(`
-		SELECT id, exam_id, user_id, status, score, teacher_note,
+		SELECT id, exam_id, user_id, attempt_number, status, score, teacher_note,
 		       violation_count, extra_minutes, correct_count, wrong_count,
 		       started_at, last_saved_at, submitted_at
 		FROM exam_attempts
-		WHERE user_id = ? AND exam_id IN `+inClause, args...).Scan(&attempts).Error; err != nil {
+		WHERE user_id = ? AND exam_id IN `+inClause+`
+		ORDER BY attempt_number ASC, id ASC`, args...).Scan(&attempts).Error; err != nil {
 		return nil, err
 	}
 	for _, a := range attempts {

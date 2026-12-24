@@ -5,6 +5,7 @@ import "time"
 type CreateClassRequest struct {
 	Name               string `json:"name" binding:"required,max=150"`
 	Description        string `json:"description" binding:"omitempty,max=1000"`
+	SemesterID         *uint  `json:"semester_id" binding:"omitempty,gt=0"`
 	IsEnrollmentLocked bool   `json:"is_enrollment_locked"`
 	RequireApproval    bool   `json:"require_approval"`
 }
@@ -12,8 +13,14 @@ type CreateClassRequest struct {
 type UpdateClassRequest struct {
 	Name               *string `json:"name" binding:"omitempty,max=150"`
 	Description        *string `json:"description" binding:"omitempty,max=1000"`
+	SemesterID         *uint   `json:"semester_id" binding:"omitempty,gte=0"`
 	IsEnrollmentLocked *bool   `json:"is_enrollment_locked"`
 	RequireApproval    *bool   `json:"require_approval"`
+	IsArchived         *bool   `json:"is_archived"`
+}
+
+type ArchiveClassRequest struct {
+	IsArchived bool `json:"is_archived"`
 }
 
 type AddClassMemberRequest struct {
@@ -81,8 +88,12 @@ type ClassListItem struct {
 	Description        string    `json:"description"`
 	TeacherID          uint      `json:"teacher_id"`
 	TeacherName        string    `json:"teacher_name,omitempty"`
+	SemesterID         *uint     `json:"semester_id,omitempty"`
+	SemesterCode       string    `json:"semester_code,omitempty"`
+	SemesterName       string    `json:"semester_name,omitempty"`
 	IsEnrollmentLocked bool      `json:"is_enrollment_locked"`
 	RequireApproval    bool      `json:"require_approval"`
+	IsArchived         bool      `json:"is_archived"`
 	MemberCount        int64     `json:"member_count"`
 	PendingMemberCount int64     `json:"pending_member_count,omitempty"`
 	ExamCount          int64     `json:"exam_count"`
@@ -123,27 +134,37 @@ type ClassDetailClass struct {
 	InviteToken        string    `json:"invite_token"`
 	Description        string    `json:"description"`
 	TeacherID          uint      `json:"teacher_id"`
+	SemesterID         *uint     `json:"semester_id,omitempty"`
+	SemesterCode       string    `json:"semester_code,omitempty"`
+	SemesterName       string    `json:"semester_name,omitempty"`
 	IsEnrollmentLocked bool      `json:"is_enrollment_locked"`
 	RequireApproval    bool      `json:"require_approval"`
+	IsArchived         bool      `json:"is_archived"`
 	CreatedAt          time.Time `json:"created_at"`
 }
 
 type ClassDetailStudentExam struct {
-	ID               uint      `json:"id"`
-	ExamCode         string    `json:"exam_code"`
-	Title            string    `json:"title"`
-	Description      string    `json:"description"`
-	Duration         int       `json:"duration"`
-	StartTime        time.Time `json:"start_time"`
-	EndTime          time.Time `json:"end_time"`
-	Status           string    `json:"status"`
-	RequiresPassword bool      `json:"requires_password"`
-	ClassroomID      *uint     `json:"classroom_id,omitempty"`
-	QuestionCount    int64     `json:"question_count"`
-	TotalPoints      float64   `json:"total_points"`
-	AttemptStatus    string    `json:"attempt_status"`
-	AttemptID        *uint     `json:"attempt_id,omitempty"`
-	Score            *float64  `json:"score,omitempty"`
+	ID                   uint      `json:"id"`
+	ExamCode             string    `json:"exam_code"`
+	Title                string    `json:"title"`
+	Description          string    `json:"description"`
+	Duration             int       `json:"duration"`
+	StartTime            time.Time `json:"start_time"`
+	EndTime              time.Time `json:"end_time"`
+	Status               string    `json:"status"`
+	ExamMode             string    `json:"exam_mode"`
+	MaxAttempts          int       `json:"max_attempts"`
+	ShuffleOptions       bool      `json:"shuffle_options"`
+	DynamicQuestionCount int       `json:"dynamic_question_count,omitempty"`
+	RequiresPassword     bool      `json:"requires_password"`
+	ClassroomID          *uint     `json:"classroom_id,omitempty"`
+	QuestionCount        int64     `json:"question_count"`
+	TotalPoints          float64   `json:"total_points"`
+	AttemptStatus        string    `json:"attempt_status"`
+	AttemptID            *uint     `json:"attempt_id,omitempty"`
+	AttemptsUsed         int       `json:"attempts_used,omitempty"`
+	CanRetake            bool      `json:"can_retake,omitempty"`
+	Score                *float64  `json:"score,omitempty"`
 }
 
 type ClassDetailResponse struct {

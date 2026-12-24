@@ -34,6 +34,10 @@ export default function EditExamModal({ exam, classes, onClose, onUpdated, onReq
     classroom_id: exam.classroom_id || '',
     access_password: exam.access_password || '',
     shuffle_questions: exam.shuffle_questions !== false,
+    shuffle_options: Boolean(exam.shuffle_options),
+    exam_mode: exam.exam_mode === 'practice' ? 'practice' : 'official',
+    max_attempts: exam.exam_mode === 'practice' ? (exam.max_attempts ?? 0) : 1,
+    dynamic_question_count: exam.dynamic_question_count || 0,
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -97,6 +101,27 @@ export default function EditExamModal({ exam, classes, onClose, onUpdated, onReq
       const prevShuffle = exam.shuffle_questions !== false;
       if (nextShuffle !== prevShuffle) {
         payload.shuffle_questions = nextShuffle;
+      }
+
+      const nextShuffleOpts = Boolean(form.shuffle_options);
+      if (nextShuffleOpts !== Boolean(exam.shuffle_options)) {
+        payload.shuffle_options = nextShuffleOpts;
+      }
+
+      const nextMode = form.exam_mode === 'practice' ? 'practice' : 'official';
+      const prevMode = exam.exam_mode === 'practice' ? 'practice' : 'official';
+      if (nextMode !== prevMode) {
+        payload.exam_mode = nextMode;
+      }
+
+      const nextMaxAtt = nextMode === 'practice' ? Math.max(0, parseInt(form.max_attempts, 10) || 0) : 1;
+      if (nextMaxAtt !== (exam.max_attempts ?? 1)) {
+        payload.max_attempts = nextMaxAtt;
+      }
+
+      const nextDynCount = Math.max(0, parseInt(form.dynamic_question_count, 10) || 0);
+      if (nextDynCount !== (exam.dynamic_question_count || 0)) {
+        payload.dynamic_question_count = nextDynCount;
       }
 
       const { data } = await teacherAPI.updateExam(exam.id, payload);
@@ -217,6 +242,66 @@ export default function EditExamModal({ exam, classes, onClose, onUpdated, onReq
               className="input font-mono disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="label">{tr('Chế độ thi', 'Exam Mode')}</label>
+              <select
+                name="exam_mode"
+                value={form.exam_mode}
+                onChange={handleChange}
+                disabled={isEditLocked}
+                className="input disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                <option value="official">{tr('Thi chính thức', 'Official Exam')}</option>
+                <option value="practice">{tr('Ôn tập / Luyện tập', 'Practice Mode')}</option>
+              </select>
+            </div>
+            <div>
+              <label className="label">
+                {form.exam_mode === 'practice'
+                  ? tr('Số lượt tối đa (0 = Không giới hạn)', 'Max Attempts (0 = Unlimited)')
+                  : tr('Số câu rút ngẫu nhiên (0 = Hết)', 'Dynamic Pool (0 = All)')}
+              </label>
+              {form.exam_mode === 'practice' ? (
+                <input
+                  name="max_attempts"
+                  type="number"
+                  min="0"
+                  max="50"
+                  value={form.max_attempts}
+                  onChange={handleChange}
+                  disabled={isEditLocked}
+                  className="input disabled:opacity-60 disabled:cursor-not-allowed"
+                />
+              ) : (
+                <input
+                  name="dynamic_question_count"
+                  type="number"
+                  min="0"
+                  max="500"
+                  value={form.dynamic_question_count}
+                  onChange={handleChange}
+                  disabled={isEditLocked}
+                  className="input disabled:opacity-60 disabled:cursor-not-allowed"
+                />
+              )}
+            </div>
+          </div>
+          {form.exam_mode === 'practice' && (
+            <div>
+              <label className="label">{tr('Số câu rút ngẫu nhiên mỗi lượt (0 = Dùng tất cả)', 'Dynamic Pool per Attempt (0 = All)')}</label>
+              <input
+                name="dynamic_question_count"
+                type="number"
+                min="0"
+                max="500"
+                value={form.dynamic_question_count}
+                onChange={handleChange}
+                disabled={isEditLocked}
+                className="input disabled:opacity-60 disabled:cursor-not-allowed"
+              />
+            </div>
+          )}
           <div className="flex items-center gap-2 pt-1">
             <input
               id="edit_exam_shuffle_questions"
@@ -229,6 +314,20 @@ export default function EditExamModal({ exam, classes, onClose, onUpdated, onReq
             />
             <label htmlFor="edit_exam_shuffle_questions" className="text-sm font-medium text-slate-700 dark:text-slate-300">
               {tr('Xáo trộn thứ tự câu hỏi theo từng thí sinh', 'Shuffle question order per student')}
+            </label>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              id="edit_exam_shuffle_options"
+              name="shuffle_options"
+              type="checkbox"
+              checked={Boolean(form.shuffle_options)}
+              onChange={handleChange}
+              disabled={isEditLocked}
+              className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:opacity-60 disabled:cursor-not-allowed"
+            />
+            <label htmlFor="edit_exam_shuffle_options" className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              {tr('Xáo trộn thứ tự phương án A/B/C/D theo từng thí sinh', 'Shuffle answer choices A/B/C/D per student')}
             </label>
           </div>
           <div className="flex items-center gap-2">

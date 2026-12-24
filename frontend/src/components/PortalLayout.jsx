@@ -327,6 +327,33 @@ export default function PortalLayout({
         <FestiveLightGarland />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          {user?.must_change_password && location.pathname !== '/profile' && (
+            <div
+              role="alert"
+              className="mb-5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm text-amber-900 dark:text-amber-200 shadow-sm"
+            >
+              <div className="flex items-start gap-2.5">
+                <span className="text-base leading-none mt-0.5">🔐</span>
+                <div>
+                  <p className="font-bold">
+                    {tr('Tài khoản của bạn đang dùng mật khẩu tạm thời', 'Your account is using a temporary password')}
+                  </p>
+                  <p className="text-xs opacity-90 mt-0.5">
+                    {tr(
+                      'Vui lòng đổi mật khẩu cá nhân ngay để bảo vệ tài khoản và kết quả thi của bạn.',
+                      'Please change your password now to protect your account and exam records.'
+                    )}
+                  </p>
+                </div>
+              </div>
+              <Link
+                to="/profile"
+                className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs whitespace-nowrap transition-colors"
+              >
+                {tr('Đổi mật khẩu ngay →', 'Change Password Now →')}
+              </Link>
+            </div>
+          )}
           <div key={location.pathname} className="animate-page-enter">
             <Outlet />
           </div>
