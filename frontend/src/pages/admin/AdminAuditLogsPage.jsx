@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { adminAPI } from '../../api/endpoints';
 import { useLanguage } from '../../contexts/useLanguage';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { PageBannerHeader } from '../../components/CmcBrand';
 import PaginationBar from '../../components/PaginationBar';
 import Spinner from '../../components/Spinner';
@@ -153,9 +154,11 @@ export default function AdminAuditLogsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const loadAuditLogs = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const loadAuditLogs = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const params = { page, page_size: 20 };
       if (actionFilter) params.action = actionFilter;
@@ -165,13 +168,16 @@ export default function AdminAuditLogsPage() {
       setLogs(data.logs || []);
       setActionCounts(data.action_counts || []);
       setPagination(data.pagination || { page, page_size: 20, total: 0, total_pages: 1 });
+      if (silent) setError('');
     } catch (err) {
-      setError(
-        err.response?.data?.error ||
-          tr('Không thể tải Nhật ký Kiểm toán Nghiệp vụ.', 'Unable to load Business Audit Logs.')
-      );
+      if (!silent) {
+        setError(
+          err.response?.data?.error ||
+            tr('Không thể tải Nhật ký Kiểm toán Nghiệp vụ.', 'Unable to load Business Audit Logs.')
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [page, actionFilter, appliedActor, appliedSearch, tr]);
 
@@ -184,6 +190,8 @@ export default function AdminAuditLogsPage() {
       active = false;
     };
   }, [loadAuditLogs]);
+
+  useLiveRefresh(() => loadAuditLogs({ silent: true }), { pollIntervalMs: 30000 });
 
   const totalAllRecords = useMemo(
     () => actionCounts.reduce((sum, item) => sum + Number(item.count || 0), 0),

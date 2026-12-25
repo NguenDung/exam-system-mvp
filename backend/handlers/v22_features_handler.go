@@ -244,10 +244,46 @@ func (h *V22FeaturesHandler) TeacherExportQuestionBank(c *gin.Context) {
 	sheet := "QuestionBank"
 	f.SetSheetName("Sheet1", sheet)
 
+	thinBorders := []excelize.Border{
+		{Type: "left", Color: "#CBD5E1", Style: 1},
+		{Type: "right", Color: "#CBD5E1", Style: 1},
+		{Type: "top", Color: "#CBD5E1", Style: 1},
+		{Type: "bottom", Color: "#CBD5E1", Style: 1},
+	}
 	hdrStyle, _ := f.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Color: "#FFFFFF", Size: 11},
+		Font:      &excelize.Font{Bold: true, Color: "#FFFFFF", Size: 10},
 		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#0055B8"}, Pattern: 1},
-		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center"},
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
+		Border:    thinBorders,
+	})
+	cellWrap, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Alignment: &excelize.Alignment{Horizontal: "left", Vertical: "top", WrapText: true},
+	})
+	cellWrapAlt, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#F8FAFC"}, Pattern: 1},
+		Alignment: &excelize.Alignment{Horizontal: "left", Vertical: "top", WrapText: true},
+	})
+	cellCenter, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "top"},
+	})
+	cellCenterAlt, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#F8FAFC"}, Pattern: 1},
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "top"},
+	})
+	numStyle, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		NumFmt:    2,
+		Alignment: &excelize.Alignment{Horizontal: "right", Vertical: "top"},
+	})
+	numStyleAlt, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#F8FAFC"}, Pattern: 1},
+		NumFmt:    2,
+		Alignment: &excelize.Alignment{Horizontal: "right", Vertical: "top"},
 	})
 
 	headers := []string{
@@ -264,10 +300,16 @@ func (h *V22FeaturesHandler) TeacherExportQuestionBank(c *gin.Context) {
 		col, _ := excelize.ColumnNumberToName(i + 1)
 		_ = f.SetColWidth(sheet, col, col, widths[i])
 	}
-	_ = f.SetRowHeight(sheet, 1, 24)
+	_ = f.SetRowHeight(sheet, 1, 26)
+	_ = f.SetPanes(sheet, &excelize.Panes{Freeze: true, Split: false, XSplit: 0, YSplit: 1, TopLeftCell: "A2", ActivePane: "bottomLeft"})
 
 	for rIdx, item := range allItems {
 		row := rIdx + 2
+		isAlt := rIdx%2 == 1
+		cWrap, cCenter, cNum := cellWrap, cellCenter, numStyle
+		if isAlt {
+			cWrap, cCenter, cNum = cellWrapAlt, cellCenterAlt, numStyleAlt
+		}
 		vals := []any{
 			models.SafeQuestionType(item.QuestionType),
 			models.NormalizeDifficultyLevel(item.Difficulty),
@@ -287,7 +329,16 @@ func (h *V22FeaturesHandler) TeacherExportQuestionBank(c *gin.Context) {
 		for cIdx, v := range vals {
 			cell, _ := excelize.CoordinatesToCellName(cIdx+1, row)
 			_ = f.SetCellValue(sheet, cell, v)
+			switch cIdx {
+			case 0, 1, 8, 11, 13:
+				_ = f.SetCellStyle(sheet, cell, cell, cCenter)
+			case 9:
+				_ = f.SetCellStyle(sheet, cell, cell, cNum)
+			default:
+				_ = f.SetCellStyle(sheet, cell, cell, cWrap)
+			}
 		}
+		_ = f.SetRowHeight(sheet, row, 28)
 	}
 
 	var buf bytes.Buffer

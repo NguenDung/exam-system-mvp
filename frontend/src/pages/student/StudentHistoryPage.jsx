@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../contexts/useLanguage';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { studentAPI } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 import { PageBannerHeader } from '../../components/CmcBrand';
@@ -142,9 +143,11 @@ export default function StudentHistoryPage() {
   const [notice, setNotice] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const fetchHistory = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const fetchHistory = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const { data } = await studentAPI.getHistory({
         page,
@@ -154,15 +157,18 @@ export default function StudentHistoryPage() {
       });
       setItems(data.items || []);
       setPagination(data.pagination || { page, page_size: PAGE_SIZE, total: 0 });
+      if (silent) setError('');
     } catch (requestError) {
-      setError(
-        requestError.response?.data?.error || {
-          vi: 'Không thể tải danh sách bài làm.',
-          en: 'Unable to load exam history.',
-        }
-      );
+      if (!silent) {
+        setError(
+          requestError.response?.data?.error || {
+            vi: 'Không thể tải danh sách bài làm.',
+            en: 'Unable to load exam history.',
+          }
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [page, search, status]);
 
@@ -177,6 +183,8 @@ export default function StudentHistoryPage() {
       active = false;
     };
   }, [fetchHistory, refreshKey]);
+
+  useLiveRefresh(() => fetchHistory({ silent: true }), { enabled: !selectedSubmission });
 
   const handleSearch = (event) => {
     event.preventDefault();

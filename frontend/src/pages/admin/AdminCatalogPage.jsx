@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { adminAPI, catalogAPI } from '../../api/endpoints';
 import { useLanguage } from '../../contexts/useLanguage';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { PageBannerHeader } from '../../components/CmcBrand';
 import Spinner from '../../components/Spinner';
 
@@ -34,9 +35,11 @@ export default function AdminCatalogPage() {
   const [semModalOpen, setSemModalOpen] = useState(false);
   const [semForm, setSemForm] = useState(EMPTY_SEM);
 
-  const loadCatalog = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const loadCatalog = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const [dRes, sRes] = await Promise.all([
         catalogAPI.getDepartments({ include_inactive: 1 }),
@@ -44,13 +47,16 @@ export default function AdminCatalogPage() {
       ]);
       setDepartments(dRes.data?.departments || []);
       setSemesters(sRes.data?.semesters || []);
+      if (silent) setError('');
     } catch (err) {
-      setError(
-        err?.response?.data?.error ||
-          tr('Không thể tải danh mục Khoa và Học kỳ.', 'Unable to load Departments & Semesters.')
-      );
+      if (!silent) {
+        setError(
+          err?.response?.data?.error ||
+            tr('Không thể tải danh mục Khoa và Học kỳ.', 'Unable to load Departments & Semesters.')
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [tr]);
 
@@ -63,6 +69,10 @@ export default function AdminCatalogPage() {
       active = false;
     };
   }, [loadCatalog]);
+
+  useLiveRefresh(() => loadCatalog({ silent: true }), {
+    enabled: !deptModalOpen && !semModalOpen,
+  });
 
   const filteredSemesters = useMemo(() => {
     const q = search.trim().toLowerCase();

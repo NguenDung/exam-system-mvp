@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import { systemAPI } from '../api/endpoints';
 import { useLanguage } from '../contexts/useLanguage';
+import { usePwa } from '../contexts/usePwa';
 import { CmcLogoMark } from './CmcBrand';
 
 /**
@@ -13,6 +14,7 @@ import { CmcLogoMark } from './CmcBrand';
  */
 export default function ShareQrModal({ open, onClose }) {
   const { tr } = useLanguage();
+  const { openInstallModal } = usePwa();
   const [loading, setLoading] = useState(false);
   const [tunnelEnabled, setTunnelEnabled] = useState(false);
   const [shareUrl, setShareUrl] = useState('');
@@ -216,6 +218,27 @@ export default function ShareQrModal({ open, onClose }) {
               <span>{tr('Sinh viên:', 'Student:')}</span>
               <strong>student@test.com / student3@test.com</strong>
             </div>
+          </div>
+
+          {/* PWA Add to Home Screen Tip */}
+          <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/70 p-3 flex items-center justify-between gap-2.5 text-[11px]">
+            <div className="text-emerald-900 dark:text-emerald-200 leading-snug">
+              <strong>📱 {tr('Cài như App điện thoại:', 'Install as Mobile App:')}</strong>{' '}
+              {tr(
+                'Quét xong bấm "Cài App" hoặc Thêm vào màn hình chính để mở toàn màn hình.',
+                'After scanning, tap "Install App" or Add to Home Screen for full-screen mode.'
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose?.();
+                openInstallModal();
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] whitespace-nowrap flex-shrink-0 transition-colors"
+            >
+              {tr('Hướng dẫn', 'Guide')}
+            </button>
           </div>
         </div>
       </div>

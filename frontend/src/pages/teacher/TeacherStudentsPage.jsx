@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { teacherAPI } from '../../api/endpoints';
 import { useLanguage } from '../../contexts/useLanguage';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import Spinner from '../../components/Spinner';
 import PaginationBar from '../../components/PaginationBar';
 import ExcelImportModal from '../../components/ExcelImportModal';
@@ -38,9 +39,11 @@ export default function TeacherStudentsPage() {
     cohort: '',
   });
 
-  const fetchStudents = useCallback(async (query = activeQuery, targetPage = page) => {
-    setLoading(true);
-    setError(null);
+  const fetchStudents = useCallback(async (query = activeQuery, targetPage = page, { silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const params = { page: targetPage, page_size: 20 };
       if (query) params.q = query;
@@ -48,10 +51,13 @@ export default function TeacherStudentsPage() {
       const list = res.data.students || res.data.data || [];
       setStudents(list);
       setPagination(res.data.pagination || { page: targetPage, page_size: 20, total: list.length, total_pages: 1 });
+      if (silent) setError(null);
     } catch (err) {
-      setError(err.response?.data?.error || tr('Không thể tải danh sách sinh viên', 'Unable to load students list'));
+      if (!silent) {
+        setError(err.response?.data?.error || tr('Không thể tải danh sách sinh viên', 'Unable to load students list'));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [activeQuery, page, tr]);
 
@@ -66,6 +72,10 @@ export default function TeacherStudentsPage() {
       active = false;
     };
   }, [fetchStudents, activeQuery, page]);
+
+  useLiveRefresh(() => fetchStudents(activeQuery, page, { silent: true }), {
+    enabled: !showCreateModal && !editingStudent,
+  });
 
   const handleSearch = (e) => {
     e.preventDefault();

@@ -4,6 +4,7 @@ import { scheduleAPI, teacherAPI } from '../api/endpoints';
 import { getServerNowMs } from '../api/axios';
 import { useAuth } from '../contexts/useAuth';
 import { useLanguage } from '../contexts/useLanguage';
+import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { PageBannerHeader } from '../components/CmcBrand';
 
 function formatCountdown(totalSeconds, tr) {
@@ -48,17 +49,22 @@ export default function ExamSchedulePage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [now, setNow] = useState(() => getServerNowMs());
 
-  const fetchSchedule = useCallback(async () => {
+  const fetchSchedule = useCallback(async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
-      setError('');
+      if (!silent) {
+        setLoading(true);
+        setError('');
+      }
       const res = await scheduleAPI.getSchedule();
       setNow(getServerNowMs());
       setData(res.data);
+      if (silent) setError('');
     } catch {
-      setError(trRef.current('Không thể tải lịch thi. Vui lòng thử lại sau.', 'Failed to load exam schedule. Please try again later.'));
+      if (!silent) {
+        setError(trRef.current('Không thể tải lịch thi. Vui lòng thử lại sau.', 'Failed to load exam schedule. Please try again later.'));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
@@ -73,6 +79,8 @@ export default function ExamSchedulePage() {
       active = false;
     };
   }, [fetchSchedule]);
+
+  useLiveRefresh(() => fetchSchedule({ silent: true }), { pollIntervalMs: 30000 });
 
   // Tick every second to update countdowns smoothly (synced with backend server clock)
   useEffect(() => {

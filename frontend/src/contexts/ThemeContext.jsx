@@ -23,6 +23,18 @@ export function ThemeProvider({ children }) {
       root.classList.remove('dark');
     }
     try {
+      const themeColor = theme === 'dark' ? '#0B1628' : '#0055B8';
+      let meta = document.querySelector('meta[name="theme-color"]:not([media])');
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.name = 'theme-color';
+        document.head.appendChild(meta);
+      }
+      meta.setAttribute('content', themeColor);
+    } catch {
+      // Ignore DOM meta errors
+    }
+    try {
       localStorage.setItem('app_theme', theme);
     } catch {
       // Ignore storage write errors.

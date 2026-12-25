@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { studentAPI } from '../../api/endpoints';
 import { useLanguage } from '../../contexts/useLanguage';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import Spinner from '../../components/Spinner';
 import RichQuestionText from '../../components/RichQuestionText';
 import QuestionMediaView from '../../components/QuestionMediaView';
@@ -57,9 +58,11 @@ export default function StudentMistakesPage() {
   const [masteredIds, setMasteredIds] = useState(() => new Set());
   const [sessionRight, setSessionRight] = useState(0);
 
-  const loadMistakes = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const loadMistakes = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const params = {};
       if (examFilter) params.exam_id = examFilter;
@@ -68,13 +71,16 @@ export default function StudentMistakesPage() {
       setMistakes(data.mistakes || []);
       setExams(data.exams || []);
       setSummary(data.summary || { total_mistakes: 0, unique_exams: 0, by_type: {} });
+      if (silent) setError('');
     } catch (err) {
-      setError(
-        err.response?.data?.error ||
-          tr('Không thể tải Sổ tay câu sai.', 'Unable to load Mistake Notebook.')
-      );
+      if (!silent) {
+        setError(
+          err.response?.data?.error ||
+            tr('Không thể tải Sổ tay câu sai.', 'Unable to load Mistake Notebook.')
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [examFilter, typeFilter, tr]);
 
@@ -87,6 +93,8 @@ export default function StudentMistakesPage() {
       active = false;
     };
   }, [loadMistakes]);
+
+  useLiveRefresh(() => loadMistakes({ silent: true }), { enabled: !practiceDeck });
 
   const visibleMistakes = useMemo(() => {
     const q = searchInput.trim().toLowerCase();

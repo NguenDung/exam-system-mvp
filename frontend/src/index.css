@@ -167,10 +167,21 @@
 
   html {
     scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior-y: contain;
   }
 
   html.dark {
     color-scheme: dark;
+  }
+
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .overflow-x-auto {
+    -webkit-overflow-scrolling: touch;
   }
 
   input[type="checkbox"],
@@ -372,6 +383,12 @@
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
+  .safe-pt {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .safe-pb {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
 }
 
 @layer components {
@@ -432,7 +449,7 @@
     @apply block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5 dark:text-slate-300;
   }
   .card {
-    @apply bg-white rounded-2xl shadow-sm ring-1 ring-[#0055B8]/[0.05] border border-slate-200/80 p-5 sm:p-6 dark:bg-[#0B1628] dark:border-[#182A46] dark:ring-white/[0.04] dark:shadow-none;
+    @apply bg-white rounded-2xl shadow-sm ring-1 ring-[#0055B8]/[0.05] border border-slate-200/80 p-4 sm:p-6 dark:bg-[#0B1628] dark:border-[#182A46] dark:ring-white/[0.04] dark:shadow-none;
   }
   @keyframes festiveTwinkle {
     0%, 100% {
@@ -713,6 +730,24 @@ html[data-season] .card {
 }
 html[data-season] .card:hover {
   border-color: var(--season-card-hover) !important;
+}
+
+@media (max-width: 639px) {
+  /* Prevent iOS Safari auto-zoom when focusing form controls (< 16px triggers viewport zoom) */
+  .input,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  .btn {
+    min-height: 42px;
+  }
+
+  .btn-sm {
+    min-height: 36px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

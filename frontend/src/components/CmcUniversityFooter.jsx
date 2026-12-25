@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { getCmcUniversityData } from '../data/cmcUniversityInfo';
 import { useLanguage } from '../contexts/useLanguage';
 import { useAuth } from '../contexts/useAuth';
+import { usePwa } from '../contexts/usePwa';
 import { getSupportQuickSuggestions, resolveSupportReply } from '../utils/cmcSupportBot';
 import { CmcLogoMark, CmcFullLogo } from './CmcBrand';
 import CmcConstellationCanvas from './CmcConstellationCanvas';
@@ -261,12 +262,13 @@ export function CmcCampusMapModal({ open, onClose, initialCampusId = null }) {
  */
 export function CmcTopUtilityBar() {
   const { tr } = useLanguage();
+  const { isStandalone, triggerInstall } = usePwa();
   const [mapOpen, setMapOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
 
   return (
     <>
-      <div className="season-topbar relative overflow-hidden bg-[#0082C8] dark:bg-[#071C42] text-white text-[11px] border-b border-white/15 transition-all duration-300">
+      <div className="season-topbar relative overflow-hidden bg-[#0082C8] dark:bg-[#071C42] text-white text-[11px] border-b border-white/15 transition-all duration-300 safe-pt">
         <div className="px-3 sm:px-6 h-8 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2 sm:gap-3.5 min-w-0 overflow-hidden">
             <a
@@ -298,6 +300,22 @@ export function CmcTopUtilityBar() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-3 flex-shrink-0">
+            {!isStandalone && (
+              <>
+                <button
+                  type="button"
+                  onClick={triggerInstall}
+                  title={tr('Cài CUni Exam ra màn hình chính như app di động', 'Add CUni Exam to Home Screen as a mobile app')}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-400/25 hover:bg-emerald-400/35 border border-emerald-200/35 text-white hover:text-[#FFE84D] transition-colors font-semibold whitespace-nowrap"
+                >
+                  <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 1.5H8.25A2.25 2.25 0 006 3.75v16.5a2.25 2.25 0 002.25 2.25h7.5A2.25 2.25 0 0018 20.25V3.75a2.25 2.25 0 00-2.25-2.25H13.5m-3 0V3h3V1.5m-3 0h3m-3 18.75h3" />
+                  </svg>
+                  <span>{tr('Cài App', 'Install App')}</span>
+                </button>
+                <span className="text-white/30">|</span>
+              </>
+            )}
             <button
               type="button"
               onClick={() => setQrOpen(true)}
@@ -956,9 +974,9 @@ export function CmcFloatingSupportWidget() {
 
   return (
     <>
-      <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end gap-2.5">
+      <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] right-3.5 lg:bottom-5 lg:right-5 z-40 flex flex-col items-end gap-2.5">
         {open && (
-          <div className="w-[340px] sm:w-[368px] max-w-[calc(100vw-2rem)] rounded-xl bg-white dark:bg-[#0B1628] border border-slate-200 dark:border-[#1E3A63] shadow-2xl overflow-hidden animate-scale-in flex flex-col">
+          <div className="w-[340px] sm:w-[368px] max-w-[calc(100vw-1.75rem)] max-h-[calc(100dvh-10rem)] rounded-xl bg-white dark:bg-[#0B1628] border border-slate-200 dark:border-[#1E3A63] shadow-2xl overflow-hidden animate-scale-in flex flex-col">
             <div className="bg-[#0082C8] text-white px-4 py-3 flex items-center justify-between gap-2 flex-shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-full bg-white p-1.5 flex items-center justify-center flex-shrink-0 shadow-sm">

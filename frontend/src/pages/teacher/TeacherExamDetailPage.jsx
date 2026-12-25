@@ -5,6 +5,7 @@ import { teacherAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import { useLanguage } from '../../contexts/useLanguage';
 import { useAuth } from '../../contexts/useAuth';
 import { useToast } from '../../hooks/useToast';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { getExamLockState, useServerNow } from '../../utils/examTime';
 import { downloadBlob, extractBlobError } from '../../utils/download';
 import { buildExamScoreReportHtml } from '../../utils/printReport';
@@ -880,8 +881,8 @@ export default function TeacherExamDetailPage() {
     return () => document.removeEventListener('click', handleOutside);
   }, [showQuestionToolsMenu]);
 
-  const fetchData = useCallback(async () => {
-    setLoadError('');
+  const fetchData = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoadError('');
     try {
       const [{ data }, classList] = await Promise.all([
         teacherAPI.getExam(id),
@@ -891,10 +892,13 @@ export default function TeacherExamDetailPage() {
       setExam(data.exam);
       setQuestions(data.exam.questions || []);
       setClasses(classList || []);
+      if (silent) setLoadError('');
     } catch (err) {
-      setLoadError(err.response?.data?.error || tr('Không thể tải chi tiết đề thi.', 'Unable to load exam details.'));
+      if (!silent) {
+        setLoadError(err.response?.data?.error || tr('Không thể tải chi tiết đề thi.', 'Unable to load exam details.'));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [id, setNowMs, tr]);
 
@@ -905,22 +909,30 @@ export default function TeacherExamDetailPage() {
         fetchData();
       }
     });
-    const handleRefresh = () => fetchData();
-    window.addEventListener('app:refresh-route', handleRefresh);
     return () => {
       active = false;
-      window.removeEventListener('app:refresh-route', handleRefresh);
     };
   }, [fetchData]);
 
-  const fetchScores = useCallback(() => {
-    setScoreLoading(true);
-    setScoreError('');
+  const fetchScores = useCallback(({ silent = false } = {}) => {
+    if (!silent) {
+      setScoreLoading(true);
+      setScoreError('');
+    }
     teacherAPI
       .getResults(id)
-      .then(({ data }) => setScoreData(data))
-      .catch((err) => setScoreError(err.response?.data?.error || tr('Không thể tải bảng điểm.', 'Unable to load scoreboard.')))
-      .finally(() => setScoreLoading(false));
+      .then(({ data }) => {
+        setScoreData(data);
+        if (silent) setScoreError('');
+      })
+      .catch((err) => {
+        if (!silent) {
+          setScoreError(err.response?.data?.error || tr('Không thể tải bảng điểm.', 'Unable to load scoreboard.'));
+        }
+      })
+      .finally(() => {
+        if (!silent) setScoreLoading(false);
+      });
   }, [id, tr]);
 
   useEffect(() => {
@@ -937,6 +949,16 @@ export default function TeacherExamDetailPage() {
     }
     return undefined;
   }, [activeTab, fetchScores]);
+
+  useLiveRefresh(
+    () => {
+      fetchData({ silent: true });
+      if (activeTab === 'scores') {
+        fetchScores({ silent: true });
+      }
+    },
+    { enabled: !showForm && !editingQuestion }
+  );
 
   const handleAddQuestion = async (questionData) => {
     setSaving(true);
@@ -2411,13 +2433,15 @@ export default function TeacherExamDetailPage() {
           `Exam Score Sheet · ${exam?.exam_code || ''}`
         )}
         filenameBase={`bien-ban-diem-${exam?.exam_code || exam?.id || 'exam'}`}
-        landscape={false}
+        landscape
         initialDepartment={user?.department || ''}
         buildHtml={({ department, proctorName, note }) =>
           buildExamScoreReportHtml({
             exam,
             results: scoreData?.results || [],
             totalPoints: totalExamPoints,
+            questionCount: questions.length,
+            classNameLabel: assignedClass ? `${assignedClass.name} (${assignedClass.code})` : '',
             teacherName: user?.full_name || '',
             department,
             proctorName,
@@ -2438,6 +2462,9 @@ export default function TeacherExamDetailPage() {
           exam={exam}
           questions={questions}
           classNameLabel={assignedClass ? `${assignedClass.name} (${assignedClass.code})` : ''}
+          semesterLabel={assignedClass?.semester_name || ''}
+          teacherName={user?.full_name || ''}
+          initialDepartment={user?.department || ''}
           onClose={() => setShowPaperExportModal(false)}
         />
       )}

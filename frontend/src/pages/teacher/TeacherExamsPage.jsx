@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { useLanguage } from '../../contexts/useLanguage';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { teacherAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import { getServerNowMs } from '../../api/axios';
 import { useToast } from '../../hooks/useToast';
@@ -66,19 +67,24 @@ export default function TeacherExamsPage() {
 
   const userDepartment = user?.department || '';
 
-  const fetchExams = useCallback(async (targetPage = page, targetScope = scope) => {
-    setFetchError('');
-    setLoading(true);
+  const fetchExams = useCallback(async (targetPage = page, targetScope = scope, { silent = false } = {}) => {
+    if (!silent) {
+      setFetchError('');
+      setLoading(true);
+    }
     try {
       const { data } = await teacherAPI.listExams({ page: targetPage, page_size: 20, scope: targetScope });
       setNowMs(getServerNowMs());
       setExams(data.exams || []);
       setDepartment(data.department || userDepartment);
       setPagination(data.pagination || { page: targetPage, page_size: 20, total: (data.exams || []).length, total_pages: 1 });
+      if (silent) setFetchError('');
     } catch (err) {
-      setFetchError(err.response?.data?.error || tr('Không thể tải danh sách đề thi', 'Unable to load exams list'));
+      if (!silent) {
+        setFetchError(err.response?.data?.error || tr('Không thể tải danh sách đề thi', 'Unable to load exams list'));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [page, scope, setNowMs, tr, userDepartment]);
 
@@ -93,6 +99,16 @@ export default function TeacherExamsPage() {
       active = false;
     };
   }, [fetchExams, page, scope]);
+
+  useLiveRefresh(
+    () => {
+      fetchExams(page, scope, { silent: true });
+      if (allExamsForFilter !== null) {
+        fetchAllPages(teacherAPI.listExams, 'exams', { scope }).then(setAllExamsForFilter).catch(() => {});
+      }
+    },
+    { pollIntervalMs: 30000 }
+  );
 
   const isDepartmentScope = scope === 'department';
   const isFiltering = (!isDepartmentScope && (statusFilter !== 'all' || classFilter !== '')) || searchQuery.trim() !== '';

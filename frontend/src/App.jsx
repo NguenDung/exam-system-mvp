@@ -5,6 +5,7 @@ import { useAuth } from './contexts/useAuth';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { FestiveProvider } from './contexts/FestiveContext';
 import { LanguageProvider } from './contexts/LanguageContext';
+import { PwaProvider } from './contexts/PwaContext';
 import { useLanguage } from './contexts/useLanguage';
 import { FestiveSnowCanvas } from './components/FestiveDecorations';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -67,7 +68,8 @@ export default function App() {
       <LanguageProvider>
       <ThemeProvider>
         <FestiveProvider>
-          <AuthProvider>
+          <PwaProvider>
+            <AuthProvider>
             <BrowserRouter>
               <FestiveSnowCanvas />
               <Suspense fallback={<RouteLoadingFallback />}>
@@ -129,7 +131,8 @@ export default function App() {
               </Routes>
               </Suspense>
             </BrowserRouter>
-          </AuthProvider>
+            </AuthProvider>
+          </PwaProvider>
         </FestiveProvider>
       </ThemeProvider>
     </LanguageProvider>

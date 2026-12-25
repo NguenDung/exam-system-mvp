@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../contexts/useAuth';
 import { useLanguage } from '../contexts/useLanguage';
+import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { directoryAPI, teacherAPI } from '../api/endpoints';
 import PaginationBar from '../components/PaginationBar';
 import { PageBannerHeader } from '../components/CmcBrand';
@@ -57,6 +58,8 @@ export default function DirectoryPage() {
     }, 250);
     return () => clearTimeout(timer);
   }, [fetchDirectory, page]);
+
+  useLiveRefresh(() => fetchDirectory(true, page));
 
   const requestRoleChange = (targetUser, newRole) => {
     if (targetUser.id === currentUser?.id) {

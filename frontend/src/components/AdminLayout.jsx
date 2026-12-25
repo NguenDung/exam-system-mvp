@@ -96,6 +96,13 @@ export default function AdminLayout() {
     </Link>
   );
 
+  const mobileTabs = [
+    { to: '/admin', end: true, shortLabel: tr('Tổng quan', 'Overview'), icon: IconGrades },
+    { to: '/admin/catalog', shortLabel: tr('Danh mục', 'Catalog'), icon: IconClassroom },
+    { to: '/admin/audit-logs', shortLabel: tr('Kiểm toán', 'Audit'), icon: IconExam },
+    { to: '/admin/logs', shortLabel: tr('Nhật ký', 'Logs'), icon: IconSystemLogs },
+  ];
+
   return (
     <PortalLayout
       roleSubtitle={tr('Quản trị viên', 'Administrator')}
@@ -104,6 +111,7 @@ export default function AdminLayout() {
       fallbackInitial="A"
       navSections={navSections}
       headerAction={headerAction}
+      mobileTabs={mobileTabs}
     />
   );
 }

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import { useLanguage } from '../contexts/useLanguage';
+import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { catalogAPI, classroomAPI } from '../api/endpoints';
 import PaginationBar from '../components/PaginationBar';
 import { PageBannerHeader, CmcBannerPattern } from '../components/CmcBrand';
@@ -56,19 +57,24 @@ export default function ClassroomsPage() {
   const [copiedKey, setCopiedKey] = useState('');
   const [modalError, setModalError] = useState('');
 
-  const fetchClasses = useCallback(async (targetPage = page) => {
+  const fetchClasses = useCallback(async (targetPage = page, { silent = false } = {}) => {
     try {
-      setLoading(true);
-      setError('');
+      if (!silent) {
+        setLoading(true);
+        setError('');
+      }
       const { data } = await classroomAPI.list({ page: targetPage, page_size: 20 });
       const list = data.classes || [];
       setClasses(list);
       setPendingClasses(data.pending_classes || []);
       setPagination(data.pagination || { page: targetPage, page_size: 20, total: list.length, total_pages: 1 });
+      if (silent) setError('');
     } catch (err) {
-      setError(err.response?.data?.error || trRef.current('Không thể tải danh sách lớp học', 'Failed to load classrooms'));
+      if (!silent) {
+        setError(err.response?.data?.error || trRef.current('Không thể tải danh sách lớp học', 'Failed to load classrooms'));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [page]);
 
@@ -84,11 +90,13 @@ export default function ClassroomsPage() {
     };
   }, [fetchClasses, page]);
 
+  useLiveRefresh(() => fetchClasses(page, { silent: true }));
+
   useEffect(() => {
     let active = true;
     Promise.resolve().then(async () => {
       try {
-        const res = await catalogAPI.listSemesters();
+        const res = await catalogAPI.getSemesters();
         if (!active) return;
         const list = res.data?.semesters || [];
         setSemesters(list);

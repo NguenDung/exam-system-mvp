@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useLocation, NavLink, Outlet, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import { useLanguage } from '../contexts/useLanguage';
+import { usePwa } from '../contexts/usePwa';
 import NotificationDropdown from './NotificationDropdown';
 import ThemeToggle from './ThemeToggle';
 import { CmcLogoMark } from './CmcBrand';
@@ -169,9 +170,11 @@ export default function PortalLayout({
   fallbackInitial = 'U',
   navSections,
   headerAction = null,
+  mobileTabs = null,
 }) {
   const { user, logout } = useAuth();
   const { locale, tr } = useLanguage();
+  const { isStandalone, triggerInstall } = usePwa();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -203,6 +206,26 @@ export default function PortalLayout({
     }, 30000);
     return () => clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileMenuOpen]);
+
+  const resolvedMobileTabs =
+    Array.isArray(mobileTabs) && mobileTabs.length > 0
+      ? mobileTabs.slice(0, 4)
+      : navSections.flatMap((s) => s.links).slice(0, 4);
+
+  const isMoreTabActive =
+    mobileMenuOpen ||
+    !resolvedMobileTabs.some((tab) =>
+      tab.end ? location.pathname === tab.to : location.pathname.startsWith(tab.to)
+    );
 
   const clockText = now.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
   const initial = (user?.full_name || fallbackInitial).charAt(0).toUpperCase();
@@ -261,7 +284,21 @@ export default function PortalLayout({
         ))}
       </div>
 
-      <div className={`${collapsed ? 'p-2.5' : 'p-4'} border-t border-slate-100 dark:border-[#182A46] flex-shrink-0 bg-slate-50/50 dark:bg-[#081224]/70 space-y-2`}>
+      <div className={`${collapsed ? 'p-2.5' : 'p-4'} border-t border-slate-100 dark:border-[#182A46] flex-shrink-0 bg-slate-50/50 dark:bg-[#081224]/70 space-y-2 safe-pb`}>
+        {!isStandalone && (
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              triggerInstall();
+            }}
+            title={tr('Cài ứng dụng ra màn hình chính', 'Install Mobile App')}
+            className={`w-full flex items-center justify-center ${collapsed ? 'px-2' : 'gap-2 px-3'} py-2 text-xs font-bold text-[#0055B8] dark:text-[#7CD4FF] bg-[#EBF5FF] hover:bg-[#D6ECFF] dark:bg-[#0F264A] dark:hover:bg-[#163668] rounded-xl border border-[#BFE0FF] dark:border-[#1E3F73] transition-colors`}
+          >
+            <span>📲</span>
+            {!collapsed && <span className="truncate">{tr('Cài App điện thoại', 'Install Mobile App')}</span>}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => {
@@ -324,7 +361,7 @@ export default function PortalLayout({
       </div>
 
       <div
-        className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-200 ease-out ${
+        className={`flex-1 flex flex-col min-w-0 pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] lg:pb-0 transition-[padding] duration-200 ease-out ${
           sidebarCollapsed ? 'lg:pl-[76px]' : 'lg:pl-64'
         }`}
       >
@@ -429,6 +466,71 @@ export default function PortalLayout({
       </div>
 
       <CmcFloatingSupportWidget />
+
+      {/* Native-style Mobile Bottom Tab Navigation (< lg) */}
+      <nav
+        aria-label={tr('Điều hướng nhanh trên di động', 'Mobile quick navigation')}
+        className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white/95 dark:bg-[#0B1628]/95 backdrop-blur-lg border-t border-slate-200/90 dark:border-[#182A46] shadow-[0_-6px_24px_rgba(0,32,74,0.08)] safe-pb"
+      >
+        <div className="grid grid-cols-5 h-[58px] max-w-xl mx-auto px-1">
+          {resolvedMobileTabs.map((tab) => {
+            const TabIcon = tab.icon;
+            return (
+              <NavLink
+                key={tab.to}
+                to={tab.to}
+                end={tab.end}
+                onClick={() => setMobileMenuOpen(false)}
+                className={({ isActive }) =>
+                  `relative flex flex-col items-center justify-center gap-0.5 px-1 rounded-xl transition-all active:scale-95 ${
+                    isActive
+                      ? 'text-[#0055B8] dark:text-[#56C8FF]'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="season-nav-pill absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[3px] rounded-b-full bg-[#0077C8] dark:bg-[#36B3FF]"
+                      />
+                    )}
+                    {TabIcon && <TabIcon className="w-[21px] h-[21px] flex-shrink-0" />}
+                    <span className="text-[10px] font-bold leading-tight truncate max-w-full">
+                      {tab.shortLabel || tab.label}
+                    </span>
+                  </>
+                )}
+              </NavLink>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            aria-expanded={mobileMenuOpen}
+            aria-label={tr('Mở toàn bộ danh mục', 'Open full navigation menu')}
+            className={`relative flex flex-col items-center justify-center gap-0.5 px-1 rounded-xl transition-all active:scale-95 ${
+              isMoreTabActive
+                ? 'text-[#0055B8] dark:text-[#56C8FF]'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+            }`}
+          >
+            {isMoreTabActive && (
+              <span
+                aria-hidden="true"
+                className="season-nav-pill absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[3px] rounded-b-full bg-[#0077C8] dark:bg-[#36B3FF]"
+              />
+            )}
+            <IconBars className="w-[21px] h-[21px] flex-shrink-0" />
+            <span className="text-[10px] font-bold leading-tight truncate max-w-full">
+              {tr('Thêm', 'More')}
+            </span>
+          </button>
+        </div>
+      </nav>
+
       <DonateModal open={donateOpen} onClose={() => setDonateOpen(false)} />
     </div>
   );

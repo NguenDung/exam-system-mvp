@@ -29,6 +29,17 @@ const SUPPORTS_FULLSCREEN =
   typeof document !== 'undefined' &&
   Boolean(document.documentElement?.requestFullscreen || document.documentElement?.webkitRequestFullscreen);
 
+function isMobileOrStandaloneEnv() {
+  if (typeof window === 'undefined') return false;
+  const standalone = Boolean(
+    window.matchMedia?.('(display-mode: standalone)')?.matches ||
+      window.matchMedia?.('(display-mode: fullscreen)')?.matches ||
+      window.navigator?.standalone === true
+  );
+  const mobileScreen = window.innerWidth < 768;
+  return standalone || mobileScreen;
+}
+
 async function requestBrowserFullscreen() {
   if (typeof document === 'undefined') return false;
   const el = document.documentElement;
@@ -326,6 +337,7 @@ export default function ExamTakingPage() {
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const [unsyncedCount, setUnsyncedCount] = useState(0);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showTimeWarning, setShowTimeWarning] = useState(false);
   const [violationCount, setViolationCount] = useState(0);
@@ -333,6 +345,7 @@ export default function ExamTakingPage() {
   const [showViolationWarning, setShowViolationWarning] = useState(false);
   const [lastViolationReason, setLastViolationReason] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(() => Boolean(getFullscreenElement()));
+  const [enforceFullscreen] = useState(() => SUPPORTS_FULLSCREEN && !isMobileOrStandaloneEnv());
   const [copyNotice, setCopyNotice] = useState('');
   const [proctorNotice, setProctorNotice] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -1206,7 +1219,7 @@ export default function ExamTakingPage() {
           onSubmit={async (e) => {
             e.preventDefault();
             if (confirmSubmitDisabled) return;
-            if (!needsPassword && SUPPORTS_FULLSCREEN) {
+            if (!needsPassword && enforceFullscreen) {
               const ok = await requestBrowserFullscreen();
               if (ok) {
                 hasEnteredFullscreenRef.current = true;
@@ -1228,10 +1241,15 @@ export default function ExamTakingPage() {
             </p>
           )}
           <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-            {tr(
-              'Phòng thi sẽ bật chế độ Toàn màn hình (Fullscreen) và đếm ngược ngay khi bạn bấm xác nhận. Thoát toàn màn hình, chuyển tab hoặc rời cửa sổ sẽ bị ghi nhận vi phạm quy chế.',
-              'The exam room enforces Fullscreen mode and starts the countdown immediately once you confirm. Exiting fullscreen, switching tabs, or leaving the window will be logged as a violation.'
-            )}
+            {enforceFullscreen
+              ? tr(
+                  'Phòng thi sẽ bật chế độ Toàn màn hình (Fullscreen) và đếm ngược ngay khi bạn bấm xác nhận. Thoát toàn màn hình, chuyển tab hoặc rời cửa sổ sẽ bị ghi nhận vi phạm quy chế.',
+                  'The exam room enforces Fullscreen mode and starts the countdown immediately once you confirm. Exiting fullscreen, switching tabs, or leaving the window will be logged as a violation.'
+                )
+              : tr(
+                  'Đồng hồ làm bài sẽ bắt đầu đếm ngược ngay khi bạn bấm xác nhận. Chuyển ứng dụng, chuyển tab hoặc rời khỏi màn hình thi sẽ bị ghi nhận vi phạm quy chế.',
+                  'Your exam timer starts immediately once you confirm. Switching apps, changing tabs, or leaving the exam screen will be logged as a violation.'
+                )}
           </p>
 
           {needsPassword && (
@@ -1278,7 +1296,9 @@ export default function ExamTakingPage() {
               disabled={confirmSubmitDisabled}
               className="btn-primary text-sm disabled:opacity-50"
             >
-              {tr('Bắt đầu làm bài (Toàn màn hình)', 'Start Exam (Fullscreen)')}
+              {enforceFullscreen
+                ? tr('Bắt đầu làm bài (Toàn màn hình)', 'Start Exam (Fullscreen)')
+                : tr('Bắt đầu làm bài ngay', 'Start Exam Now')}
             </button>
           </div>
         </form>
@@ -1343,7 +1363,7 @@ export default function ExamTakingPage() {
         : 'text-sm sm:text-base';
 
   const showFullscreenGate =
-    SUPPORTS_FULLSCREEN &&
+    enforceFullscreen &&
     !isFullscreen &&
     Boolean(attempt) &&
     attempt.status !== 'completed' &&
@@ -1359,7 +1379,7 @@ export default function ExamTakingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-12 select-none">
+    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-24 lg:pb-12 select-none">
       {submitError && (
         <div className="fixed top-4 right-4 z-50 px-4 py-2.5 rounded-md shadow-lg text-white text-sm font-medium bg-red-700">
           {resolveMessage(submitError)}
@@ -1409,20 +1429,20 @@ export default function ExamTakingPage() {
         </div>
       )}
 
-      {/* Top CMC Exam Room Header (distraction-free) */}
-      <header className="sticky top-0 z-30 bg-gradient-to-r from-[#001A45] via-[#00367A] to-[#0055B8] text-white border-b border-white/15 shadow-md">
-        <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-white/15 border border-white/25 p-1.5 flex items-center justify-center flex-shrink-0">
+      {/* Top CMC Exam Room Header (distraction-free, compact on phones) */}
+      <header className="sticky top-0 z-30 bg-gradient-to-r from-[#001A45] via-[#00367A] to-[#0055B8] text-white border-b border-white/15 shadow-md safe-pt">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2 sm:py-3 flex items-center justify-between gap-2 sm:gap-4 flex-wrap">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white/15 border border-white/25 p-1 sm:p-1.5 flex items-center justify-center flex-shrink-0">
               <img src="/brand/cmc-icon.png" alt="CMC" className="w-full h-full object-contain brightness-0 invert" />
             </div>
             <div className="min-w-0">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#FFE84D] leading-none">
+              <div className="hidden sm:block text-[10px] font-bold uppercase tracking-wider text-[#FFE84D] leading-none">
                 {tr('CMC UNIVERSITY · PHÒNG THI TRỰC TUYẾN', 'CMC UNIVERSITY · ONLINE EXAM ROOM')}
               </div>
-              <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+              <div className="flex items-center gap-1.5 sm:gap-2 sm:mt-0.5 flex-wrap">
                 <div className="font-bold text-xs sm:text-sm tracking-tight text-white truncate">
-                  {tr('Phiên làm bài', 'Attempt')} <span className="font-mono text-sky-200">#{attempt?.id}</span>
+                  {tr('Phiên', 'Attempt')} <span className="font-mono text-sky-200">#{attempt?.id}</span>
                   {attempt?.attempt_number > 1 && (
                     <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-400/25 text-sky-100 border border-sky-300/30">
                       {tr(`Lượt ${attempt.attempt_number}`, `Try #${attempt.attempt_number}`)}
@@ -1431,10 +1451,10 @@ export default function ExamTakingPage() {
                 </div>
                 {examMode === 'practice' && (
                   <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-400/25 text-violet-100 border border-violet-300/40 whitespace-nowrap">
-                    {tr('Chế độ Luyện tập', 'Practice Mode')}
+                    {tr('Luyện tập', 'Practice')}
                   </span>
                 )}
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 text-sky-100 border border-white/20 whitespace-nowrap">
+                <span className="hidden md:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 text-sky-100 border border-white/20 whitespace-nowrap">
                   {shuffleQuestions
                     ? shuffleOptions
                       ? tr('Đảo câu & đáp án', 'Shuffled Q&A')
@@ -1444,7 +1464,7 @@ export default function ExamTakingPage() {
                       : tr('Thứ tự cố định', 'Fixed Order')}
                 </span>
                 {SUPPORTS_FULLSCREEN && isFullscreen && (
-                  <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-400/20 text-emerald-200 border border-emerald-300/30 whitespace-nowrap">
+                  <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-400/20 text-emerald-200 border border-emerald-300/30 whitespace-nowrap">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
                     {tr('Giám sát toàn màn hình', 'Fullscreen Proctored')}
                   </span>
@@ -1453,13 +1473,13 @@ export default function ExamTakingPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3.5 flex-wrap">
+          <div className="flex items-center gap-1.5 sm:gap-3 flex-wrap">
             {violationCount > 0 && (
-              <span className="text-xs px-2.5 py-1 rounded-full font-bold bg-rose-500/25 text-rose-100 border border-rose-300/40 whitespace-nowrap">
-                {tr('Vi phạm:', 'Violations:')} {violationCount}/{maxViolations}
+              <span className="text-[11px] sm:text-xs px-2 sm:px-2.5 py-1 rounded-full font-bold bg-rose-500/25 text-rose-100 border border-rose-300/40 whitespace-nowrap">
+                {tr('VP:', 'V:')} {violationCount}/{maxViolations}
               </span>
             )}
-            {saveStatus === 'saving' && <span className="text-xs text-sky-200">{tr('Đang lưu...', 'Saving...')}</span>}
+            {saveStatus === 'saving' && <span className="hidden sm:inline text-xs text-sky-200">{tr('Đang lưu...', 'Saving...')}</span>}
             {saveStatus === 'saved' && (
               <span className="hidden sm:inline-flex items-center gap-1 text-xs text-emerald-300 font-semibold">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
@@ -1467,10 +1487,12 @@ export default function ExamTakingPage() {
               </span>
             )}
             {saveStatus === 'error' && (
-              <span className="text-xs text-rose-300 font-semibold">{tr('Lưu lỗi mạng', 'Network save error')}</span>
+              <span className="text-[11px] sm:text-xs text-rose-300 font-semibold">{tr('Lỗi mạng', 'Sync err')}</span>
             )}
 
-            <LanguageToggle variant="topbar" />
+            <div className="hidden sm:block">
+              <LanguageToggle variant="topbar" />
+            </div>
 
             {attempt && (
               <CountdownTimer
@@ -1484,16 +1506,23 @@ export default function ExamTakingPage() {
             <button
               onClick={() => setShowConfirm(true)}
               disabled={submitting}
-              className="px-4 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl font-bold text-xs sm:text-sm shadow-sm transition-colors"
+              className="px-3 sm:px-4 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl font-bold text-xs sm:text-sm shadow-sm transition-colors whitespace-nowrap"
             >
               {submitting ? <Spinner size="sm" /> : tr('Nộp bài', 'Submit')}
             </button>
           </div>
         </div>
+        {/* Slim mobile answer-progress indicator */}
+        <div className="h-1 w-full bg-white/15 lg:hidden">
+          <div
+            className="h-full bg-emerald-400 transition-all duration-300"
+            style={{ width: `${Math.round((answeredCount / (totalCount || 1)) * 100)}%` }}
+          />
+        </div>
       </header>
 
       {/* Main Content: 2 Columns */}
-      <main className="max-w-7xl mx-auto px-4 py-6">
+      <main className="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6">
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
           {/* Left Column: Current Question View (3 cols on lg) */}
           <section className="lg:col-span-3 space-y-4">
@@ -1588,7 +1617,7 @@ export default function ExamTakingPage() {
               </div>
             )}
 
-            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm">
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-6 shadow-sm">
               {/* Question Header */}
               <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4 mb-4 gap-2 flex-wrap">
                 <div className="flex items-center gap-2.5 flex-wrap">
@@ -1752,7 +1781,7 @@ export default function ExamTakingPage() {
                         onClick={() => handleSelectAnswer(currentQuestion.id, opt.originalKey, currentQType)}
                         disabled={submitting}
                         aria-pressed={isSelected}
-                        className={`w-full flex items-start gap-3 p-4 rounded-xl border text-left transition-all ${optionFontClass} ${isSelected
+                        className={`w-full flex items-start gap-3 p-3.5 sm:p-4 min-h-[52px] rounded-xl border text-left transition-all active:scale-[0.99] ${optionFontClass} ${isSelected
                           ? 'border-[#0077C8] dark:border-[#36B3FF] bg-[#EBF5FF] dark:bg-[#0F2A52] text-[#002B5C] dark:text-sky-100 font-semibold shadow-sm'
                           : 'border-slate-200 dark:border-[#1E3557] bg-white dark:bg-[#0D1B33] text-slate-700 dark:text-slate-200 hover:border-[#7CC9FF] dark:hover:border-[#009FE3] hover:bg-[#F7FBFF] dark:hover:bg-[#112442]'
                           }`}
@@ -1783,8 +1812,8 @@ export default function ExamTakingPage() {
                 </div>
               )}
 
-              {/* Question Navigation Controls */}
-              <div className="flex items-center justify-between pt-6 mt-6 border-t border-slate-100 dark:border-slate-800">
+              {/* Question Navigation Controls (Desktop inline; mobile uses thumb-friendly sticky bottom bar) */}
+              <div className="hidden lg:flex items-center justify-between pt-6 mt-6 border-t border-slate-100 dark:border-slate-800">
                 <button
                   onClick={() => setCurrentIndex((idx) => Math.max(0, idx - 1))}
                   disabled={currentIndex === 0}
@@ -1827,8 +1856,8 @@ export default function ExamTakingPage() {
             </div>
           </section>
 
-          {/* Right Column: Question Palette (1 col on lg) */}
-          <aside className="lg:col-span-1 space-y-4">
+          {/* Right Column: Question Palette (Desktop only; mobile uses slide-up drawer) */}
+          <aside className="hidden lg:block lg:col-span-1 space-y-4">
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm sticky top-20">
               <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm mb-3">
                 {tr('Bảng câu hỏi', 'Question Navigator')} ({totalCount})
@@ -1918,6 +1947,169 @@ export default function ExamTakingPage() {
         </div>
       </main>
 
+      {/* Sticky Thumb-Friendly Mobile Bottom Action Bar (< lg) */}
+      <div className="fixed bottom-0 inset-x-0 z-30 lg:hidden bg-white/95 dark:bg-slate-900/95 backdrop-blur-lg border-t border-slate-200 dark:border-slate-800 px-3 py-2.5 safe-pb shadow-[0_-6px_22px_rgba(0,0,0,0.08)]">
+        <div className="max-w-xl mx-auto flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setCurrentIndex((idx) => Math.max(0, idx - 1))}
+            disabled={currentIndex === 0}
+            className="btn-secondary px-3 py-2 text-xs font-bold min-h-[44px] disabled:opacity-40 whitespace-nowrap"
+          >
+            &larr; {tr('Trước', 'Prev')}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobilePaletteOpen(true)}
+            className="flex-1 min-w-0 min-h-[44px] px-3 py-1.5 rounded-xl bg-[#F0F8FF] dark:bg-[#0F2342] border border-[#CBE6FF] dark:border-[#1E3F73] text-[#002B5C] dark:text-sky-100 flex flex-col items-center justify-center active:scale-[0.98] transition-transform"
+          >
+            <span className="text-xs font-extrabold leading-tight flex items-center gap-1.5">
+              <span>{tr('Câu', 'Q')} {currentIndex + 1}/{totalCount}</span>
+              <span className="text-[10px] text-[#0077C8] dark:text-[#56C8FF]">▲</span>
+            </span>
+            <span className="text-[10px] text-slate-600 dark:text-slate-300 leading-tight flex items-center gap-1.5 mt-0.5">
+              <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                {answeredCount}/{totalCount} ✓
+              </span>
+              {flaggedCount > 0 && (
+                <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                  · ⚑ {flaggedCount}
+                </span>
+              )}
+            </span>
+          </button>
+
+          {currentIndex < totalCount - 1 ? (
+            <button
+              type="button"
+              onClick={() => setCurrentIndex((idx) => Math.min(totalCount - 1, idx + 1))}
+              className="btn-primary px-3.5 py-2 text-xs font-bold min-h-[44px] whitespace-nowrap"
+            >
+              {tr('Tiếp', 'Next')} &rarr;
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowConfirm(true)}
+              disabled={submitting}
+              className="btn-success px-3.5 py-2 text-xs font-bold min-h-[44px] whitespace-nowrap"
+            >
+              {tr('Nộp bài', 'Submit')}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Mobile Slide-Up Question Navigator Bottom Sheet (< lg) */}
+      {mobilePaletteOpen && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden bg-black/55 backdrop-blur-sm flex items-end justify-center animate-fade-in"
+          onClick={() => setMobilePaletteOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl bg-white dark:bg-slate-900 rounded-t-3xl border-t border-slate-200 dark:border-slate-700 shadow-2xl p-5 max-h-[80dvh] flex flex-col safe-pb animate-scale-in"
+          >
+            <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mb-3 flex-shrink-0" />
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800 flex-shrink-0">
+              <div>
+                <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
+                  {tr('Bảng chọn nhanh câu hỏi', 'Quick Question Navigator')}
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  {tr('Đã làm:', 'Answered:')} <strong className="text-emerald-700 dark:text-emerald-400">{answeredCount}/{totalCount}</strong>
+                  {flaggedCount > 0 && (
+                    <>
+                      {' · '}
+                      {tr('Đặt cờ:', 'Flagged:')} <strong className="text-amber-700 dark:text-amber-400">{flaggedCount}</strong>
+                    </>
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobilePaletteOpen(false)}
+                aria-label={tr('Đóng bảng câu hỏi', 'Close question navigator')}
+                className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center text-lg leading-none"
+              >
+                &times;
+              </button>
+            </div>
+
+            <div className="overflow-y-auto py-4 space-y-4">
+              <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-slate-600 dark:text-slate-400">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-emerald-600 inline-block" />
+                  {tr('Đã làm', 'Answered')}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 inline-block" />
+                  {tr('Chưa làm', 'Unanswered')}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded-full bg-amber-400 inline-block" />
+                  {tr('Đặt cờ', 'Flagged')}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded border-2 border-[#0055B8] dark:border-[#36B3FF] inline-block" />
+                  {tr('Đang xem', 'Current')}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-5 gap-2.5">
+                {questions.map((q, idx) => {
+                  const isAnswered = String(answers[q.id] || '').trim() !== '';
+                  const isQFlagged = !!flagged[q.id];
+                  const isCurrent = idx === currentIndex;
+                  const colorClass = isAnswered
+                    ? 'bg-emerald-600 text-white font-bold border border-emerald-700'
+                    : isQFlagged
+                      ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 font-semibold border border-amber-400 dark:border-amber-600'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700';
+                  const activeRing = isCurrent
+                    ? 'ring-2 ring-[#0055B8] dark:ring-[#36B3FF] ring-offset-2 dark:ring-offset-slate-900 font-extrabold'
+                    : '';
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => {
+                        setCurrentIndex(idx);
+                        setMobilePaletteOpen(false);
+                      }}
+                      className={`relative h-11 rounded-xl text-sm flex items-center justify-center transition-all active:scale-95 ${colorClass} ${activeRing}`}
+                    >
+                      {idx + 1}
+                      {isQFlagged && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 border-2 border-white dark:border-slate-900"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobilePaletteOpen(false);
+                  setShowConfirm(true);
+                }}
+                disabled={submitting}
+                className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-sm transition-colors shadow-sm"
+              >
+                {tr('Hoàn thành & Nộp bài', 'Finish & Submit Exam')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Confirmation Modal */}
       {showConfirm && (
         <SubmitConfirmModal
@@ -1943,9 +2135,9 @@ export default function ExamTakingPage() {
           count={violationCount}
           maxViolations={maxViolations}
           reason={lastViolationReason}
-          requiresFullscreen={SUPPORTS_FULLSCREEN && !isFullscreen}
+          requiresFullscreen={enforceFullscreen && !isFullscreen}
           onDismiss={async () => {
-            if (SUPPORTS_FULLSCREEN && !getFullscreenElement()) {
+            if (enforceFullscreen && !getFullscreenElement()) {
               const ok = await requestBrowserFullscreen();
               if (ok) {
                 hasEnteredFullscreenRef.current = true;

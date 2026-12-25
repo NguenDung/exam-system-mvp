@@ -27,6 +27,20 @@ export default function ReportPreviewModal({
   const [proctorName, setProctorName] = useState(initialProctorName);
   const [note, setNote] = useState(initialNote);
   const [showCustomize, setShowCustomize] = useState(false);
+  const [iframeHeight, setIframeHeight] = useState(landscape ? 760 : 1060);
+
+  const syncIframeHeight = () => {
+    try {
+      const doc = iframeRef.current?.contentDocument;
+      if (!doc?.body) return;
+      const contentH = Math.max(doc.body.scrollHeight, doc.documentElement?.scrollHeight || 0);
+      if (contentH > 200) {
+        setIframeHeight(Math.max(contentH + 36, landscape ? 720 : 980));
+      }
+    } catch {
+      // Ignore cross-origin or detached iframe
+    }
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -206,19 +220,20 @@ export default function ReportPreviewModal({
         {/* Live A4 Paper Sheet Preview */}
         <div className="flex-1 overflow-auto bg-slate-200/80 dark:bg-slate-950 p-3 sm:p-6">
           <div
-            className="mx-auto bg-white shadow-xl border border-slate-300 rounded-sm overflow-hidden"
+            className="mx-auto cmc-btn-white bg-white shadow-xl border border-slate-300 rounded-sm overflow-hidden"
             style={{
-              width: landscape ? 'min(100%, 1060px)' : 'min(100%, 820px)',
-              minHeight: landscape ? '660px' : '960px',
+              width: landscape ? 'min(100%, 1080px)' : 'min(100%, 820px)',
             }}
           >
             <iframe
               ref={iframeRef}
               title={title || 'A4 Report Preview'}
               srcDoc={html}
-              className="w-full border-0 bg-white block"
+              onLoad={syncIframeHeight}
+              className="w-full border-0 cmc-btn-white bg-white block"
               style={{
-                height: landscape ? '740px' : '1060px',
+                height: `${iframeHeight}px`,
+                backgroundColor: '#ffffff',
               }}
             />
           </div>

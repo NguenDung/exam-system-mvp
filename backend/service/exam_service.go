@@ -1374,28 +1374,69 @@ func (s *examService) ExportResultsCSV(ctx context.Context, teacherID, examID ui
 	if err != nil {
 		return nil, "", err
 	}
+	_, maxPts, err := s.examRepo.GetQuestionStats(ctx, examID)
+	if err != nil || maxPts <= 0 {
+		maxPts = 10
+	}
 
 	var buf bytes.Buffer
 	buf.Write([]byte{0xEF, 0xBB, 0xBF}) // UTF-8 BOM
 	writer := csv.NewWriter(&buf)
-	_ = writer.Write([]string{"Họ tên", "Email", "Điểm số", "Trạng thái", "Số lần vi phạm", "Thời gian nộp"})
+	_ = writer.Write([]string{
+		"Họ tên", "Mã SV", "Email", "Điểm số", "Thang điểm", "Quy đổi (Hệ 10)",
+		"Xếp loại", "Trạng thái", "Số câu đúng", "Số câu sai", "Số lần vi phạm",
+		"Gia hạn (+phút)", "Thời gian nộp", "Ghi chú",
+	})
 
 	for _, a := range attempts {
+		isDone := a.Status == "completed"
 		statusStr := "Đang làm"
-		if a.Status == "completed" {
+		scoreStr := ""
+		scaledStr := ""
+		rankStr := ""
+		if isDone {
 			statusStr = "Đã nộp"
+			scoreStr = fmt.Sprintf("%.2f", a.Score)
+			s10 := math.Round(((a.Score/maxPts)*10)*100) / 100
+			if s10 > 10 {
+				s10 = 10
+			}
+			if s10 < 0 {
+				s10 = 0
+			}
+			scaledStr = fmt.Sprintf("%.2f", s10)
+			switch {
+			case s10 >= 8.5:
+				rankStr = "Xuất sắc (A)"
+			case s10 >= 7.0:
+				rankStr = "Giỏi (B)"
+			case s10 >= 5.5:
+				rankStr = "Khá (C)"
+			case s10 >= 4.0:
+				rankStr = "Trung bình (D)"
+			default:
+				rankStr = "Chưa đạt (F)"
+			}
 		}
 		submittedAtStr := ""
 		if a.SubmittedAt != nil {
-			submittedAtStr = a.SubmittedAt.Format("2006-01-02 15:04:05")
+			submittedAtStr = a.SubmittedAt.Format("02/01/2006 15:04:05")
 		}
 		_ = writer.Write([]string{
 			sanitizeCSVCell(a.User.FullName),
+			sanitizeCSVCell(a.User.StudentCode),
 			sanitizeCSVCell(a.User.Email),
-			fmt.Sprintf("%.2f", a.Score),
+			scoreStr,
+			fmt.Sprintf("%.2f", maxPts),
+			scaledStr,
+			sanitizeCSVCell(rankStr),
 			sanitizeCSVCell(statusStr),
+			fmt.Sprintf("%d", a.CorrectCount),
+			fmt.Sprintf("%d", a.WrongCount),
 			fmt.Sprintf("%d", a.ViolationCount),
+			fmt.Sprintf("%d", a.ExtraMinutes),
 			sanitizeCSVCell(submittedAtStr),
+			sanitizeCSVCell(a.TeacherNote),
 		})
 	}
 	writer.Flush()

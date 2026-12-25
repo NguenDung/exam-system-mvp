@@ -658,6 +658,46 @@ func (h *ExcelHandler) ImportQuestionBank(c *gin.Context) {
 	})
 }
 
+func classifyScore10Vi(score, maxPoints float64) (float64, string) {
+	denom := maxPoints
+	if denom <= 0 {
+		denom = 10
+	}
+	s10 := (score / denom) * 10
+	if s10 < 0 {
+		s10 = 0
+	}
+	if s10 > 10 {
+		s10 = 10
+	}
+	s10 = float64(int(s10*100+0.5)) / 100
+	switch {
+	case s10 >= 8.5:
+		return s10, "Xuất sắc (A)"
+	case s10 >= 7.0:
+		return s10, "Giỏi (B)"
+	case s10 >= 5.5:
+		return s10, "Khá (C)"
+	case s10 >= 4.0:
+		return s10, "Trung bình (D)"
+	default:
+		return s10, "Chưa đạt (F)"
+	}
+}
+
+func questionTypeLabelVi(qType string) string {
+	switch models.SafeQuestionType(qType) {
+	case models.QuestionTypeMultiple:
+		return "Nhiều đáp án"
+	case models.QuestionTypeTrueFalse:
+		return "Đúng / Sai"
+	case models.QuestionTypeShortAnswer:
+		return "Trả lời ngắn"
+	default:
+		return "1 đáp án"
+	}
+}
+
 // ExportClassGradebookXLSX generates a styled university-formatted Excel (.xlsx) class gradebook report.
 func (h *ExcelHandler) ExportClassGradebookXLSX(c *gin.Context) {
 	teacherID := c.GetUint("user_id")
@@ -671,91 +711,243 @@ func (h *ExcelHandler) ExportClassGradebookXLSX(c *gin.Context) {
 		return
 	}
 
+	var teacher models.User
+	_ = h.db.WithContext(c.Request.Context()).Select("full_name, department").First(&teacher, teacherID).Error
+
 	f := excelize.NewFile()
 	defer func() { _ = f.Close() }()
 	sheet := "So_Diem_Lop"
 	f.SetSheetName("Sheet1", sheet)
 
+	thinBorders := []excelize.Border{
+		{Type: "left", Color: "#CBD5E1", Style: 1},
+		{Type: "right", Color: "#CBD5E1", Style: 1},
+		{Type: "top", Color: "#CBD5E1", Style: 1},
+		{Type: "bottom", Color: "#CBD5E1", Style: 1},
+	}
+
 	titleStyle, _ := f.NewStyle(&excelize.Style{
 		Font:      &excelize.Font{Bold: true, Size: 14, Color: "#0A2540"},
-		Alignment: &excelize.Alignment{Horizontal: "left", Vertical: "center"},
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center"},
 	})
 	subStyle, _ := f.NewStyle(&excelize.Style{
-		Font: &excelize.Font{Size: 10, Color: "#475569"},
+		Font:      &excelize.Font{Italic: true, Size: 10, Color: "#334155"},
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
 	})
 	hdrStyle, _ := f.NewStyle(&excelize.Style{
 		Font:      &excelize.Font{Bold: true, Size: 10, Color: "#FFFFFF"},
 		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#0055B8"}, Pattern: 1},
 		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
-		Border: []excelize.Border{
-			{Type: "left", Color: "#CBD5E1", Style: 1},
-			{Type: "right", Color: "#CBD5E1", Style: 1},
-			{Type: "top", Color: "#CBD5E1", Style: 1},
-			{Type: "bottom", Color: "#CBD5E1", Style: 1},
-		},
+		Border:    thinBorders,
 	})
-	cellStyle, _ := f.NewStyle(&excelize.Style{
-		Border: []excelize.Border{
-			{Type: "left", Color: "#E2E8F0", Style: 1},
-			{Type: "right", Color: "#E2E8F0", Style: 1},
-			{Type: "top", Color: "#E2E8F0", Style: 1},
-			{Type: "bottom", Color: "#E2E8F0", Style: 1},
-		},
-		Alignment: &excelize.Alignment{Vertical: "center"},
+	cellLeft, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Alignment: &excelize.Alignment{Horizontal: "left", Vertical: "center", WrapText: true},
 	})
-
-	_ = f.SetCellValue(sheet, "A1", "TRƯỜNG ĐẠI HỌC CMC — SỔ ĐIỂM TỔNG HỢP LỚP HỌC PHẦN")
-	_ = f.SetCellStyle(sheet, "A1", "A1", titleStyle)
-	_ = f.SetCellValue(sheet, "A2", fmt.Sprintf("Lớp: %s (%s) | Tổng SV: %d | Số bài thi: %d | Ngày xuất: %s",
-		gb.ClassName, gb.ClassCode, gb.Summary.TotalStudents, gb.Summary.TotalExams, time.Now().Format("02/01/2006 15:04")))
-	_ = f.SetCellStyle(sheet, "A2", "A2", subStyle)
+	cellLeftAlt, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#F8FAFC"}, Pattern: 1},
+		Alignment: &excelize.Alignment{Horizontal: "left", Vertical: "center", WrapText: true},
+	})
+	cellCenter, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center"},
+	})
+	cellCenterAlt, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#F8FAFC"}, Pattern: 1},
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center"},
+	})
+	numStyle, _ := f.NewStyle(&excelize.Style{
+		Border:       thinBorders,
+		NumFmt:       2, // 0.00
+		Alignment:    &excelize.Alignment{Horizontal: "right", Vertical: "center"},
+	})
+	numStyleAlt, _ := f.NewStyle(&excelize.Style{
+		Border:       thinBorders,
+		Fill:         excelize.Fill{Type: "pattern", Color: []string{"#F8FAFC"}, Pattern: 1},
+		NumFmt:       2, // 0.00
+		Alignment:    &excelize.Alignment{Horizontal: "right", Vertical: "center"},
+	})
+	warnStyle, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Font:      &excelize.Font{Bold: true, Color: "#B91C1C"},
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#FEF2F2"}, Pattern: 1},
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center"},
+	})
+	warnNumStyle, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Font:      &excelize.Font{Bold: true, Color: "#B91C1C"},
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#FEF2F2"}, Pattern: 1},
+		NumFmt:    2,
+		Alignment: &excelize.Alignment{Horizontal: "right", Vertical: "center"},
+	})
+	summaryStyle, _ := f.NewStyle(&excelize.Style{
+		Font:      &excelize.Font{Bold: true, Size: 10, Color: "#0F172A"},
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#EFF6FF"}, Pattern: 1},
+		Border:    thinBorders,
+		Alignment: &excelize.Alignment{Horizontal: "left", Vertical: "center", WrapText: true},
+	})
+	sigStyle, _ := f.NewStyle(&excelize.Style{
+		Font:      &excelize.Font{Bold: true, Size: 10, Color: "#0F172A"},
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center"},
+	})
 
 	headers := []string{"STT", "Mã SV", "Họ và tên", "Email"}
 	for _, ex := range gb.Exams {
-		headers = append(headers, fmt.Sprintf("%s\n(%.1fđ)", ex.ExamCode, ex.MaxPoints))
+		headers = append(headers, fmt.Sprintf("%s\n(Tối đa %.1fđ)", ex.ExamCode, ex.MaxPoints))
 	}
-	headers = append(headers, "Điểm TB (Hệ 10)", "Xếp loại")
+	headers = append(headers, "Hoàn thành", "Điểm TB (Hệ 10)", "Xếp loại")
+	lastCol, _ := excelize.ColumnNumberToName(len(headers))
 
-	headerRow := 4
+	_ = f.MergeCell(sheet, "A1", lastCol+"1")
+	_ = f.SetCellValue(sheet, "A1", "TRƯỜNG ĐẠI HỌC CMC — SỔ ĐIỂM TỔNG HỢP LỚP HỌC PHẦN")
+	_ = f.SetCellStyle(sheet, "A1", lastCol+"1", titleStyle)
+	_ = f.SetRowHeight(sheet, 1, 28)
+
+	_ = f.MergeCell(sheet, "A2", lastCol+"2")
+	metaLine := fmt.Sprintf("Lớp học phần: %s (%s)  |  Giảng viên: %s", gb.ClassName, gb.ClassCode, teacher.FullName)
+	if strings.TrimSpace(teacher.Department) != "" {
+		metaLine += fmt.Sprintf(" (%s)", teacher.Department)
+	}
+	_ = f.SetCellValue(sheet, "A2", metaLine)
+	_ = f.SetCellStyle(sheet, "A2", lastCol+"2", subStyle)
+	_ = f.SetRowHeight(sheet, 2, 20)
+
+	_ = f.MergeCell(sheet, "A3", lastCol+"3")
+	_ = f.SetCellValue(sheet, "A3", fmt.Sprintf("Sĩ số: %d SV  |  Số bài kiểm tra: %d  |  TB lớp: %.2f  |  Cao nhất: %.2f  |  Thấp nhất: %.2f  |  Cảnh báo (<4.0): %d SV  |  Xuất lúc: %s",
+		gb.Summary.TotalStudents, gb.Summary.TotalExams, gb.Summary.ClassAverage, gb.Summary.HighestAverage, gb.Summary.LowestAverage, gb.Summary.AtRiskCount, time.Now().Format("02/01/2006 15:04")))
+	_ = f.SetCellStyle(sheet, "A3", lastCol+"3", subStyle)
+	_ = f.SetRowHeight(sheet, 3, 20)
+
+	headerRow := 5
 	for idx, hName := range headers {
 		cell, _ := excelize.CoordinatesToCellName(idx+1, headerRow)
 		_ = f.SetCellValue(sheet, cell, hName)
 		_ = f.SetCellStyle(sheet, cell, cell, hdrStyle)
 		col, _ := excelize.ColumnNumberToName(idx + 1)
-		width := 16.0
-		if idx == 0 {
+		width := 15.0
+		switch {
+		case idx == 0:
 			width = 6
-		} else if idx == 2 || idx == 3 {
-			width = 26
+		case idx == 1:
+			width = 14
+		case idx == 2:
+			width = 25
+		case idx == 3:
+			width = 28
+		case idx == len(headers)-3:
+			width = 13
+		case idx == len(headers)-2:
+			width = 16
+		case idx == len(headers)-1:
+			width = 16
 		}
 		_ = f.SetColWidth(sheet, col, col, width)
 	}
-	_ = f.SetRowHeight(sheet, headerRow, 30)
+	_ = f.SetRowHeight(sheet, headerRow, 32)
+	_ = f.SetPanes(sheet, &excelize.Panes{Freeze: true, Split: false, XSplit: 0, YSplit: headerRow, TopLeftCell: fmt.Sprintf("A%d", headerRow+1), ActivePane: "bottomLeft"})
 
 	for rIdx, st := range gb.Students {
 		rowNum := headerRow + 1 + rIdx
-		vals := []any{rIdx + 1, st.StudentCode, st.FullName, st.Email}
-		for _, ex := range gb.Exams {
+		isAlt := rIdx%2 == 1
+		isAtRisk := st.CompletedCount > 0 && st.AverageScore < 4.0
+
+		cLeft, cCenter, cNum := cellLeft, cellCenter, numStyle
+		if isAlt {
+			cLeft, cCenter, cNum = cellLeftAlt, cellCenterAlt, numStyleAlt
+		}
+
+		_ = f.SetCellValue(sheet, fmt.Sprintf("A%d", rowNum), rIdx+1)
+		_ = f.SetCellStyle(sheet, fmt.Sprintf("A%d", rowNum), fmt.Sprintf("A%d", rowNum), cCenter)
+
+		codeStr := st.StudentCode
+		if strings.TrimSpace(codeStr) == "" {
+			codeStr = "—"
+		}
+		_ = f.SetCellValue(sheet, fmt.Sprintf("B%d", rowNum), codeStr)
+		_ = f.SetCellStyle(sheet, fmt.Sprintf("B%d", rowNum), fmt.Sprintf("B%d", rowNum), cCenter)
+
+		_ = f.SetCellValue(sheet, fmt.Sprintf("C%d", rowNum), st.FullName)
+		_ = f.SetCellStyle(sheet, fmt.Sprintf("C%d", rowNum), fmt.Sprintf("C%d", rowNum), cLeft)
+
+		_ = f.SetCellValue(sheet, fmt.Sprintf("D%d", rowNum), st.Email)
+		_ = f.SetCellStyle(sheet, fmt.Sprintf("D%d", rowNum), fmt.Sprintf("D%d", rowNum), cLeft)
+
+		for eIdx, ex := range gb.Exams {
+			cell, _ := excelize.CoordinatesToCellName(5+eIdx, rowNum)
 			entry, ok := st.ExamScores[ex.ID]
-			if ok && entry.Score != nil {
-				vals = append(vals, *entry.Score)
+			if ok && entry.Status == "completed" && entry.Score != nil {
+				_ = f.SetCellValue(sheet, cell, *entry.Score)
+				_ = f.SetCellStyle(sheet, cell, cell, cNum)
+			} else if ok && entry.Status == "in_progress" {
+				_ = f.SetCellValue(sheet, cell, "Đang thi")
+				_ = f.SetCellStyle(sheet, cell, cell, cCenter)
 			} else {
-				vals = append(vals, "-")
+				_ = f.SetCellValue(sheet, cell, "Chưa thi")
+				_ = f.SetCellStyle(sheet, cell, cell, cCenter)
 			}
 		}
-		vals = append(vals, st.AverageScore, st.AcademicRank)
-		for cIdx, v := range vals {
-			cell, _ := excelize.CoordinatesToCellName(cIdx+1, rowNum)
-			_ = f.SetCellValue(sheet, cell, v)
-			_ = f.SetCellStyle(sheet, cell, cell, cellStyle)
+
+		doneColIdx := 5 + len(gb.Exams)
+		doneCell, _ := excelize.CoordinatesToCellName(doneColIdx, rowNum)
+		_ = f.SetCellValue(sheet, doneCell, fmt.Sprintf("%d/%d", st.CompletedCount, len(gb.Exams)))
+		_ = f.SetCellStyle(sheet, doneCell, doneCell, cCenter)
+
+		avgCell, _ := excelize.CoordinatesToCellName(doneColIdx+1, rowNum)
+		if st.CompletedCount > 0 {
+			_ = f.SetCellValue(sheet, avgCell, st.AverageScore)
+			if isAtRisk {
+				_ = f.SetCellStyle(sheet, avgCell, avgCell, warnNumStyle)
+			} else {
+				_ = f.SetCellStyle(sheet, avgCell, avgCell, cNum)
+			}
+		} else {
+			_ = f.SetCellValue(sheet, avgCell, "—")
+			_ = f.SetCellStyle(sheet, avgCell, avgCell, cCenter)
 		}
+
+		rankCell, _ := excelize.CoordinatesToCellName(doneColIdx+2, rowNum)
+		rankVal := st.AcademicRank
+		if strings.TrimSpace(rankVal) == "" {
+			rankVal = "Chưa xếp loại"
+		}
+		_ = f.SetCellValue(sheet, rankCell, rankVal)
+		if isAtRisk {
+			_ = f.SetCellStyle(sheet, rankCell, rankCell, warnStyle)
+		} else {
+			_ = f.SetCellStyle(sheet, rankCell, rankCell, cCenter)
+		}
+		_ = f.SetRowHeight(sheet, rowNum, 22)
 	}
 
-	sigRow := headerRow + len(gb.Students) + 3
-	_ = f.SetCellValue(sheet, fmt.Sprintf("A%d", sigRow), fmt.Sprintf("Thống kê lớp: Trung bình = %.2f | Cao nhất = %.2f | Thấp nhất = %.2f | Cảnh báo (<4.0) = %d SV",
-		gb.Summary.ClassAverage, gb.Summary.HighestAverage, gb.Summary.LowestAverage, gb.Summary.AtRiskCount))
-	_ = f.SetCellValue(sheet, fmt.Sprintf("B%d", sigRow+2), "GIẢNG VIÊN PHỤ TRÁCH")
-	_ = f.SetCellValue(sheet, fmt.Sprintf("D%d", sigRow+2), "PHÒNG KHẢO THÍ & ĐẢM BẢO CHẤT LƯỢNG")
+	sigRow := headerRow + len(gb.Students) + 2
+	_ = f.MergeCell(sheet, fmt.Sprintf("A%d", sigRow), fmt.Sprintf("%s%d", lastCol, sigRow))
+	_ = f.SetCellValue(sheet, fmt.Sprintf("A%d", sigRow), fmt.Sprintf("TỔNG KẾT LỚP %s: Sĩ số %d SV  |  Điểm TB chung = %.2f  |  Cao nhất = %.2f  |  Thấp nhất = %.2f  |  Nguy cơ thi lại (<4.0) = %d SV",
+		gb.ClassCode, gb.Summary.TotalStudents, gb.Summary.ClassAverage, gb.Summary.HighestAverage, gb.Summary.LowestAverage, gb.Summary.AtRiskCount))
+	_ = f.SetCellStyle(sheet, fmt.Sprintf("A%d", sigRow), fmt.Sprintf("%s%d", lastCol, sigRow), summaryStyle)
+	_ = f.SetRowHeight(sheet, sigRow, 24)
+
+	midColIdx := len(headers) / 2
+	if midColIdx < 2 {
+		midColIdx = 2
+	}
+	midCol, _ := excelize.ColumnNumberToName(midColIdx)
+	nextMidCol, _ := excelize.ColumnNumberToName(midColIdx + 1)
+
+	_ = f.MergeCell(sheet, fmt.Sprintf("A%d", sigRow+2), fmt.Sprintf("%s%d", midCol, sigRow+2))
+	_ = f.SetCellValue(sheet, fmt.Sprintf("A%d", sigRow+2), "XÁC NHẬN KHOA / PHÒNG KHẢO THÍ")
+	_ = f.SetCellStyle(sheet, fmt.Sprintf("A%d", sigRow+2), fmt.Sprintf("%s%d", midCol, sigRow+2), sigStyle)
+
+	_ = f.MergeCell(sheet, fmt.Sprintf("%s%d", nextMidCol, sigRow+2), fmt.Sprintf("%s%d", lastCol, sigRow+2))
+	_ = f.SetCellValue(sheet, fmt.Sprintf("%s%d", nextMidCol, sigRow+2), "GIẢNG VIÊN PHỤ TRÁCH")
+	_ = f.SetCellStyle(sheet, fmt.Sprintf("%s%d", nextMidCol, sigRow+2), fmt.Sprintf("%s%d", lastCol, sigRow+2), sigStyle)
+
+	if strings.TrimSpace(teacher.FullName) != "" {
+		_ = f.MergeCell(sheet, fmt.Sprintf("%s%d", nextMidCol, sigRow+6), fmt.Sprintf("%s%d", lastCol, sigRow+6))
+		_ = f.SetCellValue(sheet, fmt.Sprintf("%s%d", nextMidCol, sigRow+6), teacher.FullName)
+		_ = f.SetCellStyle(sheet, fmt.Sprintf("%s%d", nextMidCol, sigRow+6), fmt.Sprintf("%s%d", lastCol, sigRow+6), sigStyle)
+	}
 
 	var buf bytes.Buffer
 	if err := f.Write(&buf); err != nil {
@@ -779,6 +971,9 @@ func (h *ExcelHandler) ExportExamResultsXLSX(c *gin.Context) {
 		return
 	}
 
+	var teacher models.User
+	_ = h.db.WithContext(c.Request.Context()).Select("full_name, department").First(&teacher, teacherID).Error
+
 	f := excelize.NewFile()
 	defer func() { _ = f.Close() }()
 	sheet1 := "Bang_Diem"
@@ -786,48 +981,319 @@ func (h *ExcelHandler) ExportExamResultsXLSX(c *gin.Context) {
 	f.SetSheetName("Sheet1", sheet1)
 	_, _ = f.NewSheet(sheet2)
 
+	thinBorders := []excelize.Border{
+		{Type: "left", Color: "#CBD5E1", Style: 1},
+		{Type: "right", Color: "#CBD5E1", Style: 1},
+		{Type: "top", Color: "#CBD5E1", Style: 1},
+		{Type: "bottom", Color: "#CBD5E1", Style: 1},
+	}
+
+	titleStyle, _ := f.NewStyle(&excelize.Style{
+		Font:      &excelize.Font{Bold: true, Size: 14, Color: "#0A2540"},
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center"},
+	})
+	subStyle, _ := f.NewStyle(&excelize.Style{
+		Font:      &excelize.Font{Italic: true, Size: 10, Color: "#334155"},
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
+	})
 	hdrStyle, _ := f.NewStyle(&excelize.Style{
 		Font:      &excelize.Font{Bold: true, Size: 10, Color: "#FFFFFF"},
-		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#0A2540"}, Pattern: 1},
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#0055B8"}, Pattern: 1},
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
+		Border:    thinBorders,
+	})
+	cellLeft, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Alignment: &excelize.Alignment{Horizontal: "left", Vertical: "center", WrapText: true},
+	})
+	cellLeftAlt, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#F8FAFC"}, Pattern: 1},
+		Alignment: &excelize.Alignment{Horizontal: "left", Vertical: "center", WrapText: true},
+	})
+	cellCenter, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
+	})
+	cellCenterAlt, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#F8FAFC"}, Pattern: 1},
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true},
+	})
+	numStyle, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		NumFmt:    2,
+		Alignment: &excelize.Alignment{Horizontal: "right", Vertical: "center"},
+	})
+	numStyleAlt, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#F8FAFC"}, Pattern: 1},
+		NumFmt:    2,
+		Alignment: &excelize.Alignment{Horizontal: "right", Vertical: "center"},
+	})
+	warnStyle, _ := f.NewStyle(&excelize.Style{
+		Border:    thinBorders,
+		Font:      &excelize.Font{Bold: true, Color: "#B91C1C"},
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#FEF2F2"}, Pattern: 1},
+		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center"},
+	})
+	summaryStyle, _ := f.NewStyle(&excelize.Style{
+		Font:      &excelize.Font{Bold: true, Size: 10, Color: "#0F172A"},
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#EFF6FF"}, Pattern: 1},
+		Border:    thinBorders,
+		Alignment: &excelize.Alignment{Horizontal: "left", Vertical: "center", WrapText: true},
+	})
+	sigStyle, _ := f.NewStyle(&excelize.Style{
+		Font:      &excelize.Font{Bold: true, Size: 10, Color: "#0F172A"},
 		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center"},
 	})
 
-	_ = f.SetCellValue(sheet1, "A1", fmt.Sprintf("TRƯỜNG ĐẠI HỌC CMC — BẢNG ĐIỂM ĐỀ THI %s", res.Exam.ExamCode))
-	_ = f.SetCellValue(sheet1, "A2", fmt.Sprintf("Tên đề: %s | Tổng điểm: %.2f | TB: %.2f | Cao nhất: %.2f | Thấp nhất: %.2f",
-		res.Exam.Title, res.TotalPoints, res.Statistics.AvgScore, res.Statistics.MaxScore, res.Statistics.MinScore))
+	// Count completed & passed for header summary
+	completedCnt := 0
+	passedCnt := 0
+	maxPts := res.TotalPoints
+	if maxPts <= 0 {
+		maxPts = 10
+	}
+	for _, r := range res.Results {
+		if r.Status == "completed" {
+			completedCnt++
+			if s10, _ := classifyScore10Vi(r.Score, maxPts); s10 >= 4.0 {
+				passedCnt++
+			}
+		}
+	}
+	passRate := 0.0
+	if completedCnt > 0 {
+		passRate = float64(passedCnt) / float64(completedCnt) * 100
+	}
 
-	h1 := []string{"STT", "Mã SV", "Họ và tên", "Email", "Trạng thái", "Điểm", "Số câu đúng", "Số câu sai", "Vi phạm", "Ghi chú"}
+	// ---- Sheet 1: Bang_Diem (14 columns: A..N) ----
+	_ = f.MergeCell(sheet1, "A1", "N1")
+	_ = f.SetCellValue(sheet1, "A1", fmt.Sprintf("TRƯỜNG ĐẠI HỌC CMC — BIÊN BẢN TỔNG HỢP KẾT QUẢ THI (%s)", res.Exam.ExamCode))
+	_ = f.SetCellStyle(sheet1, "A1", "N1", titleStyle)
+	_ = f.SetRowHeight(sheet1, 1, 28)
+
+	_ = f.MergeCell(sheet1, "A2", "N2")
+	_ = f.SetCellValue(sheet1, "A2", fmt.Sprintf("Đề thi: %s  |  Giảng viên: %s  |  Thời lượng: %d phút  |  Thang điểm: %.2fđ",
+		res.Exam.Title, teacher.FullName, res.Exam.Duration, maxPts))
+	_ = f.SetCellStyle(sheet1, "A2", "N2", subStyle)
+	_ = f.SetRowHeight(sheet1, 2, 20)
+
+	_ = f.MergeCell(sheet1, "A3", "N3")
+	_ = f.SetCellValue(sheet1, "A3", fmt.Sprintf("Khung giờ: %s → %s  |  Tổng lượt: %d (Đã nộp: %d)  |  TB: %.2f  |  Cao nhất: %.2f  |  Thấp nhất: %.2f  |  Đạt (≥4.0/10): %.1f%%  |  Xuất lúc: %s",
+		res.Exam.StartTime.Format("02/01/2006 15:04"), res.Exam.EndTime.Format("02/01/2006 15:04"),
+		len(res.Results), completedCnt, res.Statistics.AvgScore, res.Statistics.MaxScore, res.Statistics.MinScore, passRate, time.Now().Format("02/01/2006 15:04")))
+	_ = f.SetCellStyle(sheet1, "A3", "N3", subStyle)
+	_ = f.SetRowHeight(sheet1, 3, 20)
+
+	h1 := []string{
+		"STT", "Mã SV", "Họ và tên", "Email", "Trạng thái",
+		"Đúng", "Sai", "Điểm gốc", "Quy đổi (Hệ 10)", "Xếp loại",
+		"Vi phạm", "Gia hạn (+p)", "Thời gian nộp", "Ghi chú",
+	}
+	w1 := []float64{6, 14, 25, 28, 13, 8, 8, 11, 15, 16, 10, 12, 19, 28}
 	for i, name := range h1 {
-		cell, _ := excelize.CoordinatesToCellName(i+1, 4)
+		cell, _ := excelize.CoordinatesToCellName(i+1, 5)
 		_ = f.SetCellValue(sheet1, cell, name)
 		_ = f.SetCellStyle(sheet1, cell, cell, hdrStyle)
 		col, _ := excelize.ColumnNumberToName(i + 1)
-		_ = f.SetColWidth(sheet1, col, col, 18)
+		_ = f.SetColWidth(sheet1, col, col, w1[i])
 	}
+	_ = f.SetRowHeight(sheet1, 5, 30)
+	_ = f.SetPanes(sheet1, &excelize.Panes{Freeze: true, Split: false, XSplit: 0, YSplit: 5, TopLeftCell: "A6", ActivePane: "bottomLeft"})
+
 	for rIdx, item := range res.Results {
-		row := 5 + rIdx
-		vals := []any{rIdx + 1, item.StudentCode, item.FullName, item.Email, item.Status, item.Score, item.CorrectCount, item.WrongCount, item.ViolationCount, item.TeacherNote}
-		for cIdx, v := range vals {
-			cell, _ := excelize.CoordinatesToCellName(cIdx+1, row)
-			_ = f.SetCellValue(sheet1, cell, v)
+		row := 6 + rIdx
+		isAlt := rIdx%2 == 1
+		cLeft, cCenter, cNum := cellLeft, cellCenter, numStyle
+		if isAlt {
+			cLeft, cCenter, cNum = cellLeftAlt, cellCenterAlt, numStyleAlt
 		}
+
+		isDone := item.Status == "completed"
+		statusLabel := "Đang làm"
+		if isDone {
+			statusLabel = "Đã nộp"
+		}
+		submittedStr := "—"
+		if item.SubmittedAt != nil {
+			submittedStr = item.SubmittedAt.Format("02/01/2006 15:04:05")
+		}
+		codeStr := item.StudentCode
+		if strings.TrimSpace(codeStr) == "" {
+			codeStr = "—"
+		}
+		s10, rankStr := classifyScore10Vi(item.Score, maxPts)
+		if !isDone {
+			rankStr = "—"
+		}
+
+		_ = f.SetCellValue(sheet1, fmt.Sprintf("A%d", row), rIdx+1)
+		_ = f.SetCellStyle(sheet1, fmt.Sprintf("A%d", row), fmt.Sprintf("A%d", row), cCenter)
+
+		_ = f.SetCellValue(sheet1, fmt.Sprintf("B%d", row), codeStr)
+		_ = f.SetCellStyle(sheet1, fmt.Sprintf("B%d", row), fmt.Sprintf("B%d", row), cCenter)
+
+		_ = f.SetCellValue(sheet1, fmt.Sprintf("C%d", row), item.FullName)
+		_ = f.SetCellStyle(sheet1, fmt.Sprintf("C%d", row), fmt.Sprintf("C%d", row), cLeft)
+
+		_ = f.SetCellValue(sheet1, fmt.Sprintf("D%d", row), item.Email)
+		_ = f.SetCellStyle(sheet1, fmt.Sprintf("D%d", row), fmt.Sprintf("D%d", row), cLeft)
+
+		_ = f.SetCellValue(sheet1, fmt.Sprintf("E%d", row), statusLabel)
+		_ = f.SetCellStyle(sheet1, fmt.Sprintf("E%d", row), fmt.Sprintf("E%d", row), cCenter)
+
+		_ = f.SetCellValue(sheet1, fmt.Sprintf("F%d", row), item.CorrectCount)
+		_ = f.SetCellStyle(sheet1, fmt.Sprintf("F%d", row), fmt.Sprintf("F%d", row), cCenter)
+
+		_ = f.SetCellValue(sheet1, fmt.Sprintf("G%d", row), item.WrongCount)
+		_ = f.SetCellStyle(sheet1, fmt.Sprintf("G%d", row), fmt.Sprintf("G%d", row), cCenter)
+
+		if isDone {
+			_ = f.SetCellValue(sheet1, fmt.Sprintf("H%d", row), item.Score)
+			_ = f.SetCellStyle(sheet1, fmt.Sprintf("H%d", row), fmt.Sprintf("H%d", row), cNum)
+			_ = f.SetCellValue(sheet1, fmt.Sprintf("I%d", row), s10)
+			_ = f.SetCellStyle(sheet1, fmt.Sprintf("I%d", row), fmt.Sprintf("I%d", row), cNum)
+		} else {
+			_ = f.SetCellValue(sheet1, fmt.Sprintf("H%d", row), "—")
+			_ = f.SetCellStyle(sheet1, fmt.Sprintf("H%d", row), fmt.Sprintf("H%d", row), cCenter)
+			_ = f.SetCellValue(sheet1, fmt.Sprintf("I%d", row), "—")
+			_ = f.SetCellStyle(sheet1, fmt.Sprintf("I%d", row), fmt.Sprintf("I%d", row), cCenter)
+		}
+
+		_ = f.SetCellValue(sheet1, fmt.Sprintf("J%d", row), rankStr)
+		if isDone && s10 < 4.0 {
+			_ = f.SetCellStyle(sheet1, fmt.Sprintf("J%d", row), fmt.Sprintf("J%d", row), warnStyle)
+		} else {
+			_ = f.SetCellStyle(sheet1, fmt.Sprintf("J%d", row), fmt.Sprintf("J%d", row), cCenter)
+		}
+
+		_ = f.SetCellValue(sheet1, fmt.Sprintf("K%d", row), item.ViolationCount)
+		if item.ViolationCount > 0 {
+			_ = f.SetCellStyle(sheet1, fmt.Sprintf("K%d", row), fmt.Sprintf("K%d", row), warnStyle)
+		} else {
+			_ = f.SetCellStyle(sheet1, fmt.Sprintf("K%d", row), fmt.Sprintf("K%d", row), cCenter)
+		}
+
+		_ = f.SetCellValue(sheet1, fmt.Sprintf("L%d", row), item.ExtraMinutes)
+		_ = f.SetCellStyle(sheet1, fmt.Sprintf("L%d", row), fmt.Sprintf("L%d", row), cCenter)
+
+		_ = f.SetCellValue(sheet1, fmt.Sprintf("M%d", row), submittedStr)
+		_ = f.SetCellStyle(sheet1, fmt.Sprintf("M%d", row), fmt.Sprintf("M%d", row), cCenter)
+
+		noteText := strings.TrimSpace(item.TeacherNote)
+		if noteText == "" {
+			noteText = "—"
+		}
+		_ = f.SetCellValue(sheet1, fmt.Sprintf("N%d", row), noteText)
+		_ = f.SetCellStyle(sheet1, fmt.Sprintf("N%d", row), fmt.Sprintf("N%d", row), cLeft)
+		_ = f.SetRowHeight(sheet1, row, 22)
 	}
 
-	h2 := []string{"Câu số", "Loại câu", "Nội dung câu hỏi", "Đáp án đúng", "Điểm", "Lượt trả lời", "Đúng", "Sai", "Bỏ trống", "Tỷ lệ đúng (%)"}
+	s1Foot := 6 + len(res.Results) + 1
+	_ = f.MergeCell(sheet1, fmt.Sprintf("A%d", s1Foot), fmt.Sprintf("N%d", s1Foot))
+	_ = f.SetCellValue(sheet1, fmt.Sprintf("A%d", s1Foot), fmt.Sprintf("TỔNG KẾT CA THI %s: Tổng %d lượt (%d đã nộp)  |  Điểm TB: %.2f / %.2f  |  Cao nhất: %.2f  |  Thấp nhất: %.2f  |  Đạt: %d/%d (%.1f%%)",
+		res.Exam.ExamCode, len(res.Results), completedCnt, res.Statistics.AvgScore, maxPts, res.Statistics.MaxScore, res.Statistics.MinScore, passedCnt, completedCnt, passRate))
+	_ = f.SetCellStyle(sheet1, fmt.Sprintf("A%d", s1Foot), fmt.Sprintf("N%d", s1Foot), summaryStyle)
+	_ = f.SetRowHeight(sheet1, s1Foot, 24)
+
+	_ = f.MergeCell(sheet1, fmt.Sprintf("A%d", s1Foot+2), fmt.Sprintf("G%d", s1Foot+2))
+	_ = f.SetCellValue(sheet1, fmt.Sprintf("A%d", s1Foot+2), "CÁN BỘ COI THI / PHÒNG KHẢO THÍ")
+	_ = f.SetCellStyle(sheet1, fmt.Sprintf("A%d", s1Foot+2), fmt.Sprintf("G%d", s1Foot+2), sigStyle)
+
+	_ = f.MergeCell(sheet1, fmt.Sprintf("H%d", s1Foot+2), fmt.Sprintf("N%d", s1Foot+2))
+	_ = f.SetCellValue(sheet1, fmt.Sprintf("H%d", s1Foot+2), "GIẢNG VIÊN PHỤ TRÁCH")
+	_ = f.SetCellStyle(sheet1, fmt.Sprintf("H%d", s1Foot+2), fmt.Sprintf("N%d", s1Foot+2), sigStyle)
+	if strings.TrimSpace(teacher.FullName) != "" {
+		_ = f.MergeCell(sheet1, fmt.Sprintf("H%d", s1Foot+6), fmt.Sprintf("N%d", s1Foot+6))
+		_ = f.SetCellValue(sheet1, fmt.Sprintf("H%d", s1Foot+6), teacher.FullName)
+		_ = f.SetCellStyle(sheet1, fmt.Sprintf("H%d", s1Foot+6), fmt.Sprintf("N%d", s1Foot+6), sigStyle)
+	}
+
+	// ---- Sheet 2: Phan_Tich_Cau_Hoi (11 columns: A..K) ----
+	_ = f.MergeCell(sheet2, "A1", "K1")
+	_ = f.SetCellValue(sheet2, "A1", fmt.Sprintf("TRƯỜNG ĐẠI HỌC CMC — PHÂN TÍCH ĐỘ KHÓ TỪNG CÂU HỎI (%s)", res.Exam.ExamCode))
+	_ = f.SetCellStyle(sheet2, "A1", "K1", titleStyle)
+	_ = f.SetRowHeight(sheet2, 1, 28)
+
+	_ = f.MergeCell(sheet2, "A2", "K2")
+	_ = f.SetCellValue(sheet2, "A2", fmt.Sprintf("Đề thi: %s  |  Tổng số câu: %d  |  Tổng điểm: %.2fđ  |  Xuất lúc: %s",
+		res.Exam.Title, len(res.QuestionAnalytics), maxPts, time.Now().Format("02/01/2006 15:04")))
+	_ = f.SetCellStyle(sheet2, "A2", "K2", subStyle)
+	_ = f.SetRowHeight(sheet2, 2, 20)
+
+	h2 := []string{"Câu số", "Loại câu", "Nội dung câu hỏi", "Đáp án đúng", "Điểm", "Lượt trả lời", "Đúng", "Sai", "Bỏ trống", "Tỷ lệ đúng (%)", "Đánh giá độ khó"}
+	w2 := []float64{9, 15, 54, 24, 9, 13, 9, 9, 11, 15, 22}
 	for i, name := range h2 {
-		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
+		cell, _ := excelize.CoordinatesToCellName(i+1, 4)
 		_ = f.SetCellValue(sheet2, cell, name)
 		_ = f.SetCellStyle(sheet2, cell, cell, hdrStyle)
 		col, _ := excelize.ColumnNumberToName(i + 1)
-		_ = f.SetColWidth(sheet2, col, col, 20)
+		_ = f.SetColWidth(sheet2, col, col, w2[i])
 	}
+	_ = f.SetRowHeight(sheet2, 4, 28)
+	_ = f.SetPanes(sheet2, &excelize.Panes{Freeze: true, Split: false, XSplit: 0, YSplit: 4, TopLeftCell: "A5", ActivePane: "bottomLeft"})
+
 	for rIdx, qa := range res.QuestionAnalytics {
-		row := 2 + rIdx
-		vals := []any{qa.SortOrder, qa.QuestionType, qa.Prompt, qa.CorrectOption, qa.Points, qa.TotalAttempts, qa.CorrectCount, qa.WrongCount, qa.UnansweredCount, qa.CorrectRate}
-		for cIdx, v := range vals {
-			cell, _ := excelize.CoordinatesToCellName(cIdx+1, row)
-			_ = f.SetCellValue(sheet2, cell, v)
+		row := 5 + rIdx
+		isAlt := rIdx%2 == 1
+		cLeft, cCenter, cNum := cellLeft, cellCenter, numStyle
+		if isAlt {
+			cLeft, cCenter, cNum = cellLeftAlt, cellCenterAlt, numStyleAlt
 		}
+
+		reviewLabel := "Chưa có lượt nộp"
+		if qa.TotalAttempts > 0 {
+			switch {
+			case qa.CorrectRate < 20:
+				reviewLabel = "Quá khó / Cần rà soát"
+			case qa.CorrectRate < 50:
+				reviewLabel = "Khó"
+			case qa.CorrectRate <= 90:
+				reviewLabel = "Phù hợp"
+			default:
+				reviewLabel = "Quá dễ (>90%)"
+			}
+		}
+
+		_ = f.SetCellValue(sheet2, fmt.Sprintf("A%d", row), qa.SortOrder)
+		_ = f.SetCellStyle(sheet2, fmt.Sprintf("A%d", row), fmt.Sprintf("A%d", row), cCenter)
+
+		_ = f.SetCellValue(sheet2, fmt.Sprintf("B%d", row), questionTypeLabelVi(qa.QuestionType))
+		_ = f.SetCellStyle(sheet2, fmt.Sprintf("B%d", row), fmt.Sprintf("B%d", row), cCenter)
+
+		_ = f.SetCellValue(sheet2, fmt.Sprintf("C%d", row), qa.Prompt)
+		_ = f.SetCellStyle(sheet2, fmt.Sprintf("C%d", row), fmt.Sprintf("C%d", row), cLeft)
+
+		_ = f.SetCellValue(sheet2, fmt.Sprintf("D%d", row), qa.CorrectOption)
+		_ = f.SetCellStyle(sheet2, fmt.Sprintf("D%d", row), fmt.Sprintf("D%d", row), cCenter)
+
+		_ = f.SetCellValue(sheet2, fmt.Sprintf("E%d", row), qa.Points)
+		_ = f.SetCellStyle(sheet2, fmt.Sprintf("E%d", row), fmt.Sprintf("E%d", row), cNum)
+
+		_ = f.SetCellValue(sheet2, fmt.Sprintf("F%d", row), qa.TotalAttempts)
+		_ = f.SetCellStyle(sheet2, fmt.Sprintf("F%d", row), fmt.Sprintf("F%d", row), cCenter)
+
+		_ = f.SetCellValue(sheet2, fmt.Sprintf("G%d", row), qa.CorrectCount)
+		_ = f.SetCellStyle(sheet2, fmt.Sprintf("G%d", row), fmt.Sprintf("G%d", row), cCenter)
+
+		_ = f.SetCellValue(sheet2, fmt.Sprintf("H%d", row), qa.WrongCount)
+		_ = f.SetCellStyle(sheet2, fmt.Sprintf("H%d", row), fmt.Sprintf("H%d", row), cCenter)
+
+		_ = f.SetCellValue(sheet2, fmt.Sprintf("I%d", row), qa.UnansweredCount)
+		_ = f.SetCellStyle(sheet2, fmt.Sprintf("I%d", row), fmt.Sprintf("I%d", row), cCenter)
+
+		_ = f.SetCellValue(sheet2, fmt.Sprintf("J%d", row), qa.CorrectRate)
+		_ = f.SetCellStyle(sheet2, fmt.Sprintf("J%d", row), fmt.Sprintf("J%d", row), cNum)
+
+		_ = f.SetCellValue(sheet2, fmt.Sprintf("K%d", row), reviewLabel)
+		if qa.TotalAttempts > 0 && qa.CorrectRate < 20 {
+			_ = f.SetCellStyle(sheet2, fmt.Sprintf("K%d", row), fmt.Sprintf("K%d", row), warnStyle)
+		} else {
+			_ = f.SetCellStyle(sheet2, fmt.Sprintf("K%d", row), fmt.Sprintf("K%d", row), cCenter)
+		}
+		_ = f.SetRowHeight(sheet2, row, 28)
 	}
 
 	var buf bytes.Buffer

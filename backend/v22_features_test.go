@@ -300,3 +300,63 @@ func TestV22_Admin_AuditLogs_And_OverviewAnalytics(t *testing.T) {
 		t.Fatalf("expected non-empty department_stats in analytics")
 	}
 }
+
+func TestV22_Upgraded_Excel_And_CSV_Exports(t *testing.T) {
+	srv := setupTestServer(t)
+	teacherToken := loginUser(t, srv, "teacher@test.com", "123456")
+	studentToken := loginUser(t, srv, "student@test.com", "123456")
+
+	// Start & submit seeded exam 1 (IT2026) so export endpoints have real attempts
+	wStart := do(t, srv, "POST", "/api/student/exams/1/start", studentToken, gin.H{"confirmed": true})
+	if wStart.Code != http.StatusOK {
+		t.Fatalf("start exam 1: want 200, got %d (%s)", wStart.Code, wStart.Body.String())
+	}
+	startBody := parseJSON(t, wStart)
+	attID := uint(startBody["attempt"].(map[string]interface{})["id"].(float64))
+	qs := startBody["questions"].([]interface{})
+	firstQID := uint(qs[0].(map[string]interface{})["id"].(float64))
+	wSub := do(t, srv, "POST", fmt.Sprintf("/api/student/attempts/%d/submit", attID), studentToken, gin.H{
+		"answers": []gin.H{{"question_id": firstQID, "chosen_option": "A"}},
+	})
+	if wSub.Code != http.StatusOK {
+		t.Fatalf("submit: want 200, got %d (%s)", wSub.Code, wSub.Body.String())
+	}
+
+	// 1. Verify upgraded 15-column UTF-8 BOM CSV export
+	wCSV := do(t, srv, "GET", "/api/teacher/exams/1/results/export", teacherToken, nil)
+	if wCSV.Code != http.StatusOK {
+		t.Fatalf("export csv: want 200, got %d", wCSV.Code)
+	}
+	csvStr := wCSV.Body.String()
+	for _, col := range []string{"Họ tên", "Mã SV", "Quy đổi (Hệ 10)", "Xếp loại", "Gia hạn (+phút)", "Ghi chú"} {
+		if !bytes.Contains(wCSV.Body.Bytes(), []byte(col)) {
+			t.Fatalf("expected CSV header %q in %s", col, csvStr)
+		}
+	}
+
+	// 2. Verify upgraded 2-sheet styled Exam Results XLSX export
+	wXLSX := do(t, srv, "GET", "/api/teacher/exams/1/results/export-xlsx", teacherToken, nil)
+	if wXLSX.Code != http.StatusOK {
+		t.Fatalf("export exam xlsx: want 200, got %d", wXLSX.Code)
+	}
+	xl, err := excelize.OpenReader(bytes.NewReader(wXLSX.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("open exam xlsx: %v", err)
+	}
+	defer func() { _ = xl.Close() }()
+
+	rows1, err := xl.GetRows("Bang_Diem")
+	if err != nil || len(rows1) < 6 {
+		t.Fatalf("expected Bang_Diem >= 6 rows (banner + headers + student), got %d err=%v", len(rows1), err)
+	}
+	if len(rows1[4]) != 14 {
+		t.Fatalf("expected 14 columns in Bang_Diem header row 5, got %d (%v)", len(rows1[4]), rows1[4])
+	}
+	rows2, err := xl.GetRows("Phan_Tich_Cau_Hoi")
+	if err != nil || len(rows2) < 5 {
+		t.Fatalf("expected Phan_Tich_Cau_Hoi >= 5 rows, got %d err=%v", len(rows2), err)
+	}
+	if len(rows2[3]) != 11 {
+		t.Fatalf("expected 11 columns in Phan_Tich_Cau_Hoi header row 4, got %d (%v)", len(rows2[3]), rows2[3])
+	}
+}

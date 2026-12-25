@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import { useLanguage } from '../contexts/useLanguage';
+import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { classroomAPI, directoryAPI, uploadAPI } from '../api/endpoints';
 import { getServerNowMs } from '../api/axios';
 import CreateExamModal from '../components/CreateExamModal';
@@ -153,10 +154,12 @@ export default function ClassDetailPage() {
     return () => clearInterval(timer);
   }, []);
 
-  const fetchClassDetail = useCallback(async () => {
+  const fetchClassDetail = useCallback(async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
-      setError('');
+      if (!silent) {
+        setLoading(true);
+        setError('');
+      }
       const { data } = await classroomAPI.get(id);
       setNowMs(getServerNowMs());
       setClassData(data.class);
@@ -165,10 +168,13 @@ export default function ClassDetailPage() {
       setPendingMembers(data.pending_members || []);
       setAnnouncements(data.announcements || []);
       setExams(data.exams || []);
+      if (silent) setError('');
     } catch (err) {
-      setError(err.response?.data?.error || trRef.current('Không thể tải chi tiết lớp học', 'Failed to load class details'));
+      if (!silent) {
+        setError(err.response?.data?.error || trRef.current('Không thể tải chi tiết lớp học', 'Failed to load class details'));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [id]);
 
@@ -184,25 +190,36 @@ export default function ClassDetailPage() {
     };
   }, [fetchClassDetail]);
 
-  const fetchGradebook = useCallback(async () => {
+  const fetchGradebook = useCallback(async ({ silent = false } = {}) => {
     if (!isTeacher) return;
     try {
-      setGradebookLoading(true);
-      setGradebookState((prev) =>
-        prev.classId === id ? { ...prev, error: '' } : { classId: id, data: null, error: '' }
-      );
+      if (!silent) {
+        setGradebookLoading(true);
+        setGradebookState((prev) =>
+          prev.classId === id ? { ...prev, error: '' } : { classId: id, data: null, error: '' }
+        );
+      }
       const { data } = await classroomAPI.getGradebook(id);
       setGradebookState({ classId: id, data, error: '' });
     } catch (err) {
-      setGradebookState({
-        classId: id,
-        data: null,
-        error: err.response?.data?.error || trRef.current('Không thể tải sổ điểm lớp học', 'Failed to load class gradebook'),
-      });
+      if (!silent) {
+        setGradebookState({
+          classId: id,
+          data: null,
+          error: err.response?.data?.error || trRef.current('Không thể tải sổ điểm lớp học', 'Failed to load class gradebook'),
+        });
+      }
     } finally {
-      setGradebookLoading(false);
+      if (!silent) setGradebookLoading(false);
     }
   }, [id, isTeacher]);
+
+  useLiveRefresh(() => {
+    fetchClassDetail({ silent: true });
+    if (isTeacher && activeTab === 'gradebook') {
+      fetchGradebook({ silent: true });
+    }
+  });
 
   useEffect(() => {
     if (activeTab === 'gradebook' && !gradebookData && !gradebookError) {
@@ -241,8 +258,12 @@ export default function ClassDetailPage() {
       'Email',
       tr('Khoa / Bộ môn', 'Faculty / Department'),
     ];
-    examsList.forEach((ex) => headers.push(escapeCsvCell(`${ex.title} (${ex.exam_code})`)));
-    headers.push(tr('Điểm trung bình (Hệ 10)', 'Average Score (10-pt)'), tr('Xếp loại', 'Classification'));
+      examsList.forEach((ex) => headers.push(escapeCsvCell(`${ex.title} (${ex.exam_code} / ${Number(ex.max_points ?? 10).toFixed(1)}đ)`)));
+      headers.push(
+        tr('Hoàn thành', 'Completed'),
+        tr('Điểm trung bình (Hệ 10)', 'Average Score (10-pt)'),
+        tr('Xếp loại', 'Classification')
+      );
     csvContent += headers.join(',') + '\r\n';
 
     studentsList.forEach((st, idx) => {
@@ -254,7 +275,7 @@ export default function ClassDetailPage() {
         escapeCsvCell(st.department || ''),
       ];
       examsList.forEach((ex) => {
-        const scoreEntry = st.exam_scores?.[ex.id];
+        const scoreEntry = st.exam_scores?.[ex.id] ?? st.exam_scores?.[String(ex.id)];
         if (scoreEntry && scoreEntry.status === 'completed' && scoreEntry.score !== null && scoreEntry.score !== undefined) {
           row.push(Number(scoreEntry.score).toFixed(2));
         } else if (scoreEntry && scoreEntry.status === 'in_progress') {
@@ -263,6 +284,7 @@ export default function ClassDetailPage() {
           row.push(tr('Chưa thi', 'Not Taken'));
         }
       });
+      row.push(escapeCsvCell(`${st.completed_count || 0}/${examsList.length}`));
       row.push(st.completed_count > 0 ? Number(st.average_score).toFixed(2) : '—');
       row.push(escapeCsvCell(translateRank(st.academic_rank)));
       csvContent += row.join(',') + '\r\n';
@@ -2354,7 +2376,7 @@ export default function ClassDetailPage() {
           `Class Gradebook Summary · ${classData?.code || ''}`
         )}
         filenameBase={`so-diem-lop-${classData?.code || classData?.id || 'class'}`}
-        landscape={(gradebookData?.exams?.length || 0) >= 4}
+        landscape={(gradebookData?.exams?.length || 0) >= 3}
         initialDepartment={user?.department || ''}
         buildHtml={({ department, proctorName, note }) =>
           buildClassGradebookReportHtml({

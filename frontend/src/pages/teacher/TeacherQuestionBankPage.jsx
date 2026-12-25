@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { teacherAPI, fetchAllPages } from '../../api/endpoints';
 import { useLanguage } from '../../contexts/useLanguage';
 import { useToast } from '../../hooks/useToast';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import Spinner from '../../components/Spinner';
 import ToastBanner from '../../components/ToastBanner';
 import PaginationBar from '../../components/PaginationBar';
@@ -846,9 +847,11 @@ export default function TeacherQuestionBankPage() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  const fetchBank = useCallback(async (targetPage = page, targetScope = scope) => {
-    setLoading(true);
-    setFetchError('');
+  const fetchBank = useCallback(async (targetPage = page, targetScope = scope, { silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setFetchError('');
+    }
     try {
       const params = { page: targetPage, page_size: 20, scope: targetScope };
       if (appliedQuery) params.q = appliedQuery;
@@ -859,10 +862,13 @@ export default function TeacherQuestionBankPage() {
       setCategories(data.categories || []);
       setDepartment(data.department || '');
       setPagination(data.pagination || { page: targetPage, page_size: 20, total: (data.items || []).length, total_pages: 1 });
+      if (silent) setFetchError('');
     } catch (err) {
-      setFetchError(err.response?.data?.error || tr('Không thể tải Kho câu hỏi.', 'Unable to load the Question Bank.'));
+      if (!silent) {
+        setFetchError(err.response?.data?.error || tr('Không thể tải Kho câu hỏi.', 'Unable to load the Question Bank.'));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [page, scope, appliedQuery, selectedCategory, selectedDifficulty, tr]);
 
@@ -877,6 +883,10 @@ export default function TeacherQuestionBankPage() {
       active = false;
     };
   }, [fetchBank, page, scope]);
+
+  useLiveRefresh(() => fetchBank(page, scope, { silent: true }), {
+    enabled: !showCreateModal && !editingItem && !showBulkEditModal,
+  });
 
   const handleSwitchScope = (nextScope) => {
     if (nextScope === scope) return;

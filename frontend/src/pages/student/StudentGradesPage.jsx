@@ -1,6 +1,7 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../contexts/useLanguage';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { studentAPI, fetchAllPages } from '../../api/endpoints';
 import Spinner from '../../components/Spinner';
 import { PageBannerHeader } from '../../components/CmcBrand';
@@ -43,29 +44,37 @@ export default function StudentGradesPage() {
   const [simCredits, setSimCredits] = useState(12);
   const [simTargetGrade, setSimTargetGrade] = useState('3.5');
 
-  useEffect(() => {
-    async function loadAcademicData() {
-      setLoading(true);
-      try {
-        const [attRes, exRes] = await Promise.allSettled([
-          fetchAllPages(studentAPI.listAttempts, 'attempts'),
-          fetchAllPages(studentAPI.getAvailableExams, 'exams'),
-        ]);
+  const loadAcademicData = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
+    try {
+      const [attRes, exRes] = await Promise.allSettled([
+        fetchAllPages(studentAPI.listAttempts, 'attempts'),
+        fetchAllPages(studentAPI.getAvailableExams, 'exams'),
+      ]);
 
-        if (attRes.status === 'fulfilled') {
-          setAttempts(attRes.value || []);
-        }
-        if (exRes.status === 'fulfilled') {
-          setAvailableExams(exRes.value || []);
-        }
-        setLoadedAt(Date.now());
-      } finally {
-        setLoading(false);
+      if (attRes.status === 'fulfilled') {
+        setAttempts(attRes.value || []);
       }
+      if (exRes.status === 'fulfilled') {
+        setAvailableExams(exRes.value || []);
+      }
+      setLoadedAt(Date.now());
+    } finally {
+      if (!silent) setLoading(false);
     }
-
-    loadAcademicData();
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) loadAcademicData();
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadAcademicData]);
+
+  useLiveRefresh(() => loadAcademicData({ silent: true }));
 
   const processedCourses = useMemo(() => {
     const now = new Date(loadedAt);

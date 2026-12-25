@@ -5,6 +5,7 @@ import { authAPI } from '../api/endpoints';
 import { useAuth } from '../contexts/useAuth';
 import { useLanguage } from '../contexts/useLanguage';
 import { useFestive, getSeasonMeta } from '../contexts/useFestive';
+import { usePwa } from '../contexts/usePwa';
 import Spinner from '../components/Spinner';
 import ThemeToggle from '../components/ThemeToggle';
 import LanguageToggle from '../components/LanguageToggle';
@@ -105,6 +106,7 @@ export default function LoginPage() {
   const { login } = useAuth();
   const { lang, tr } = useLanguage();
   const { activeTheme } = useFestive();
+  const { isStandalone, triggerInstall } = usePwa();
   const seasonMeta = getSeasonMeta(activeTheme);
   const navigate = useNavigate();
   const location = useLocation();
@@ -621,28 +623,41 @@ export default function LoginPage() {
       <CmcAmbientEffects showShimmer showScan={!seasonMeta} dense={!seasonMeta} />
 
       {/* Top cmcu.edu.vn Utility Strip */}
-      <div className="season-topbar relative z-20 bg-[#051642]/75 backdrop-blur-md border-b border-white/10 transition-all duration-300">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-9 flex items-center justify-between text-[11px] text-sky-100/90">
-          <div className="flex items-center gap-3 sm:gap-4 overflow-x-auto no-scrollbar">
+      <div className="season-topbar relative z-20 bg-[#051642]/75 backdrop-blur-md border-b border-white/10 transition-all duration-300 safe-pt">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-9 flex items-center justify-between gap-2 text-[11px] text-sky-100/90">
+          <div className="flex items-center gap-2.5 sm:gap-4 overflow-x-auto no-scrollbar">
             <a href="https://cmcu.edu.vn/" target="_blank" rel="noreferrer" className="hover:text-[#FFE84D] transition-colors whitespace-nowrap font-medium">
               {tr('Trang chủ CMCU', 'CMCU Home')}
             </a>
-            <span className="text-white/25">|</span>
-            <a href="https://iu.cmcu.edu.vn/sinhvien/login/sinhvien" target="_blank" rel="noreferrer" className="hover:text-[#FFE84D] transition-colors whitespace-nowrap font-medium">
+            <span className="text-white/25 hidden sm:inline">|</span>
+            <a href="https://iu.cmcu.edu.vn/sinhvien/login/sinhvien" target="_blank" rel="noreferrer" className="hidden sm:inline hover:text-[#FFE84D] transition-colors whitespace-nowrap font-medium">
               {tr('Cổng Đào tạo IU', 'Student Intranet (IU)')}
             </a>
-            <span className="text-white/25 hidden sm:inline">|</span>
-            <a href="https://ilib.cmcu.edu.vn/" target="_blank" rel="noreferrer" className="hover:text-[#FFE84D] transition-colors whitespace-nowrap hidden sm:inline font-medium">
+            <span className="text-white/25 hidden md:inline">|</span>
+            <a href="https://ilib.cmcu.edu.vn/" target="_blank" rel="noreferrer" className="hover:text-[#FFE84D] transition-colors whitespace-nowrap hidden md:inline font-medium">
               I-Library
             </a>
           </div>
-          <div className="flex items-center gap-3 flex-shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+            {!isStandalone && (
+              <>
+                <button
+                  type="button"
+                  onClick={triggerInstall}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-400/25 hover:bg-emerald-400/35 border border-emerald-200/35 text-white hover:text-[#FFE84D] transition-colors font-semibold whitespace-nowrap"
+                >
+                  <span>📲</span>
+                  <span>{tr('Cài App', 'Install App')}</span>
+                </button>
+                <span className="text-white/25">|</span>
+              </>
+            )}
             <button
               type="button"
               onClick={() => setMapOpen(true)}
               className="inline-flex items-center gap-1 hover:text-[#FFE84D] transition-colors font-semibold whitespace-nowrap"
             >
-              <span>{tr('5 Cơ sở Campus', '5 Campuses')}</span>
+              <span>{tr('5 Cơ sở', '5 Campuses')}</span>
             </button>
             <span className="text-white/25 hidden sm:inline">|</span>
             <a href="tel:02471019999" className="hidden sm:inline font-mono font-bold text-[#7CD4FF] hover:text-[#FFE84D]">
@@ -690,10 +705,10 @@ export default function LoginPage() {
           </div>
         </header>
 
-        {/* iu.cmcu.edu.vn Twin Floating Elevated Cards */}
+        {/* iu.cmcu.edu.vn Twin Floating Elevated Cards (Login Form first on mobile!) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch my-auto pt-2 lg:pt-4">
           {/* LEFT CARD (7 cols): Onboarding 3 Steps + Animated Banner + Signature Orange CTA */}
-          <section className="lg:col-span-7 bg-white dark:bg-[#0B1628] text-slate-900 dark:text-slate-100 rounded-2xl p-6 sm:p-7 shadow-2xl shadow-[#031033]/45 border border-white/60 dark:border-[#1E3A63] flex flex-col justify-between gap-5">
+          <section className="order-2 lg:order-1 lg:col-span-7 bg-white dark:bg-[#0B1628] text-slate-900 dark:text-slate-100 rounded-2xl p-5 sm:p-7 shadow-2xl shadow-[#031033]/45 border border-white/60 dark:border-[#1E3A63] flex flex-col justify-between gap-5">
             <div className="space-y-4">
               {/* Card Title Row matching iu.cmcu.edu.vn */}
               <div className="flex items-start justify-between gap-4">
@@ -789,7 +804,7 @@ export default function LoginPage() {
           </section>
 
           {/* RIGHT CARD (5 cols): iu.cmcu.edu.vn Floating Lock Circle Login Box */}
-          <section className="lg:col-span-5 relative bg-white dark:bg-[#0B1628] text-slate-900 dark:text-slate-100 rounded-2xl px-6 sm:px-7 pt-10 pb-6 shadow-2xl shadow-[#031033]/45 border border-white/60 dark:border-[#1E3A63] flex flex-col justify-between mt-4 lg:mt-0">
+          <section className="order-1 lg:order-2 lg:col-span-5 relative bg-white dark:bg-[#0B1628] text-slate-900 dark:text-slate-100 rounded-2xl px-5 sm:px-7 pt-10 pb-6 shadow-2xl shadow-[#031033]/45 border border-white/60 dark:border-[#1E3A63] flex flex-col justify-between mt-4 lg:mt-0">
             {/* Floating Circular Lock Emblem straddling top edge (Signature iu.cmcu.edu.vn!) */}
             <div className="absolute -top-7 left-1/2 -translate-x-1/2 w-14 h-14 rounded-full bg-white dark:bg-[#0F2342] border-4 border-[#0B3595] dark:border-[#1B3E78] shadow-xl flex items-center justify-center text-[#123A97] dark:text-[#56C8FF]">
               <FestiveSantaHat className="-top-3.5 -left-2.5 w-7 h-7 -rotate-12" />

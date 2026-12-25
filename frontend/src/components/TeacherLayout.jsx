@@ -138,6 +138,13 @@ export default function TeacherLayout() {
     </Link>
   ) : null;
 
+  const mobileTabs = [
+    { to: '/teacher', end: true, shortLabel: tr('Đề thi', 'Exams'), icon: IconExam },
+    { to: '/teacher/question-bank', shortLabel: tr('Kho câu', 'Bank'), icon: IconQuestionBank },
+    { to: '/classes', shortLabel: tr('Lớp học', 'Classes'), icon: IconClassroom },
+    { to: '/teacher/students', shortLabel: tr('Sinh viên', 'Students'), icon: IconStudents },
+  ];
+
   return (
     <PortalLayout
       roleSubtitle={tr('Giảng viên', 'Lecturer')}
@@ -146,6 +153,7 @@ export default function TeacherLayout() {
       fallbackInitial={tr('G', 'L')}
       navSections={navSections}
       headerAction={headerAction}
+      mobileTabs={mobileTabs}
     />
   );
 }

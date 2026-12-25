@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { adminAPI } from '../../api/endpoints';
 import { useLanguage } from '../../contexts/useLanguage';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import Spinner from '../../components/Spinner';
 
 function formatUptime(sec) {
@@ -21,19 +22,24 @@ export default function AdminDashboardPage() {
   const [error, setError] = useState('');
   const [showTechDetails, setShowTechDetails] = useState(false);
 
-  const loadOverview = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const loadOverview = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const res = await adminAPI.getOverview();
       setData(res.data);
+      if (silent) setError('');
     } catch (err) {
-      setError(
-        err?.response?.data?.error ||
-          tr('Không thể tải dữ liệu tổng quan hệ thống.', 'Unable to load system overview.')
-      );
+      if (!silent) {
+        setError(
+          err?.response?.data?.error ||
+            tr('Không thể tải dữ liệu tổng quan hệ thống.', 'Unable to load system overview.')
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [tr]);
 
@@ -46,6 +52,8 @@ export default function AdminDashboardPage() {
       active = false;
     };
   }, [loadOverview]);
+
+  useLiveRefresh(() => loadOverview({ silent: true }), { pollIntervalMs: 20000 });
 
   if (loading && !data) {
     return (

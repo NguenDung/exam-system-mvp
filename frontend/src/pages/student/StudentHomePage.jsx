@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/useAuth';
 import { useLanguage } from '../../contexts/useLanguage';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { studentAPI, scheduleAPI, classroomAPI, fetchAllPages } from '../../api/endpoints';
 import { getServerNowMs } from '../../api/axios';
 import Spinner from '../../components/Spinner';
@@ -104,35 +105,40 @@ export default function StudentHomePage() {
     return () => clearInterval(timer);
   }, []);
 
-  const fetchAvailable = useCallback(async (targetPage = examPage) => {
-    setAvailableLoading(true);
-    setAvailableError('');
+  const fetchAvailable = useCallback(async (targetPage = examPage, { silent = false } = {}) => {
+    if (!silent) {
+      setAvailableLoading(true);
+      setAvailableError('');
+    }
     try {
       const { data } = await studentAPI.getAvailableExams({ page: targetPage, page_size: 20 });
       setNowMs(getServerNowMs());
       setAvailableExams(data.exams || []);
       setExamPagination(data.pagination || { page: targetPage, page_size: 20, total: (data.exams || []).length, total_pages: 1 });
+      if (silent) setAvailableError('');
     } catch (err) {
-      setAvailableError(
-        err.response?.data?.error || {
-          vi: 'Không thể tải danh sách bài thi đang mở.',
-          en: 'Unable to load the list of available exams.',
-        }
-      );
+      if (!silent) {
+        setAvailableError(
+          err.response?.data?.error || {
+            vi: 'Không thể tải danh sách bài thi đang mở.',
+            en: 'Unable to load the list of available exams.',
+          }
+        );
+      }
     } finally {
-      setAvailableLoading(false);
+      if (!silent) setAvailableLoading(false);
     }
   }, [examPage]);
 
-  const fetchSidebarWidgets = useCallback(async () => {
-    setAttemptsLoading(true);
+  const fetchSidebarWidgets = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setAttemptsLoading(true);
     try {
       const allAttempts = await fetchAllPages(studentAPI.listAttempts, 'attempts');
       setAttempts(allAttempts);
     } catch {
-      setAttempts([]);
+      if (!silent) setAttempts([]);
     } finally {
-      setAttemptsLoading(false);
+      if (!silent) setAttemptsLoading(false);
     }
 
     try {
@@ -142,7 +148,7 @@ export default function StudentHomePage() {
       const items = [...ongoing, ...upcoming];
       setUpcomingEvents(items.slice(0, 3));
     } catch {
-      setUpcomingEvents([]);
+      if (!silent) setUpcomingEvents([]);
     }
 
     try {
@@ -150,13 +156,13 @@ export default function StudentHomePage() {
       const list = data.classrooms || data.classes || [];
       setClasses(Array.isArray(list) ? list.slice(0, 3) : []);
     } catch {
-      setClasses([]);
+      if (!silent) setClasses([]);
     }
   }, []);
 
-  const fetchDashboardData = useCallback(() => {
-    fetchAvailable(examPage);
-    fetchSidebarWidgets();
+  const fetchDashboardData = useCallback(({ silent = false } = {}) => {
+    fetchAvailable(examPage, { silent });
+    fetchSidebarWidgets({ silent });
   }, [fetchAvailable, fetchSidebarWidgets, examPage]);
 
   useEffect(() => {
@@ -183,25 +189,14 @@ export default function StudentHomePage() {
     };
   }, [fetchSidebarWidgets]);
 
-  // Auto-refresh when clicking a notification targeting /student or returning to this tab
-  useEffect(() => {
-    const handleRefreshEvent = () => {
+  // Silent live sync on tab focus, visibility return, SSE events, notification click, or gentle 25s poll
+  useLiveRefresh(
+    () => {
       lastAutoRefreshRef.current = Date.now();
-      fetchDashboardData();
-    };
-    const handleVisibility = () => {
-      if (document.visibilityState !== 'visible') return;
-      if (Date.now() - lastAutoRefreshRef.current < 5000) return;
-      lastAutoRefreshRef.current = Date.now();
-      fetchDashboardData();
-    };
-    window.addEventListener('app:refresh-route', handleRefreshEvent);
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      window.removeEventListener('app:refresh-route', handleRefreshEvent);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [fetchDashboardData]);
+      fetchDashboardData({ silent: true });
+    },
+    { pollIntervalMs: 25000 }
+  );
 
   // When arriving from a "Được phép thi lại" notification (/student?retake=EXAM_CODE),
   // fetch fresh dashboard state + directly look up the target exam so it is immediately launchable in 1 click.

@@ -3,9 +3,13 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { getServerNowMs } from '../../api/axios';
 import { teacherAPI } from '../../api/endpoints';
 import { useLanguage } from '../../contexts/useLanguage';
+import { useAuth } from '../../contexts/useAuth';
 import { useToast } from '../../hooks/useToast';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { getExamLockState, useServerNow } from '../../utils/examTime';
 import { downloadBlob, extractBlobError } from '../../utils/download';
+import { buildExamScoreReportHtml } from '../../utils/printReport';
+import ReportPreviewModal from '../../components/ReportPreviewModal';
 import Spinner from '../../components/Spinner';
 import ToastBanner from '../../components/ToastBanner';
 import EditScoreModal from '../../components/EditScoreModal';
@@ -25,7 +29,8 @@ function StatCard({ label, value }) {
 export default function TeacherResultsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { isEn, tr } = useLanguage();
+  const { user } = useAuth();
+  const { lang, isEn, tr } = useLanguage();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -36,18 +41,23 @@ export default function TeacherResultsPage() {
   const [resetError, setResetError] = useState('');
   const { toast, showToast } = useToast(4000);
   const [exportingCSV, setExportingCSV] = useState(false);
+  const [exportingXLSX, setExportingXLSX] = useState(false);
+  const [showReportPreview, setShowReportPreview] = useState(false);
   const [nowMs, setNowMs] = useServerNow(15000);
 
-  const fetchResults = useCallback(async () => {
-    setLoadError('');
+  const fetchResults = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoadError('');
     try {
       const { data: d } = await teacherAPI.getResults(id);
       setNowMs(getServerNowMs());
       setData(d);
+      if (silent) setLoadError('');
     } catch (err) {
-      setLoadError(err.response?.data?.error || tr('Không thể tải bảng điểm bài thi.', 'Unable to load exam results.'));
+      if (!silent) {
+        setLoadError(err.response?.data?.error || tr('Không thể tải bảng điểm bài thi.', 'Unable to load exam results.'));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [id, setNowMs, tr]);
 
@@ -62,6 +72,10 @@ export default function TeacherResultsPage() {
       active = false;
     };
   }, [fetchResults]);
+
+  useLiveRefresh(() => fetchResults({ silent: true }), {
+    enabled: !editingAttempt && !viewingAttemptId && !resettingAttempt && !showReportPreview,
+  });
 
   const handleResetAttempt = async () => {
     if (!resettingAttempt) return;
@@ -102,6 +116,27 @@ export default function TeacherResultsPage() {
       showToast(message, 'error');
     } finally {
       setExportingCSV(false);
+    }
+  };
+
+  const handleExportXLSX = async () => {
+    setExportingXLSX(true);
+    try {
+      const response = await teacherAPI.exportResultsXLSX(id);
+      downloadBlob(
+        response.data,
+        `${isEn ? 'results' : 'bang-diem'}-${exam.exam_code || id}.xlsx`,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      showToast(tr('Đã tải xuống bảng điểm Excel (.xlsx) chuẩn ĐH CMC', 'Downloaded formatted Excel (.xlsx) results'));
+    } catch (err) {
+      const message = await extractBlobError(
+        err,
+        tr('Lỗi khi xuất bảng điểm Excel (.xlsx)', 'Failed to export Excel (.xlsx) results')
+      );
+      showToast(message, 'error');
+    } finally {
+      setExportingXLSX(false);
     }
   };
 
@@ -153,13 +188,29 @@ export default function TeacherResultsPage() {
         actions={
           <>
             <button
+              type="button"
+              onClick={() => setShowReportPreview(true)}
+              disabled={results.length === 0}
+              className="btn-primary btn-sm"
+            >
+              {tr('Xem & Xuất biên bản A4', 'A4 Report (PDF/Word)')}
+            </button>
+            <button
+              type="button"
+              onClick={handleExportXLSX}
+              disabled={exportingXLSX || results.length === 0}
+              className="btn-secondary btn-sm text-emerald-700 dark:text-emerald-300"
+            >
+              {exportingXLSX ? tr('Đang xuất .xlsx...', 'Exporting .xlsx...') : tr('Xuất Excel (.xlsx)', 'Export Excel (.xlsx)')}
+            </button>
+            <button
               onClick={handleExportCSV}
-              disabled={exportingCSV}
+              disabled={exportingCSV || results.length === 0}
               className="btn-secondary btn-sm"
             >
               {exportingCSV ? tr('Đang xuất CSV...', 'Exporting CSV...') : tr('Xuất CSV', 'Export CSV')}
             </button>
-            <button onClick={fetchResults} className="btn-primary btn-sm">{tr('Làm mới', 'Refresh')}</button>
+            <button onClick={() => fetchResults()} className="btn-secondary btn-sm">{tr('Làm mới', 'Refresh')}</button>
           </>
         }
       />
@@ -366,6 +417,34 @@ export default function TeacherResultsPage() {
           </div>
         </div>
       )}
+
+      <ReportPreviewModal
+        isOpen={showReportPreview}
+        onClose={() => setShowReportPreview(false)}
+        title={tr(
+          `Biên bản tổng hợp kết quả thi · ${exam?.exam_code || ''}`,
+          `Exam Score Sheet · ${exam?.exam_code || ''}`
+        )}
+        filenameBase={`bien-ban-diem-${exam?.exam_code || exam?.id || 'exam'}`}
+        landscape
+        initialDepartment={user?.department || ''}
+        buildHtml={({ department, proctorName, note }) =>
+          buildExamScoreReportHtml({
+            exam,
+            results,
+            totalPoints: totalExamPoints,
+            questionCount: data?.question_analytics?.length || exam?.question_count || 0,
+            teacherName: user?.full_name || '',
+            department,
+            proctorName,
+            note,
+            lang,
+          })
+        }
+        onDownloadSuccess={(savedFile) =>
+          showToast(tr(`Đã lưu biên bản về máy: ${savedFile}`, `Saved report to disk: ${savedFile}`), 'success')
+        }
+      />
     </div>
   );
 }

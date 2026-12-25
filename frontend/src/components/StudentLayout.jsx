@@ -121,6 +121,13 @@ export default function StudentLayout() {
     },
   ];
 
+  const mobileTabs = [
+    { to: '/student', end: true, shortLabel: tr('Đề thi', 'Exams'), icon: IconExam },
+    { to: '/schedule', shortLabel: tr('Lịch thi', 'Schedule'), icon: IconCalendar },
+    { to: '/classes', shortLabel: tr('Lớp học', 'Classes'), icon: IconClassroom },
+    { to: '/student/grades', shortLabel: tr('Điểm GPA', 'Grades'), icon: IconGrades },
+  ];
+
   return (
     <PortalLayout
       roleSubtitle={tr('Sinh viên', 'Student')}
@@ -128,6 +135,7 @@ export default function StudentLayout() {
       pageLabel={pageLabel}
       fallbackInitial="S"
       navSections={navSections}
+      mobileTabs={mobileTabs}
     />
   );
 }
