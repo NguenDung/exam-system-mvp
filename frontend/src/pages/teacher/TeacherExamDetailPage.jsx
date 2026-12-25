@@ -26,6 +26,8 @@ import QuestionAnalyticsPanel from '../../components/QuestionAnalyticsPanel';
 import RandomDrawModal from '../../components/RandomDrawModal';
 import PassageClusterModal from '../../components/PassageClusterModal';
 import LiveProctoringPanel from '../../components/LiveProctoringPanel';
+import PaperExamExportModal from '../../components/PaperExamExportModal';
+import ShortAnswerGradingPanel from '../../components/ShortAnswerGradingPanel';
 import ExamAppealsTab from './ExamAppealsTab';
 import {
   formatQuestionsAsJSON,
@@ -40,7 +42,7 @@ import {
   toggleChoiceValue,
 } from '../../utils/questionParser';
 
-const VALID_TABS = new Set(['info', 'questions', 'live', 'scores', 'appeals']);
+const VALID_TABS = new Set(['info', 'questions', 'live', 'scores', 'short_answers', 'appeals']);
 
 const EMPTY_QUESTION = {
   question_type: 'single',
@@ -850,6 +852,7 @@ export default function TeacherExamDetailPage() {
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [showPassageModal, setShowPassageModal] = useState(false);
   const [showExcelModal, setShowExcelModal] = useState(false);
+  const [showPaperExportModal, setShowPaperExportModal] = useState(false);
   const [bulkImporting, setBulkImporting] = useState(false);
   const [showReuseModal, setShowReuseModal] = useState(false);
   const [showRandomDrawModal, setShowRandomDrawModal] = useState(false);
@@ -1170,6 +1173,7 @@ export default function TeacherExamDetailPage() {
       ? Number(scoreData.total_points)
       : questions.reduce((sum, question) => sum + Number(question.points || 0), 0);
   const assignedClass = exam.classroom_id ? classes.find((c) => c.id === exam.classroom_id) : null;
+  const shortAnswerCount = questions.filter((q) => normalizeQuestionType(q.question_type) === 'short_answer').length;
   const tabs = [
     { id: 'info', label: tr('Thông tin chung', 'Overview') },
     { id: 'questions', label: tr('Câu hỏi & Đáp án', 'Questions & Answers') },
@@ -1184,6 +1188,9 @@ export default function TeacherExamDetailPage() {
         ]
       : []),
     { id: 'scores', label: tr('Bảng điểm', 'Scoreboard') },
+    ...(!isDraft && shortAnswerCount > 0
+      ? [{ id: 'short_answers', label: tr(`Duyệt điền ngắn (${shortAnswerCount})`, `Short Answers (${shortAnswerCount})`) }]
+      : []),
     { id: 'appeals', label: tr('Phúc khảo', 'Appeals') },
   ];
 
@@ -1208,8 +1215,8 @@ export default function TeacherExamDetailPage() {
           aria-hidden="true"
           className="pointer-events-none absolute top-0 inset-x-0 h-[3px] bg-gradient-to-r from-[#0055B8] via-[#00C6FF] to-[#0055B8] animate-cmc-gradient"
         />
-        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-          <div className="flex-1 min-w-0 space-y-2">
+        <div className="flex flex-col gap-4">
+          <div className="min-w-0 space-y-2">
             <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-slate-50 leading-snug">
                 {exam.title}
@@ -1265,7 +1272,17 @@ export default function TeacherExamDetailPage() {
             </div>
           </div>
 
-          <div className="flex gap-2 flex-wrap items-center flex-shrink-0">
+          <div className="flex gap-2 flex-wrap items-center pt-3 border-t border-slate-100 dark:border-slate-800/80">
+            {questions.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowPaperExportModal(true)}
+                className="btn-secondary btn-sm text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/80"
+                title={tr('Sinh bộ đề giấy trộn nhiều mã đề (101, 102...) kèm phiếu đáp án để in PDF hoặc tải Word', 'Generate shuffled multi-code paper exam variants with Answer Key for PDF/Word')}
+              >
+                {tr('Xuất đề giấy / Mã đề', 'Paper Exam Codes')}
+              </button>
+            )}
             <button
               onClick={() => setShowCloneExamModal(true)}
               className="btn-secondary btn-sm text-[#0055B8] dark:text-[#56C8FF]"
@@ -2077,6 +2094,17 @@ export default function TeacherExamDetailPage() {
         />
       )}
 
+      {activeTab === 'short_answers' && !isDraft && (
+        <ShortAnswerGradingPanel
+          examId={id}
+          showToast={showToast}
+          onMutated={() => {
+            fetchScores();
+            fetchData();
+          }}
+        />
+      )}
+
       {activeTab === 'appeals' && <ExamAppealsTab examId={id} />}
 
       {/* Modal: Clone / Reuse Exam */}
@@ -2404,6 +2432,15 @@ export default function TeacherExamDetailPage() {
           )
         }
       />
+
+      {showPaperExportModal && (
+        <PaperExamExportModal
+          exam={exam}
+          questions={questions}
+          classNameLabel={assignedClass ? `${assignedClass.name} (${assignedClass.code})` : ''}
+          onClose={() => setShowPaperExportModal(false)}
+        />
+      )}
 
       <ExcelImportModal
         isOpen={showExcelModal}

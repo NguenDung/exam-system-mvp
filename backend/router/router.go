@@ -37,6 +37,7 @@ type Handlers struct {
 	SystemLog    *handlers.SystemLogHandler
 	Catalog      *handlers.CatalogHandler
 	Excel        *handlers.ExcelHandler
+	V22          *handlers.V22FeaturesHandler
 	Metrics      *middleware.MetricsRegistry
 }
 
@@ -171,6 +172,13 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		teacher.GET("/question-bank", h.Exam.TeacherListQuestionBank)
 		teacher.POST("/question-bank", h.Exam.TeacherCreateQuestionBankItem)
 		teacher.POST("/question-bank/bulk", h.Exam.TeacherBulkCreateQuestionBankItems)
+		if h.V22 != nil {
+			teacher.POST("/question-bank/bulk-update", h.V22.TeacherBulkUpdateQuestionBank)
+			teacher.POST("/question-bank/bulk-delete", h.V22.TeacherBulkDeleteQuestionBank)
+			teacher.GET("/question-bank/export", h.V22.TeacherExportQuestionBank)
+			teacher.GET("/exams/:id/short-answers", h.V22.TeacherGetShortAnswerGroups)
+			teacher.POST("/exams/:id/short-answers/grade", h.V22.TeacherGradeShortAnswerGroup)
+		}
 		teacher.PUT("/question-bank/:id", h.Exam.TeacherUpdateQuestionBankItem)
 		teacher.PATCH("/question-bank/:id/share", h.Exam.TeacherSetQuestionBankItemShared)
 		teacher.DELETE("/question-bank/:id", h.Exam.TeacherDeleteQuestionBankItem)
@@ -229,6 +237,9 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 		student.POST("/attempts/:attempt_id/violation", h.ExamTaking.StudentRecordViolation)
 		student.GET("/attempts/:attempt_id/status", h.ExamTaking.StudentGetAttemptStatus)
 		student.GET("/attempts/:attempt_id/result", h.ExamTaking.StudentGetResult)
+		if h.V22 != nil {
+			student.GET("/mistakes", h.V22.StudentGetMistakes)
+		}
 		student.POST("/classes/join", middleware.UserOrIPRateLimit(cfg.RateLimit.LookupMax, cfg.RateLimit.LookupWindow, cfg.RateLimit.Disabled), h.Classroom.StudentJoinClass)
 	}
 
@@ -269,6 +280,7 @@ func SetupRouter(cfg *config.Config, db *gorm.DB, h Handlers, logger *slog.Logge
 			}
 			if h.Catalog != nil {
 				admin.GET("/overview", h.Catalog.AdminOverview)
+				admin.GET("/audit-logs", h.Catalog.AdminListAuditLogs)
 				admin.POST("/departments", h.Catalog.AdminCreateDepartment)
 				admin.PUT("/departments/:id", h.Catalog.AdminUpdateDepartment)
 				admin.DELETE("/departments/:id", h.Catalog.AdminDeleteDepartment)

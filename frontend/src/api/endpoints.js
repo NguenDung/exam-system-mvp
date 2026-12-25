@@ -84,9 +84,15 @@ export const teacherAPI = {
   listQuestionBank: (params) => api.get('/teacher/question-bank', { params }),
   createQuestionBankItem: (data) => api.post('/teacher/question-bank', data),
   bulkCreateQuestionBankItems: (data) => api.post('/teacher/question-bank/bulk', data),
+  bulkUpdateQuestionBank: (data) => api.post('/teacher/question-bank/bulk-update', data),
+  bulkDeleteQuestionBank: (data) => api.post('/teacher/question-bank/bulk-delete', data),
+  exportQuestionBank: (params) =>
+    api.get('/teacher/question-bank/export', { params, responseType: 'blob', timeout: 60000 }),
   updateQuestionBankItem: (itemId, data) => api.put(`/teacher/question-bank/${itemId}`, data),
   deleteQuestionBankItem: (itemId) => api.delete(`/teacher/question-bank/${itemId}`),
   setQuestionBankItemShared: (itemId, isShared) => api.patch(`/teacher/question-bank/${itemId}/share`, { is_shared: isShared }),
+  getShortAnswerGroups: (examId) => api.get(`/teacher/exams/${examId}/short-answers`),
+  gradeShortAnswerGroup: (examId, data) => api.post(`/teacher/exams/${examId}/short-answers/grade`, data),
   publishExam: (id) => api.patch(`/teacher/exams/${id}/publish`),
   setExamShared: (id, isShared) => api.patch(`/teacher/exams/${id}/share`, { is_shared: isShared }),
   getResults: (id) => api.get(`/teacher/exams/${id}/results`),
@@ -152,6 +158,7 @@ export const studentAPI = {
   submitExam: (attemptId, data) => api.post(`/student/attempts/${attemptId}/submit`, data),
   getAttemptStatus: (attemptId) => api.get(`/student/attempts/${attemptId}/status`),
   getResult: (attemptId) => api.get(`/student/attempts/${attemptId}/result`),
+  getMistakes: (params) => api.get('/student/mistakes', { params }),
 };
 
 export const notificationAPI = {
@@ -200,6 +207,7 @@ export const catalogAPI = {
 
 export const adminAPI = {
   getOverview: () => api.get('/admin/overview'),
+  getAuditLogs: (params) => api.get('/admin/audit-logs', { params }),
   getSystemLogs: (params) => api.get('/admin/system-logs', { params }),
   createDepartment: (data) => api.post('/admin/departments', data),
   updateDepartment: (id, data) => api.put(`/admin/departments/${id}`, data),

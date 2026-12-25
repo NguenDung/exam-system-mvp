@@ -17,6 +17,7 @@ export default function StudentLayout() {
   const pageLabel = (() => {
     if (pathname === '/student') return tr('Đề thi của tôi', 'My Exams');
     if (pathname.startsWith('/student/grades')) return tr('Bảng điểm & GPA', 'Grades & GPA');
+    if (pathname.startsWith('/student/mistakes')) return tr('Sổ tay câu sai', 'Mistake Notebook');
     if (pathname.startsWith('/student/history')) return tr('Lịch sử & Phúc khảo', 'History & Appeals');
     if (pathname.startsWith('/student/attempts')) return tr('Kết quả bài thi', 'Exam Result');
     if (pathname.startsWith('/classes')) return tr('Lớp học phần', 'Course Classes');
@@ -73,6 +74,15 @@ export default function StudentLayout() {
             'View transcripts, 4.0-scale CPA, and academic warnings'
           ),
           icon: IconGrades,
+        },
+        {
+          to: '/student/mistakes',
+          label: tr('Sổ tay câu sai', 'Mistake Notebook'),
+          title: tr(
+            'Xem lại các câu từng làm sai và ôn tập nhanh không giới hạn',
+            'Review missed questions and drill weak spots in quick practice mode'
+          ),
+          icon: IconExam,
         },
         {
           to: '/student/history',

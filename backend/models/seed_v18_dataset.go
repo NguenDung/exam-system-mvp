@@ -1454,6 +1454,76 @@ func seedV18RichDataset(
 		seededV18Attempts[as.examCode+":"+as.studentEmail] = att
 	}
 
+	// 6a. Seed 4 realistic completed attempts on V21-SHOWCASE (including alternate/synonym short-answer texts
+	// so teachers can test 1-click grouped short-answer review & batch regrading out of the box, and students
+	// immediately have real entries in Mistake Notebook).
+	if v21Ex, ok := seededExams["V21-SHOWCASE"]; ok {
+		var v21Qs []Question
+		_ = db.Where("exam_id = ?", v21Ex.ID).Order("sort_order ASC, id ASC").Find(&v21Qs).Error
+		if len(v21Qs) >= 6 {
+			v21Specs := []struct {
+				email   string
+				ago     time.Duration
+				answers []string
+			}{
+				// Q1 single(A), Q2 short(HNSW), Q3 multi(A,B,C), Q4 short(201), Q5 short(DESC), Q6 multi(A,B,C)
+				{"student@test.com", 95 * time.Minute, []string{"A", "pgvector HNSW", "A,B", "201 Created", "DESC", "A,B,C"}},
+				{"student2@test.com", 75 * time.Minute, []string{"A", "HNSW", "A,B,C", "201 Created", "ORDER BY DESC", "A,B"}},
+				{"student3@test.com", 55 * time.Minute, []string{"B", "pgvector HNSW", "A,B,C", "201", "DESC", "A,C,D"}},
+				{"student6@test.com", 35 * time.Minute, []string{"A", "hnsw", "A,B,C", "HTTP 201", "DESCENDING", "A,B,C"}},
+			}
+			for _, spec := range v21Specs {
+				st, okSt := users[spec.email]
+				if !okSt {
+					continue
+				}
+				var existingCount int64
+				_ = db.Model(&ExamAttempt{}).Where("exam_id = ? AND user_id = ?", v21Ex.ID, st.ID).Count(&existingCount).Error
+				if existingCount > 0 {
+					continue
+				}
+				started := now.Add(-spec.ago - 14*time.Minute)
+				submitted := now.Add(-spec.ago)
+				att := ExamAttempt{
+					ExamID:        v21Ex.ID,
+					UserID:        st.ID,
+					AttemptNumber: 1,
+					Status:        "completed",
+					StartedAt:     started,
+					LastSavedAt:   &submitted,
+					SubmittedAt:   &submitted,
+				}
+				if err := db.Create(&att).Error; err != nil {
+					continue
+				}
+				var totalScore float64
+				correctCnt := 0
+				for i, q := range v21Qs {
+					chosen := spec.answers[i]
+					isCorr, pts := ScoreQuestionAttempt(q, chosen, v21Ex.PartialCredit)
+					totalScore += pts
+					if isCorr {
+						correctCnt++
+					}
+					cCopy := chosen
+					_ = db.Create(&AttemptAnswer{
+						AttemptID:     att.ID,
+						QuestionID:    q.ID,
+						ChosenOption:  &cCopy,
+						IsCorrect:     isCorr,
+						PointsAwarded: pts,
+						UpdatedAt:     submitted,
+					}).Error
+				}
+				_ = db.Model(&att).Updates(map[string]interface{}{
+					"score":         totalScore,
+					"correct_count": correctCnt,
+					"wrong_count":   len(v21Qs) - correctCnt,
+				}).Error
+			}
+		}
+	}
+
 	// 6b. Seed 6 additional live `in_progress` attempts (3 on CLD-LIVE, 3 on SOC-LIVE -> 9 live total),
 	// including 2 students with ExtraMinutes > 0 so Live Proctoring displays extended-time badges & countdowns!
 	seedLiveAttempts := func(examCode string, specs []struct {

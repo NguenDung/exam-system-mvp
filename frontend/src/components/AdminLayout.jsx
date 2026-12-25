@@ -17,7 +17,8 @@ export default function AdminLayout() {
   const pageLabel = (() => {
     if (pathname === '/admin') return tr('Tổng quan hệ thống', 'System Overview');
     if (pathname.startsWith('/admin/catalog')) return tr('Khoa & Học kỳ', 'Departments & Semesters');
-    if (pathname.startsWith('/admin/logs')) return tr('Tra cứu Nhật ký', 'System Log Tracer');
+    if (pathname.startsWith('/admin/audit-logs')) return tr('Kiểm toán Nghiệp vụ', 'Business Audit Trail');
+    if (pathname.startsWith('/admin/logs')) return tr('Nhật ký Kỹ thuật', 'System Log Tracer');
     return tr('Trung tâm Quản trị', 'Admin Center');
   })();
 
@@ -40,9 +41,15 @@ export default function AdminLayout() {
           icon: IconClassroom,
         },
         {
+          to: '/admin/audit-logs',
+          label: tr('Kiểm toán Nghiệp vụ', 'Audit Trail'),
+          title: tr('Lịch sử sửa điểm, duyệt phúc khảo, xuất bản đề và thao tác quản trị', 'Business audit log for score edits, appeals, exams, and admin changes'),
+          icon: IconExam,
+        },
+        {
           to: '/admin/logs',
-          label: tr('Tra cứu Nhật ký', 'System Logs'),
-          title: tr('Xem lỗi, cảnh báo và truy vết thao tác người dùng', 'Inspect errors, warnings, and user activity traces'),
+          label: tr('Nhật ký Kỹ thuật', 'System Logs'),
+          title: tr('Xem lỗi HTTP 4xx/5xx, cảnh báo và truy vết theo Trace ID', 'Inspect HTTP errors, warnings, and Trace ID logs'),
           icon: IconSystemLogs,
         },
       ],

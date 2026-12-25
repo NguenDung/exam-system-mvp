@@ -13,6 +13,7 @@ import RichQuestionText from '../../components/RichQuestionText';
 import { PageBannerHeader } from '../../components/CmcBrand';
 import QuestionMediaView from '../../components/QuestionMediaView';
 import QuestionMediaUploader from '../../components/QuestionMediaUploader';
+import { downloadBlob, extractBlobError } from '../../utils/download';
 import {
   getDifficultyOptions,
   getDifficultyMeta,
@@ -45,7 +46,47 @@ const EMPTY_ITEM = {
   is_shared: false,
 };
 
-function BankItemModal({ item = null, categories = [], onSave, onClose, saving }) {
+function normalizePromptForSimilarity(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function findSimilarBankItem(prompt, existingItems = [], excludeId = null) {
+  const norm = normalizePromptForSimilarity(prompt);
+  if (norm.length < 12) return null;
+  const tokens = new Set(norm.split(' ').filter((w) => w.length > 2));
+  let best = null;
+  let bestScore = 0;
+
+  for (const it of existingItems) {
+    if (excludeId && it.id === excludeId) continue;
+    const cand = normalizePromptForSimilarity(it.prompt);
+    if (!cand) continue;
+    if (cand === norm) {
+      return { item: it, score: 1 };
+    }
+    if (tokens.size < 3) continue;
+    const candTokens = new Set(cand.split(' ').filter((w) => w.length > 2));
+    if (candTokens.size === 0) continue;
+    let overlap = 0;
+    tokens.forEach((t) => {
+      if (candTokens.has(t)) overlap += 1;
+    });
+    const jaccard = overlap / (tokens.size + candTokens.size - overlap);
+    if (jaccard >= 0.62 && jaccard > bestScore) {
+      bestScore = jaccard;
+      best = { item: it, score: jaccard };
+    }
+  }
+  return best;
+}
+
+function BankItemModal({ item = null, categories = [], existingItems = [], onSave, onClose, saving }) {
   const { lang, tr } = useLanguage();
   const difficultyOptions = useMemo(() => getDifficultyOptions(lang), [lang]);
   const questionTypeOptions = useMemo(() => getQuestionTypeOptions(lang), [lang]);
@@ -115,6 +156,10 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
 
   const visibleOpts = getVisibleOptionLabels(form.question_type);
   const isShortAnswer = form.question_type === 'short_answer';
+  const duplicateMatch = useMemo(
+    () => findSimilarBankItem(form.prompt, existingItems, item?.id || null),
+    [form.prompt, existingItems, item?.id]
+  );
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -232,6 +277,22 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
               placeholder={tr('Nhập nội dung câu hỏi...', 'Enter question prompt...')}
               required
             />
+            {duplicateMatch && (
+              <div className="mt-2 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                <span className="font-bold flex-shrink-0">⚠</span>
+                <div className="min-w-0">
+                  <span className="font-bold">
+                    {duplicateMatch.score >= 0.99
+                      ? tr(`Phát hiện câu hỏi trùng khớp 100% với câu #${duplicateMatch.item.id}:`, `Exact duplicate detected with Question #${duplicateMatch.item.id}:`)
+                      : tr(
+                          `Cảnh báo nội dung gần giống (${Math.round(duplicateMatch.score * 100)}%) câu #${duplicateMatch.item.id}:`,
+                          `Similar question detected (${Math.round(duplicateMatch.score * 100)}% match) with #${duplicateMatch.item.id}:`
+                        )}
+                  </span>{' '}
+                  <span className="italic line-clamp-1">&ldquo;{duplicateMatch.item.prompt}&rdquo;</span>
+                </div>
+              </div>
+            )}
           </div>
 
           <QuestionMediaUploader
@@ -748,10 +809,21 @@ export default function TeacherQuestionBankPage() {
   const [bulkImporting, setBulkImporting] = useState(false);
   const [showToolsMenu, setShowToolsMenu] = useState(false);
 
-  // 2-way multi-select state
+  // 2-way multi-select & bulk edit/export state
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [showAddToDraftModal, setShowAddToDraftModal] = useState(false);
   const [showCreateExamFromBankModal, setShowCreateExamFromBankModal] = useState(false);
+  const [showBulkEditModal, setShowBulkEditModal] = useState(false);
+  const [bulkEditForm, setBulkEditForm] = useState({
+    applyCategory: false,
+    category: '',
+    applyDifficulty: false,
+    difficulty: 'medium',
+    applyShare: false,
+    is_shared: false,
+  });
+  const [bulkActionBusy, setBulkActionBusy] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState('');
 
   const { toast, showToast } = useToast(3500);
 
@@ -928,6 +1000,94 @@ export default function TeacherQuestionBankPage() {
     }
   };
 
+  const handleExportBank = async (format) => {
+    setExportingFormat(format);
+    try {
+      const params = { format, scope };
+      if (appliedQuery) params.q = appliedQuery;
+      if (selectedCategory) params.category = selectedCategory;
+      if (selectedDifficulty) params.difficulty = selectedDifficulty;
+      const res = await teacherAPI.exportQuestionBank(params);
+      const stamp = new Date().toISOString().slice(0, 10);
+      if (format === 'json') {
+        downloadBlob(res.data, `kho-cau-hoi-${stamp}.json`, 'application/json;charset=utf-8');
+        showToast(tr('Đã tải xuống file sao lưu Kho câu hỏi (.json).', 'Downloaded Question Bank backup (.json).'));
+      } else {
+        downloadBlob(
+          res.data,
+          `kho-cau-hoi-${stamp}.xlsx`,
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
+        showToast(tr('Đã xuất Kho câu hỏi ra Excel (.xlsx) chuẩn mẫu import.', 'Exported Question Bank to Excel (.xlsx).'));
+      }
+    } catch (err) {
+      const msg = await extractBlobError(err, tr('Xuất Kho câu hỏi thất bại.', 'Failed to export Question Bank.'));
+      showToast(msg, 'error');
+    } finally {
+      setExportingFormat('');
+    }
+  };
+
+  const handleBulkUpdateSubmit = async (e) => {
+    e.preventDefault();
+    const payload = { ids: Array.from(selectedIds) };
+    if (bulkEditForm.applyCategory) payload.category = bulkEditForm.category.trim();
+    if (bulkEditForm.applyDifficulty) payload.difficulty = bulkEditForm.difficulty;
+    if (bulkEditForm.applyShare) payload.is_shared = Boolean(bulkEditForm.is_shared);
+    if (!bulkEditForm.applyCategory && !bulkEditForm.applyDifficulty && !bulkEditForm.applyShare) {
+      showToast(tr('Hãy chọn ít nhất 1 thuộc tính cần cập nhật.', 'Select at least one property to update.'), 'error');
+      return;
+    }
+    setBulkActionBusy(true);
+    try {
+      const { data } = await teacherAPI.bulkUpdateQuestionBank(payload);
+      setShowBulkEditModal(false);
+      setSelectedIds(new Set());
+      showToast(
+        tr(
+          `Đã cập nhật hàng loạt ${data.updated_count || 0} câu hỏi trong Kho.`,
+          `Bulk updated ${data.updated_count || 0} question(s) in your bank.`
+        )
+      );
+      fetchBank(page);
+    } catch (err) {
+      showToast(err.response?.data?.error || tr('Cập nhật hàng loạt thất bại.', 'Bulk update failed.'), 'error');
+    } finally {
+      setBulkActionBusy(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    if (
+      !window.confirm(
+        tr(
+          `Xóa vĩnh viễn ${ids.length} câu hỏi đã chọn khỏi Kho câu hỏi cá nhân? (Chỉ xóa các câu thuộc quyền sở hữu của bạn)`,
+          `Permanently delete ${ids.length} selected question(s) from your personal Question Bank?`
+        )
+      )
+    ) {
+      return;
+    }
+    setBulkActionBusy(true);
+    try {
+      const { data } = await teacherAPI.bulkDeleteQuestionBank({ ids });
+      setSelectedIds(new Set());
+      showToast(
+        tr(
+          `Đã xóa ${data.deleted_count || 0} câu hỏi khỏi Kho.`,
+          `Deleted ${data.deleted_count || 0} question(s) from bank.`
+        )
+      );
+      fetchBank(1);
+    } catch (err) {
+      showToast(err.response?.data?.error || tr('Xóa hàng loạt thất bại.', 'Bulk delete failed.'), 'error');
+    } finally {
+      setBulkActionBusy(false);
+    }
+  };
+
   const pageOffset = (pagination.page - 1) * pagination.page_size;
   const selectedArray = Array.from(selectedIds);
   const allCurrentPageSelected = items.length > 0 && items.every((i) => selectedIds.has(i.id));
@@ -977,13 +1137,40 @@ export default function TeacherQuestionBankPage() {
                     <div className="absolute right-0 mt-1.5 w-64 rounded-xl bg-white dark:bg-[#0B1628] border border-slate-200 dark:border-[#182A46] shadow-2xl py-1.5 z-50 text-xs">
                       <button
                         type="button"
+                        disabled={Boolean(exportingFormat)}
+                        onClick={() => {
+                          setShowToolsMenu(false);
+                          handleExportBank('xlsx');
+                        }}
+                        className="w-full text-left px-3.5 py-2 hover:bg-[#F0F8FF] dark:hover:bg-[#102038] text-emerald-700 dark:text-emerald-300 font-semibold whitespace-nowrap disabled:opacity-50"
+                      >
+                        {exportingFormat === 'xlsx'
+                          ? tr('Đang xuất Excel...', 'Exporting Excel...')
+                          : tr('Xuất Kho câu hỏi ra Excel (.xlsx)', 'Export Question Bank (.xlsx)')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(exportingFormat)}
+                        onClick={() => {
+                          setShowToolsMenu(false);
+                          handleExportBank('json');
+                        }}
+                        className="w-full text-left px-3.5 py-2 hover:bg-[#F0F8FF] dark:hover:bg-[#102038] text-slate-700 dark:text-slate-200 font-medium whitespace-nowrap disabled:opacity-50"
+                      >
+                        {exportingFormat === 'json'
+                          ? tr('Đang xuất JSON...', 'Exporting JSON...')
+                          : tr('Tải file sao lưu JSON (.json)', 'Download JSON backup (.json)')}
+                      </button>
+                      <div className="my-1 border-t border-slate-100 dark:border-[#182A46]" />
+                      <button
+                        type="button"
                         onClick={() => {
                           setShowToolsMenu(false);
                           handleCopyJSON();
                         }}
-                        className="w-full text-left px-3.5 py-2 hover:bg-[#F0F8FF] dark:hover:bg-[#102038] text-slate-700 dark:text-slate-200 font-medium whitespace-nowrap"
+                        className="w-full text-left px-3.5 py-2 hover:bg-[#F0F8FF] dark:hover:bg-[#102038] text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap"
                       >
-                        {tr('Sao chép dữ liệu JSON (nâng cao)', 'Copy JSON data (advanced)')}
+                        {tr('Sao chép JSON trang hiện tại', 'Copy current page JSON')}
                       </button>
                     </div>
                   )}
@@ -1234,10 +1421,10 @@ export default function TeacherQuestionBankPage() {
         </>
       )}
 
-      {/* Floating Bottom Action Bar for 2-Way Reuse (Light & Dark Adaptive) */}
+      {/* Floating Bottom Action Bar for 2-Way Reuse + Bulk Operations (Light & Dark Adaptive) */}
       {selectedIds.size > 0 && (
-        <div className="fixed bottom-4 left-4 right-4 md:left-[17rem] z-40">
-          <div className="max-w-4xl mx-auto rounded-2xl bg-white/95 dark:bg-[#0B2245]/95 backdrop-blur-md text-slate-900 dark:text-white shadow-2xl shadow-[#0055B8]/15 dark:shadow-[#00163A]/50 border border-[#7CC9FF] dark:border-[#009FE3]/50 px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+        <div className="fixed bottom-4 left-4 right-4 lg:left-[17rem] z-40">
+          <div className="max-w-5xl mx-auto rounded-2xl bg-white/95 dark:bg-[#0B2245]/95 backdrop-blur-md text-slate-900 dark:text-white shadow-2xl shadow-[#0055B8]/15 dark:shadow-[#00163A]/50 border border-[#7CC9FF] dark:border-[#009FE3]/50 px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-3">
               <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-lg bg-[#0055B8] dark:bg-[#009FE3] text-white text-xs font-bold shadow-sm">
                 {tr(`${selectedIds.size} câu đã chọn`, `${selectedIds.size} selected`)}
@@ -1251,6 +1438,28 @@ export default function TeacherQuestionBankPage() {
               </button>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
+              {!isDepartmentScope && (
+                <>
+                  <button
+                    type="button"
+                    disabled={bulkActionBusy}
+                    onClick={() =>
+                      setShowBulkEditModal(true)
+                    }
+                    className="btn-secondary btn-sm"
+                  >
+                    {tr('Sửa hàng loạt (Chủ đề / Độ khó)', 'Bulk Edit')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bulkActionBusy}
+                    onClick={handleBulkDelete}
+                    className="btn-danger-outline btn-sm"
+                  >
+                    {bulkActionBusy ? tr('Đang xử lý...', 'Working...') : tr('Xóa đã chọn', 'Delete Selected')}
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => setShowAddToDraftModal(true)}
@@ -1263,9 +1472,112 @@ export default function TeacherQuestionBankPage() {
                 onClick={() => setShowCreateExamFromBankModal(true)}
                 className="btn-primary btn-sm"
               >
-                {tr(`+ Tạo đề mới từ ${selectedIds.size} câu này`, `+ New exam with ${selectedIds.size} Qs`)}
+                {tr(`+ Tạo đề mới (${selectedIds.size} câu)`, `+ New exam (${selectedIds.size} Qs)`)}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {showBulkEditModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                {tr(`Cập nhật hàng loạt (${selectedIds.size} câu hỏi)`, `Bulk Update (${selectedIds.size} questions)`)}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowBulkEditModal(false)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none"
+              >
+                &times;
+              </button>
+            </div>
+
+            <form onSubmit={handleBulkUpdateSubmit} className="space-y-4 text-sm">
+              <div className="space-y-1.5">
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bulkEditForm.applyCategory}
+                    onChange={(e) => setBulkEditForm((p) => ({ ...p, applyCategory: e.target.checked }))}
+                    className="rounded border-slate-300 text-[#0055B8]"
+                  />
+                  <span>{tr('Đổi Chủ đề / Môn học', 'Change Subject / Category')}</span>
+                </label>
+                {bulkEditForm.applyCategory && (
+                  <input
+                    list="question-bank-bulk-categories"
+                    value={bulkEditForm.category}
+                    onChange={(e) => setBulkEditForm((p) => ({ ...p, category: e.target.value }))}
+                    placeholder={tr('VD: Mạng máy tính, An toàn thông tin...', 'e.g. Networks, Cybersecurity...')}
+                    className="input text-xs"
+                  />
+                )}
+                <datalist id="question-bank-bulk-categories">
+                  {categories.map((cat) => (
+                    <option key={cat} value={cat} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bulkEditForm.applyDifficulty}
+                    onChange={(e) => setBulkEditForm((p) => ({ ...p, applyDifficulty: e.target.checked }))}
+                    className="rounded border-slate-300 text-[#0055B8]"
+                  />
+                  <span>{tr('Đổi Mức độ khó', 'Change Difficulty')}</span>
+                </label>
+                {bulkEditForm.applyDifficulty && (
+                  <select
+                    value={bulkEditForm.difficulty}
+                    onChange={(e) => setBulkEditForm((p) => ({ ...p, difficulty: e.target.value }))}
+                    className="input text-xs"
+                  >
+                    {difficultyOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bulkEditForm.applyShare}
+                    onChange={(e) => setBulkEditForm((p) => ({ ...p, applyShare: e.target.checked }))}
+                    className="rounded border-slate-300 text-[#0055B8]"
+                  />
+                  <span>{tr('Đổi quyền Chia sẻ cùng Khoa', 'Change Faculty Sharing')}</span>
+                </label>
+                {bulkEditForm.applyShare && (
+                  <select
+                    value={bulkEditForm.is_shared ? 'true' : 'false'}
+                    onChange={(e) => setBulkEditForm((p) => ({ ...p, is_shared: e.target.value === 'true' }))}
+                    className="input text-xs"
+                  >
+                    <option value="true">{tr('Bật chia sẻ với giảng viên cùng Khoa', 'Share with Faculty colleagues')}</option>
+                    <option value="false">{tr('Chuyển về riêng tư (Kho cá nhân)', 'Set private (Personal only)')}</option>
+                  </select>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button type="button" onClick={() => setShowBulkEditModal(false)} className="btn-secondary btn-sm">
+                  {tr('Hủy', 'Cancel')}
+                </button>
+                <button type="submit" disabled={bulkActionBusy} className="btn-primary btn-sm">
+                  {bulkActionBusy ? tr('Đang lưu...', 'Saving...') : tr('Áp dụng cập nhật', 'Apply Changes')}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -1273,6 +1585,7 @@ export default function TeacherQuestionBankPage() {
       {showCreateModal && (
         <BankItemModal
           categories={categories}
+          existingItems={items}
           onSave={handleCreate}
           onClose={() => setShowCreateModal(false)}
           saving={saving}
@@ -1283,6 +1596,7 @@ export default function TeacherQuestionBankPage() {
         <BankItemModal
           item={editingItem}
           categories={categories}
+          existingItems={items}
           onSave={handleUpdate}
           onClose={() => setEditingItem(null)}
           saving={saving}

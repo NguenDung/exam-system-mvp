@@ -172,6 +172,7 @@ func NewWithLogger(cfg *config.Config, db *gorm.DB, appLogger *slog.Logger) *Ser
 		SystemLog:    handlers.NewSystemLogHandler(cfg.Log.FilePath),
 		Catalog:      handlers.NewCatalogHandler(db, sseHub),
 		Excel:        handlers.NewExcelHandler(db, examSvc, classSvc),
+		V22:          handlers.NewV22FeaturesHandler(db, examSvc, notifSvc, sseHub),
 		Metrics:      metricsReg,
 	}
 

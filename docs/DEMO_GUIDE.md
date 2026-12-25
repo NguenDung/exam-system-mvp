@@ -8,7 +8,7 @@ Tài liệu cầm tay chỉ việc dành cho buổi demo **10–15 phút**, đ�
 
 ### Cách 1: Docker Compose (Khuyên dùng khi demo)
 
-Chạy toàn bộ 4 dịch vụ (`postgres`, `backend`, `frontend`, `tunnel`) chỉ với một lệnh tại thư mục gốc dự án:
+Chạy toàn bộ 5 dịch vụ (`postgres`, `redis`, `backend`, `frontend`, `tunnel`) chỉ với một lệnh tại thư mục gốc dự án:
 
 ```powershell
 docker compose up --build -d
@@ -16,7 +16,15 @@ docker compose up --build -d
 
 Theo [`docker-compose.yml`](../docker-compose.yml) và [`frontend/nginx.conf`](../frontend/nginx.conf):
 - **PostgreSQL 15** (`exam_mvp_postgres`): cổng `5432`, DB `exam_mvp`, user/pass `postgres` / `postgres`, dữ liệu lưu trong volume `postgres_data`.
-- **Backend Go** (`exam_mvp_backend`): cổng `8081`, chạy ở `APP_ENV=production` + `GIN_MODE=release` + `LOG_TO_STDOUT=false`. **Không in log ra CLI/stdout**; toàn bộ log HTTP, truy vấn chậm GORM và hệ thống được lưu trữ dạng JSON kèm `trace_id` ra tệp **`backend/logs/app.log`** (tự xoay vòng 10 MB × 5 bản sao lưu, bind-mount trực tiếp ra máy host để mở xem ngay, cộng thêm bảng `audit_logs` trong PostgreSQL). Mặc định trong `docker-compose.yml` cũng bật `RESET_DEMO_DATA_ON_START=true`: mỗi lần khởi động lại backend (`docker compose restart backend` hoặc bật lại stack Docker), hệ thống tự động khôi phục nguyên vẹn **31 tài khoản (8 GV · 23 SV)**, **12 lớp học phần**, **27 thông báo lớp (8 tệp tải về + 3 YouTube)**, **24 đề thi (140 câu)**, **115 câu Kho câu hỏi**, **50 lượt thi (47 bài nộp + 3 thí sinh đang làm dở live trên `WEB-GK`)**, **12 đơn phúc khảo (đủ 4 trạng thái)**, **16 thông báo chuông** và **26 nhật ký can thiệp** bất kể bạn đã tạo/sửa/xóa gì khi test. *(Nếu muốn giữ lại dữ liệu test qua các lần restart, chạy `$env:RESET_DEMO_DATA_ON_START="false"; docker compose up -d`; nếu cần bật tạm log ra CLI khi debug, thêm `$env:LOG_TO_STDOUT="true"`.)*
+- **Redis 7** (`exam_mvp_redis`): Pub/Sub SSE phân tán và Rate Limiting đa tiến trình.
+- **Backend Go** (`exam_mvp_backend`): cổng `8081`, chạy ở `APP_ENV=production` + `GIN_MODE=release` + `LOG_TO_STDOUT=false`. **Không in log ra CLI/stdout**; toàn bộ log HTTP, truy vấn chậm GORM và hệ thống được lưu trữ dạng JSON xoay vòng theo ngày (`app.log` & `error.log`) kèm `trace_id` và `user_email` ra thư mục **`backend/logs/`** (cộng thêm bảng `audit_logs` trong PostgreSQL). Mặc định bật `RESET_DEMO_DATA_ON_START=true`: mỗi lần khởi động lại backend, hệ thống tự khôi phục nguyên vẹn **31 tài khoản (8 GV · 23 SV)**, **18 lớp học phần**, **40 thông báo lớp**, **34 đề thi (201 câu — gồm `V21-SHOWCASE` đủ bài đọc hiểu + điền ngắn + chấm từng phần & `V21-MATRIX` ma trận động)**, **148 câu Kho câu hỏi**, **78 lượt thi (gồm 4 bài mẫu có câu trả lời ngắn cần duyệt gom nhóm trên `V21-SHOWCASE` và 9 ca đang thi live)**, **20 đơn phúc khảo**, **80 thông báo chuông**, **60 nhật ký kiểm toán**, **5 Khoa** và **3 Học kỳ**.
+
+#### Kịch bản trải nghiệm nhanh các tính năng mới `v2.2.0`
+1. **Xuất Đề thi giấy trộn nhiều Mã đề (`101–104`) + Phiếu đáp án:** Đăng nhập GV `teacher@test.com` → mở bất kỳ đề nào (VD: `V21-SHOWCASE` hoặc `IT2026`) → bấm **`Xuất đề giấy / Mã đề`** → chọn 4 mã đề → xem trước từng mã + *Phiếu đáp án tổng hợp* → bấm **In / Lưu PDF** hoặc **Tải Word (`.doc`)**.
+2. **Chấm nhanh gom nhóm câu Trả lời ngắn:** Mở đề `V21-SHOWCASE` → chuyển sang tab **`Duyệt điền ngắn (3)`** → thấy ngay nhóm `"201 Created"` (2 SV) và `"pgvector HNSW"` (2 SV) → bấm **`✓ Chấp nhận`** để tự tính lại điểm cho cả nhóm & lưu luôn vào đáp án chuẩn.
+3. **Kho câu hỏi Power-User:** Mở `/teacher/question-bank` → tích nhiều câu → thử **`Sửa hàng loạt (Chủ đề / Độ khó)`** hoặc **`Xóa đã chọn`**; bấm nút **`⋯`** để **Xuất Excel (`.xlsx`) / JSON**; bấm **`+ Thêm câu hỏi`** gõ nội dung giống câu có sẵn để xem cảnh báo trùng lặp tức thì.
+4. **Sổ tay câu từng làm sai (Sinh viên):** Đăng nhập SV `student@test.com` → mở mục **`Sổ tay câu sai`** (`/student/mistakes`) → xem danh sách câu sai kèm giải thích → bấm **`▶ Ôn tập nhanh`** để luyện lại từng câu trực tiếp.
+5. **Trung tâm Quản trị & Kiểm toán Nghiệp vụ:** Đăng nhập Admin `teacher@test.com` → bấm **`Trung tâm Quản trị →`** (`/admin`) để xem **Biểu đồ lượt thi 7 ngày** & **Tỷ lệ Đạt theo Khoa**, rồi mở **`Kiểm toán Nghiệp vụ`** (`/admin/audit-logs`) để lọc lịch sử sửa điểm, duyệt phúc khảo, cấu hình học kỳ.
 - **Frontend Nginx** (`exam_mvp_frontend`): cổng mặc định `5173` (ánh xạ `${FRONTEND_PORT:-5173}:80` — tránh xung đột dải cổng Hyper-V/WinNAT trên Windows, có thể đổi nhanh qua biến `FRONTEND_PORT`), phục vụ React SPA và reverse-proxy `/api/` cũng như `/swagger/` tới `http://backend:8081`.
 - **Public HTTPS & QR Tunnel** (`exam_mvp_tunnel`): tự khởi chạy ngay sau khi `frontend` healthy, cấp miễn phí 1 đường link HTTPS công khai (`https://...trycloudflare.com`), in sẵn **mã QR UTF-8** vào `docker compose logs tunnel` và đồng bộ lên nút **`Chia sẻ QR`** ngay trên thanh xanh đầu trang web (chạy `.\scripts\share-online.ps1` để hiện lại QR trên PowerShell + copy link, hoặc `.\scripts\share-online.ps1 -Stop` để tắt chia sẻ công khai).
 

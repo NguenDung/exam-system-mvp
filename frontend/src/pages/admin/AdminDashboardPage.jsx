@@ -90,10 +90,22 @@ export default function AdminDashboardPage() {
       cta: tr('Cấu hình danh mục →', 'Manage Catalog →'),
     },
     {
+      to: '/admin/audit-logs',
+      badge: tr('Kiểm toán Nghiệp vụ', 'Audit Trail'),
+      badgeClass: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800',
+      title: tr('Lịch sử Tác động Nghiệp vụ (Audit Log)', 'Business Audit Ledger'),
+      desc: tr(
+        'Theo dõi minh bạch mọi hành động sửa điểm, chấm nhóm, xuất bản đề, duyệt phúc khảo và đổi danh mục toàn trường.',
+        'Inspect all academic & admin actions — score edits, exam publishing, appeals, and catalog changes.'
+      ),
+      meta: tr('Lưu trữ PostgreSQL · Chống chối bỏ', 'PostgreSQL ledger · Tamper-evident'),
+      cta: tr('Mở Kiểm toán →', 'Open Audit Trail →'),
+    },
+    {
       to: '/admin/logs',
       badge: tr('Giám sát & Sự cố', 'Monitoring & Logs'),
       badgeClass: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
-      title: tr('Tra cứu Nhật ký & Sự cố Hệ thống', 'System Logs & Incident Tracer'),
+      title: tr('Nhật ký Kỹ thuật & Truy vết', 'System Logs & Incident Tracer'),
       desc: tr(
         'Lọc nhanh lỗi đăng nhập, vi phạm phòng thi, sự cố API 4xx/5xx và truy vết thao tác theo từng tài khoản.',
         'Quickly filter login failures, exam violations, 4xx/5xx errors, and per-user activity timelines.'
@@ -122,7 +134,7 @@ export default function AdminDashboardPage() {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 border border-white/20 text-[10px] font-bold uppercase tracking-wider text-[#FFE84D]">
-              CUNI EXAM v2.1 · TRUNG TÂM QUẢN TRỊ
+              CUNI EXAM v2.2 · TRUNG TÂM QUẢN TRỊ
             </span>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/30 text-[11px] font-semibold text-emerald-100">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -243,6 +255,126 @@ export default function AdminDashboardPage() {
           </div>
         </Link>
       </div>
+
+      {/* University-Wide Visual Analytics (7-Day Activity + Department Pass Rates) */}
+      {data?.analytics && (() => {
+        const daily = data.analytics.daily_attempts_7d || [];
+        const depts = data.analytics.department_stats || [];
+        const maxDayAttempts = Math.max(1, ...daily.map((d) => Number(d.total_attempts || 0)));
+
+        return (
+          <section className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            {/* 7-Day Activity Bar Chart */}
+            <div className="card p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                    {tr('Hoạt động Khảo thí 7 ngày gần nhất', 'Exam Activity (Last 7 Days)')}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {tr('Số lượt sinh viên bắt đầu & nộp bài theo từng ngày', 'Daily started & submitted attempts across all classes')}
+                  </p>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#EBF5FF] text-[#0055B8] dark:bg-[#0055B8]/30 dark:text-[#7CC9FF]">
+                  {tr(`${daily.reduce((s, d) => s + (d.total_attempts || 0), 0)} lượt / 7 ngày`, `${daily.reduce((s, d) => s + (d.total_attempts || 0), 0)} / 7d`)}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-7 gap-2 items-end h-40 pt-4 pb-1 px-1">
+                {daily.map((pt) => {
+                  const total = Number(pt.total_attempts || 0);
+                  const completed = Number(pt.completed_attempts || 0);
+                  const heightPct = total > 0 ? Math.max(12, Math.round((total / maxDayAttempts) * 100)) : 4;
+                  return (
+                    <div
+                      key={pt.date}
+                      className="flex flex-col items-center justify-end h-full gap-1.5 group"
+                      title={`${pt.date}: ${total} lượt (${completed} đã nộp${pt.avg_score_10 ? `, TB ${pt.avg_score_10}/10` : ''})`}
+                    >
+                      <span className="text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+                        {total > 0 ? total : '0'}
+                      </span>
+                      <div className="w-full max-w-[36px] flex-1 flex items-end">
+                        <div
+                          className={`w-full rounded-t-lg transition-all duration-300 ${
+                            total > 0
+                              ? 'bg-gradient-to-t from-[#0055B8] to-[#009FE3] group-hover:brightness-110 shadow-sm'
+                              : 'bg-slate-200 dark:bg-slate-800'
+                          }`}
+                          style={{ height: `${heightPct}%` }}
+                        />
+                      </div>
+                      <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                        {pt.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Department Pass Rate & Average Score (Scalable Horizontal Bars) */}
+            <div className="card p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                    {tr('Tỷ lệ Đạt & Điểm TB theo Khoa / Viện', 'Pass Rate & Avg Score by Department')}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {tr('Tính theo các bài đã nộp quy đổi thang 10 (Đạt ≥ 5.0)', 'Based on completed exams normalized to 10-pt scale (Pass ≥ 5.0)')}
+                  </p>
+                </div>
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  {tr(`${depts.length} đơn vị`, `${depts.length} depts`)}
+                </span>
+              </div>
+
+              {depts.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                  {tr('Chưa có dữ liệu điểm thi theo Khoa.', 'No department exam data yet.')}
+                </div>
+              ) : (
+                <div className="space-y-3 max-h-48 overflow-y-auto pr-1">
+                  {depts.map((dept) => {
+                    const hasAttempts = dept.completed_attempts > 0;
+                    const rate = Number(dept.pass_rate_pct || 0);
+                    const barColor = !hasAttempts
+                      ? 'bg-slate-300 dark:bg-slate-700'
+                      : rate >= 80
+                        ? 'bg-emerald-500'
+                        : rate >= 60
+                          ? 'bg-[#009FE3]'
+                          : 'bg-amber-500';
+                    return (
+                      <div key={dept.department} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-slate-800 dark:text-slate-100 truncate" title={dept.department}>
+                            {dept.department}
+                          </span>
+                          <span className="text-[11px] font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap flex-shrink-0">
+                            {hasAttempts
+                              ? tr(
+                                  `Đạt ${rate.toFixed(0)}% · TB ${Number(dept.avg_score_10).toFixed(2)} (${dept.completed_attempts} bài)`,
+                                  `${rate.toFixed(0)}% pass · Avg ${Number(dept.avg_score_10).toFixed(2)} (${dept.completed_attempts})`
+                                )
+                              : tr(`${dept.students} SV · Chưa có bài nộp`, `${dept.students} students · No attempts`)}
+                          </span>
+                        </div>
+                        <div className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                            style={{ width: `${hasAttempts ? Math.max(6, Math.min(100, rate)) : 0}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Action-First Quick Action Hub */}
       <section className="space-y-3">

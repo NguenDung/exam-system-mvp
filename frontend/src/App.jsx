@@ -24,12 +24,14 @@ const TeacherQuestionBankPage = lazy(() => import('./pages/teacher/TeacherQuesti
 const AdminSystemLogsPage = lazy(() => import('./pages/teacher/AdminSystemLogsPage'));
 const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage'));
 const AdminCatalogPage = lazy(() => import('./pages/admin/AdminCatalogPage'));
+const AdminAuditLogsPage = lazy(() => import('./pages/admin/AdminAuditLogsPage'));
 const StudentHomePage = lazy(() => import('./pages/student/StudentHomePage'));
 const ExamTakingPage = lazy(() => import('./pages/student/ExamTakingPage'));
 const ExamResultPage = lazy(() => import('./pages/student/ExamResultPage'));
 const StudentHistoryPage = lazy(() => import('./pages/student/StudentHistoryPage'));
 const StudentHistoryDetailPage = lazy(() => import('./pages/student/StudentHistoryDetailPage'));
 const StudentGradesPage = lazy(() => import('./pages/student/StudentGradesPage'));
+const StudentMistakesPage = lazy(() => import('./pages/student/StudentMistakesPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const DirectoryPage = lazy(() => import('./pages/DirectoryPage'));
 const ClassroomsPage = lazy(() => import('./pages/ClassroomsPage'));
@@ -79,6 +81,7 @@ export default function App() {
                   <Route element={<AdminLayout />}>
                     <Route path="/admin" element={<AdminDashboardPage />} />
                     <Route path="/admin/catalog" element={<AdminCatalogPage />} />
+                    <Route path="/admin/audit-logs" element={<AdminAuditLogsPage />} />
                     <Route path="/admin/logs" element={<AdminSystemLogsPage />} />
                   </Route>
                 </Route>
@@ -102,6 +105,7 @@ export default function App() {
                   <Route element={<StudentLayout />}>
                     <Route path="/student" element={<StudentHomePage />} />
                     <Route path="/student/grades" element={<StudentGradesPage />} />
+                    <Route path="/student/mistakes" element={<StudentMistakesPage />} />
                     <Route path="/student/history" element={<StudentHistoryPage />} />
                     <Route path="/student/history/:submissionId" element={<StudentHistoryDetailPage />} />
                     <Route path="/student/attempts/:attempt_id/result" element={<ExamResultPage />} />

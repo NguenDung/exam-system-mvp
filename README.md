@@ -4,7 +4,15 @@ Hệ thống thi trắc nghiệm trực tuyến cấp đại học theo kiến t
 
 ---
 
-## Tính năng chính (`v1.7.0`)
+## Tính năng chính (`v2.2.0`)
+
+### 0. Điểm nhấn nâng cấp `v2.0 – v2.2.0` (Product Suite & Assessment Engine)
+- **Đa dạng câu hỏi & Chấm điểm nâng cao (`v2.1.0`)**: Bổ sung **Câu trả lời ngắn (`short_answer`)** hỗ trợ nhiều đáp án chấp nhận ngăn cách `|` (không phân biệt hoa/thường), **Chùm câu hỏi Bài đọc hiểu (`group_key` + `passage_text`)**, **Chấm điểm từng phần cân bằng (`partial_credit`)** cho câu nhiều đáp án, **Chế độ Luyện tập (`practice`)**, **Ma trận rút đề động theo độ khó (`dynamic_easy/medium/hard_count`)**, hiển thị công thức Toán **KaTeX** và Import/Export **Excel (`.xlsx`)**.
+- **Xuất Đề thi giấy trộn nhiều Mã đề (`101 / 102 / 103 / 104`) + Phiếu đáp án (`v2.2.0`)**: Sinh 1–6 mã đề trộn câu & trộn đáp án A/B/C/D (giữ nguyên chùm bài đọc hiểu) theo biểu mẫu ĐH CMC, in trực tiếp ra **PDF** (tự ngắt trang) hoặc tải file **Word (`.doc`)**.
+- **Kho câu hỏi Power-User (`v2.2.0`)**: Chọn nhiều câu để **Cập nhật hàng loạt (Chủ đề / Độ khó / Chia sẻ Khoa)** hoặc **Xóa hàng loạt**, **Xuất Kho câu hỏi (`.xlsx` / `.json`)** tương thích 1-1 với Import, và **Cảnh báo câu hỏi trùng lặp / gần giống** tức thì khi soạn mới.
+- **Sổ tay câu từng làm sai (`Mistake Notebook`) cho Sinh viên (`v2.2.0`)**: Tự động gom các câu làm sai từ đề luyện tập & đề chính thức đã đóng ca (tuyệt đối không rò rỉ đáp án đề đang thi), kèm chế độ **Ôn tập nhanh tương tác** không tính vào GPA.
+- **Chấm nhanh gom nhóm câu Trả lời ngắn (`v2.2.0`)**: Gom toàn bộ câu trả lời text giống nhau của sinh viên theo từng câu hỏi → bấm **Chấp nhận 1 lần** để tự động cộng điểm lại cho cả nhóm, thông báo tới sinh viên và tùy chọn lưu luôn vào danh sách đáp án chuẩn.
+- **Trung tâm Quản trị (`Admin Center`) & Biểu đồ Toàn trường (`v2.0 – v2.2.0`)**: Phân hệ `/admin` chuyên biệt với **Biểu đồ lượt thi 7 ngày gần nhất**, **Tỷ lệ Đạt & Điểm TB theo Khoa/Viện**, **Quản lý Danh mục Khoa & Học kỳ (`/admin/catalog`)**, **Kiểm toán Nghiệp vụ PostgreSQL (`/admin/audit-logs`)**, **Nhật ký Kỹ thuật JSON xoay vòng theo ngày (`/admin/logs`)**, và giao diện **Responsive** linh hoạt cho mọi kích cỡ cửa sổ (biểu đồ GPA ngang tự mở rộng, sidebar thu gọn & chuyển drawer ở màn hình chia đôi).
 
 ### 1. Lớp học phần, Ghi danh & Bảng tin tài liệu (`Classrooms`)
 - **3 chế độ ghi danh linh hoạt**: Mở tự do bằng mã lớp 6 ký tự / Link mời (`?join=CODE`), Bật xét duyệt sinh viên (`require_approval` — duyệt từng người hoặc duyệt tất cả), hoặc Khóa ghi danh (`is_enrollment_locked`). Hỗ trợ xoay mã lớp tức thời (`POST /api/teacher/classes/:id/rotate-code`).

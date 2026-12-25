@@ -59,7 +59,7 @@ func TestSeedDataAndDemoShowcaseIdempotent(t *testing.T) {
 	assertCount(&Exam{}, 34, "showcase exams")
 	assertCount(&Question{}, 201, "showcase exam_questions")
 	assertCount(&QuestionBankItem{}, 148, "showcase question_bank_items")
-	assertCount(&ExamAttempt{}, 74, "showcase exam_attempts")
+	assertCount(&ExamAttempt{}, 78, "showcase exam_attempts")
 	assertCount(&Appeal{}, 20, "showcase appeals")
 	assertCount(&Notification{}, 80, "showcase notifications")
 	assertCount(&AuditLog{}, 60, "showcase audit_logs")
