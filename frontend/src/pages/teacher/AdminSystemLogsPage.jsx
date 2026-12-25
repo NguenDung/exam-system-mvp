@@ -42,6 +42,7 @@ export default function AdminSystemLogsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [expandedKey, setExpandedKey] = useState(null);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
 
   const fetchLogs = useCallback(async (activeFilters) => {
     if (!user?.is_admin) return;
@@ -183,7 +184,7 @@ export default function AdminSystemLogsPage() {
                 onClick={() => handleQuickPatch({ stream: 'app' })}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                   appliedFilters.stream === 'app'
-                    ? 'bg-white text-[#0A2540] shadow-sm'
+                    ? 'cmc-btn-white bg-white text-[#0A2540] shadow-sm'
                     : 'text-blue-100 hover:bg-white/10'
                 }`}
               >
@@ -224,7 +225,7 @@ export default function AdminSystemLogsPage() {
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
             {tr('Bản ghi khớp / Đã quét', 'Matched / Scanned')}
@@ -284,15 +285,80 @@ export default function AdminSystemLogsPage() {
         </div>
       </div>
 
-      {/* Filter Panel */}
+      {/* Filter Panel with 1-Click Presets & Collapsible Advanced Fields */}
       <form
         onSubmit={handleApply}
         className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm space-y-3"
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div>
+        {/* 1-Click Friendly Presets */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1">
+              {tr('Lọc nhanh:', 'Quick views:')}
+            </span>
+            {[
+              {
+                id: 'all',
+                label: tr('Tất cả hoạt động', 'All activity'),
+                active: appliedFilters.stream === 'app' && !appliedFilters.component && !appliedFilters.level,
+                patch: { stream: 'app', component: '', level: '', responseClass: '' },
+              },
+              {
+                id: 'errors',
+                label: tr('⚠ Chỉ Lỗi & Cảnh báo', '⚠ Warnings & Errors'),
+                active: appliedFilters.stream === 'error' && !appliedFilters.component,
+                patch: { stream: 'error', component: '', level: '', responseClass: '' },
+              },
+              {
+                id: 'auth',
+                label: tr('🔐 Đăng nhập & Bảo mật', '🔐 Auth & Security'),
+                active: appliedFilters.component === 'auth',
+                patch: { stream: 'app', component: 'auth', level: '', responseClass: '' },
+              },
+              {
+                id: 'exam',
+                label: tr('📝 Phòng thi & Nộp bài', '📝 Exams & Submissions'),
+                active: appliedFilters.component === 'exam',
+                patch: { stream: 'app', component: 'exam', level: '', responseClass: '' },
+              },
+              {
+                id: 'gorm',
+                label: tr('🐢 Truy vấn CSDL', '🐢 Database SQL'),
+                active: appliedFilters.component === 'gorm',
+                patch: { stream: 'app', component: 'gorm', level: '', responseClass: '' },
+              },
+            ].map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => handleQuickPatch(preset.patch)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                  preset.active
+                    ? 'bg-[#0055B8] text-white border-[#0055B8] shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowAdvancedFilters((v) => !v)}
+            className="text-[11px] font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline whitespace-nowrap"
+          >
+            {showAdvancedFilters || appliedFilters.traceId || appliedFilters.sessionId
+              ? tr('Thu gọn lọc nâng cao ▲', 'Hide advanced ▲')
+              : tr('Bộ lọc nâng cao (Trace / HTTP) ▼', 'Advanced filters (Trace / HTTP) ▼')}
+          </button>
+        </div>
+
+        {/* Clean Essential Row */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+          <div className="lg:col-span-4">
             <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-              {tr('Người dùng (Email hoặc User ID)', 'User (Email or User ID)')}
+              {tr('Tìm theo người dùng (Email hoặc User ID)', 'Filter by User (Email or User ID)')}
             </label>
             <input
               type="text"
@@ -303,48 +369,20 @@ export default function AdminSystemLogsPage() {
             />
           </div>
 
-          <div>
+          <div className="lg:col-span-4">
             <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-              Trace ID
-            </label>
-            <input
-              type="text"
-              value={filters.traceId}
-              onChange={(e) => setFilters((f) => ({ ...f, traceId: e.target.value }))}
-              placeholder={tr('Dán trace_id để xem trọn 1 request...', 'Paste trace_id for full waterfall...')}
-              className="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-              {tr('Phiên đăng nhập (Session)', 'Session Prefix')}
-            </label>
-            <input
-              type="text"
-              value={filters.sessionId}
-              onChange={(e) => setFilters((f) => ({ ...f, sessionId: e.target.value }))}
-              placeholder="sid_a1b2c3d4"
-              className="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-              {tr('Từ khóa tự do (Path, Mã lỗi, SQL)', 'Free-text Search (Path, Code, SQL)')}
+              {tr('Tìm từ khóa (Đường dẫn, mã lỗi, nội dung)', 'Search keyword (Path, code, message)')}
             </label>
             <input
               type="text"
               value={filters.q}
               onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))}
-              placeholder={tr('VD: SESSION_REVOKED, /submit, SELECT...', 'e.g. SESSION_REVOKED, /submit, SELECT...')}
+              placeholder={tr('VD: SESSION_REVOKED, /submit...', 'e.g. SESSION_REVOKED, /submit...')}
               className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
             />
           </div>
-        </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
-          <div>
+          <div className="lg:col-span-2">
             <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
               {tr('Ngày log', 'Log Date')}
             </label>
@@ -362,91 +400,102 @@ export default function AdminSystemLogsPage() {
             </select>
           </div>
 
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-              {tr('Mức độ', 'Level')}
-            </label>
-            <select
-              value={filters.level}
-              onChange={(e) => handleQuickPatch({ level: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
-            >
-              <option value="">{tr('Tất cả', 'All')}</option>
-              <option value="INFO">INFO</option>
-              <option value="WARN">WARN</option>
-              <option value="ERROR">ERROR</option>
-              <option value="DEBUG">DEBUG</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-              {tr('Thành phần', 'Component')}
-            </label>
-            <select
-              value={filters.component}
-              onChange={(e) => handleQuickPatch({ component: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
-            >
-              <option value="">{tr('Tất cả', 'All')}</option>
-              <option value="http">http</option>
-              <option value="auth">auth</option>
-              <option value="exam">exam</option>
-              <option value="sse">sse</option>
-              <option value="gorm">gorm</option>
-              <option value="worker">worker</option>
-              <option value="system">system</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-              {tr('Nhóm HTTP', 'HTTP Class')}
-            </label>
-            <select
-              value={filters.responseClass}
-              onChange={(e) => handleQuickPatch({ responseClass: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
-            >
-              <option value="">{tr('Tất cả', 'All')}</option>
-              <option value="2xx">2xx</option>
-              <option value="3xx">3xx</option>
-              <option value="4xx">4xx</option>
-              <option value="5xx">5xx</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-              {tr('Số dòng', 'Limit')}
-            </label>
-            <select
-              value={filters.limit}
-              onChange={(e) => handleQuickPatch({ limit: Number(e.target.value) })}
-              className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
-            >
-              <option value={50}>50</option>
-              <option value={100}>100</option>
-              <option value={200}>200</option>
-            </select>
-          </div>
-
-          <div className="flex items-center gap-2">
+          <div className="lg:col-span-2 flex items-center gap-2">
             <button
               type="submit"
-              className="flex-1 px-3.5 py-2 rounded-xl bg-[#0055B8] hover:bg-[#004494] text-white text-xs font-semibold transition-colors"
+              className="flex-1 px-3 py-2 rounded-xl bg-[#0055B8] hover:bg-[#004494] text-white text-xs font-semibold transition-colors"
             >
-              {tr('Lọc log', 'Apply')}
+              {tr('Tìm', 'Search')}
             </button>
             <button
               type="button"
               onClick={handleReset}
               className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold transition-colors"
             >
-              {tr('Xóa lọc', 'Reset')}
+              {tr('Xóa', 'Reset')}
             </button>
           </div>
         </div>
+
+        {/* Advanced Technical Filters (Collapsible) */}
+        {(showAdvancedFilters || appliedFilters.traceId || appliedFilters.sessionId) && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+            <div className="lg:col-span-2">
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                Trace ID
+              </label>
+              <input
+                type="text"
+                value={filters.traceId}
+                onChange={(e) => setFilters((f) => ({ ...f, traceId: e.target.value }))}
+                placeholder={tr('Dán trace_id để xem trọn 1 request...', 'Paste trace_id...')}
+                className="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                {tr('Phiên (Session)', 'Session Prefix')}
+              </label>
+              <input
+                type="text"
+                value={filters.sessionId}
+                onChange={(e) => setFilters((f) => ({ ...f, sessionId: e.target.value }))}
+                placeholder="sid_a1b2c3d4"
+                className="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                {tr('Mức độ', 'Level')}
+              </label>
+              <select
+                value={filters.level}
+                onChange={(e) => handleQuickPatch({ level: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+              >
+                <option value="">{tr('Tất cả', 'All')}</option>
+                <option value="INFO">INFO</option>
+                <option value="WARN">WARN</option>
+                <option value="ERROR">ERROR</option>
+                <option value="DEBUG">DEBUG</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                {tr('Nhóm HTTP', 'HTTP Class')}
+              </label>
+              <select
+                value={filters.responseClass}
+                onChange={(e) => handleQuickPatch({ responseClass: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+              >
+                <option value="">{tr('Tất cả', 'All')}</option>
+                <option value="2xx">2xx</option>
+                <option value="3xx">3xx</option>
+                <option value="4xx">4xx</option>
+                <option value="5xx">5xx</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                {tr('Số dòng', 'Limit')}
+              </label>
+              <select
+                value={filters.limit}
+                onChange={(e) => handleQuickPatch({ limit: Number(e.target.value) })}
+                className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+              >
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+                <option value={200}>200</option>
+              </select>
+            </div>
+          </div>
+        )}
 
         {/* Active drilldown pills */}
         {(appliedFilters.traceId || appliedFilters.userInput || appliedFilters.sessionId) && (
@@ -520,12 +569,12 @@ export default function AdminSystemLogsPage() {
             <table className="min-w-full text-left text-xs">
               <thead className="bg-slate-50 dark:bg-slate-800/70 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                 <tr>
-                  <th className="px-3.5 py-3 whitespace-nowrap">{tr('Thời gian', 'Time')}</th>
-                  <th className="px-3.5 py-3 whitespace-nowrap">{tr('Mức', 'Level')}</th>
-                  <th className="px-3.5 py-3 whitespace-nowrap">{tr('Thành phần & Sự kiện', 'Component & Event')}</th>
-                  <th className="px-3.5 py-3 whitespace-nowrap">{tr('Người dùng / Phiên', 'User / Session')}</th>
-                  <th className="px-3.5 py-3 whitespace-nowrap">{tr('HTTP / Mã kết quả', 'HTTP / Code')}</th>
-                  <th className="px-3.5 py-3 whitespace-nowrap">Trace ID</th>
+                  <th className="px-2.5 py-3 whitespace-nowrap">{tr('Thời gian', 'Time')}</th>
+                  <th className="px-2.5 py-3 whitespace-nowrap">{tr('Mức', 'Level')}</th>
+                  <th className="px-2.5 py-3 whitespace-nowrap">{tr('Thành phần & Sự kiện', 'Component & Event')}</th>
+                  <th className="px-2.5 py-3 whitespace-nowrap">{tr('Người dùng / Phiên', 'User / Session')}</th>
+                  <th className="px-2.5 py-3 whitespace-nowrap">{tr('HTTP / Mã kết quả', 'HTTP / Code')}</th>
+                  <th className="px-2.5 py-3 whitespace-nowrap text-right">Trace ID</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -550,15 +599,15 @@ export default function AdminSystemLogsPage() {
                             : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/40'
                         }`}
                       >
-                        <td className="px-3.5 py-2.5 whitespace-nowrap font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                        <td className="px-2.5 py-2.5 whitespace-nowrap font-mono text-[11px] text-slate-600 dark:text-slate-400">
                           {timeLabel}
                         </td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                        <td className="px-2.5 py-2.5 whitespace-nowrap">
                           <span className={`inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold border ${levelCls}`}>
                             {entry.level || 'INFO'}
                           </span>
                         </td>
-                        <td className="px-3.5 py-2.5 max-w-xs">
+                        <td className="px-2.5 py-2.5 max-w-[240px]">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             {entry.component && (
                               <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono text-[10px] font-semibold">
@@ -575,16 +624,16 @@ export default function AdminSystemLogsPage() {
                             {entry.msg}
                           </div>
                         </td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                        <td className="px-2.5 py-2.5 whitespace-nowrap max-w-[190px]">
                           {displayEmail || entry.user_id ? (
-                            <div className="flex flex-col gap-0.5">
+                            <div className="flex flex-col gap-0.5 min-w-0">
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   handleQuickPatch({ userInput: displayEmail || String(entry.user_id) });
                                 }}
-                                className="text-left text-blue-600 dark:text-blue-400 hover:underline font-medium"
+                                className="text-left text-blue-600 dark:text-blue-400 hover:underline font-medium truncate max-w-[180px]"
                                 title={tr('Lọc tất cả log của người dùng này', 'Filter all logs for this user')}
                               >
                                 {displayEmail || `User #${entry.user_id}`}
@@ -611,16 +660,19 @@ export default function AdminSystemLogsPage() {
                             <span className="text-slate-400">—</span>
                           )}
                         </td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                        <td className="px-2.5 py-2.5 whitespace-nowrap max-w-[230px]">
                           {entry.method || entry.status ? (
-                            <div className="space-y-0.5">
-                              <div className="flex items-center gap-1.5">
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="flex items-center gap-1.5 min-w-0">
                                 {entry.status ? (
-                                  <span className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${classCls}`}>
+                                  <span className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold flex-shrink-0 ${classCls}`}>
                                     {entry.status}
                                   </span>
                                 ) : null}
-                                <span className="font-mono text-[11px] text-slate-800 dark:text-slate-200 font-semibold">
+                                <span
+                                  className="font-mono text-[11px] text-slate-800 dark:text-slate-200 font-semibold truncate max-w-[175px]"
+                                  title={`${entry.method || ''} ${entry.path || ''}`}
+                                >
                                   {entry.method} {entry.path}
                                 </span>
                               </div>
@@ -637,7 +689,7 @@ export default function AdminSystemLogsPage() {
                             </span>
                           )}
                         </td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                        <td className="px-2.5 py-2.5 whitespace-nowrap text-right">
                           {entry.trace_id ? (
                             <button
                               type="button"
@@ -648,7 +700,7 @@ export default function AdminSystemLogsPage() {
                               className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-indigo-100 dark:bg-slate-800 dark:hover:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-mono text-[11px] transition-colors"
                               title={tr('Bấm để gom trọn chuỗi log có cùng trace_id', 'Click to trace full request lifecycle')}
                             >
-                              {entry.trace_id.length > 14 ? `${entry.trace_id.slice(0, 14)}…` : entry.trace_id}
+                              {entry.trace_id.length > 10 ? `${entry.trace_id.slice(0, 10)}…` : entry.trace_id}
                             </button>
                           ) : (
                             <span className="text-slate-400">—</span>

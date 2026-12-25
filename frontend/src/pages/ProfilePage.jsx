@@ -864,7 +864,7 @@ export default function ProfilePage() {
 
       {/* Quick Personal Overview Strip */}
       {quickStats && (
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {quickStats.role === 'teacher' ? (
             <>
               <div className="rounded-xl bg-white dark:bg-[#0B1628] border border-slate-200/90 dark:border-[#182A46] px-4 py-3 shadow-sm">

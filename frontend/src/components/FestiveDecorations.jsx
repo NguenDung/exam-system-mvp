@@ -1002,7 +1002,7 @@ export function FestiveToggle({ variant = 'default' }) {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 mt-2 w-[332px] sm:w-[404px] rounded-2xl bg-white/98 dark:bg-[#0A1324]/98 backdrop-blur-xl border border-slate-200 dark:border-[#243B63] shadow-2xl z-[70] p-3.5 text-left text-slate-900 dark:text-slate-100 animate-scale-in"
+          className="absolute right-0 mt-2 w-[min(calc(100vw-1.5rem),340px)] sm:w-[404px] rounded-2xl bg-white/98 dark:bg-[#0A1324]/98 backdrop-blur-xl border border-slate-200 dark:border-[#243B63] shadow-2xl z-[70] p-3.5 text-left text-slate-900 dark:text-slate-100 animate-scale-in"
         >
           <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-100 dark:border-[#182A46]">
             <div>

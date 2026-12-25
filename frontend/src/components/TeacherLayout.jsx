@@ -1,4 +1,4 @@
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
 import { useLanguage } from '../contexts/useLanguage';
 import PortalLayout, {
@@ -9,7 +9,6 @@ import PortalLayout, {
   IconStudents,
   IconDirectory,
   IconProfile,
-  IconSystemLogs,
   IconGrades,
 } from './PortalLayout';
 
@@ -107,21 +106,12 @@ export default function TeacherLayout() {
           ? [
               {
                 to: '/admin',
-                label: tr('Cổng Quản trị (Admin)', 'Admin Portal'),
+                label: tr('Trung tâm Quản trị', 'Admin Center'),
                 title: tr(
-                  'Bảng điều khiển KPI toàn trường, Khoa & Học kỳ và Nhật ký hệ thống',
-                  'University-wide Admin Dashboard, Departments & Semesters, and System Logs'
+                  'Bảng điều khiển toàn trường, Khoa & Học kỳ và Tra cứu Nhật ký',
+                  'University Admin Dashboard, Departments & Semesters, and System Logs'
                 ),
                 icon: IconGrades,
-              },
-              {
-                to: '/teacher/system-logs',
-                label: tr('Nhật ký hệ thống', 'System Logs'),
-                title: tr(
-                  'Truy vết log hệ thống theo người dùng, phiên đăng nhập và trace_id (chỉ Admin)',
-                  'Trace system logs by user, session, and trace_id (Admin only)'
-                ),
-                icon: IconSystemLogs,
               },
             ]
           : []),
@@ -138,6 +128,16 @@ export default function TeacherLayout() {
     },
   ];
 
+  const headerAction = user?.is_admin ? (
+    <Link
+      to="/admin"
+      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#EBF5FF] hover:bg-[#D6ECFF] text-[#0055B8] dark:bg-[#0055B8]/25 dark:hover:bg-[#0055B8]/40 dark:text-[#56C8FF] border border-[#BFE0FF] dark:border-[#0072CE]/50 transition-colors whitespace-nowrap"
+    >
+      <span>{tr('Trung tâm Quản trị', 'Admin Center')}</span>
+      <span>&rarr;</span>
+    </Link>
+  ) : null;
+
   return (
     <PortalLayout
       roleSubtitle={tr('Giảng viên', 'Lecturer')}
@@ -145,6 +145,7 @@ export default function TeacherLayout() {
       pageLabel={pageLabel}
       fallbackInitial={tr('G', 'L')}
       navSections={navSections}
+      headerAction={headerAction}
     />
   );
 }

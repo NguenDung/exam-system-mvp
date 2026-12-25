@@ -165,7 +165,7 @@ export default function TeacherResultsPage() {
       />
 
       {/* Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
         <StatCard label={tr('Lượt làm bài', 'Total Attempts')} value={stats.total_students} />
         <StatCard label={tr('Điểm trung bình', 'Average Score')} value={completedCount > 0 ? stats.avg_score.toFixed(2) : '—'} />
         <StatCard label={tr('Điểm cao nhất', 'Highest Score')} value={completedCount > 0 ? stats.max_score.toFixed(2) : '—'} />

@@ -504,7 +504,7 @@ export default function ExamSchedulePage() {
                   {tr('Hiện tại không có ca thi nào đang diễn ra.', 'There are currently no ongoing exam sessions.')}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                   {ongoingList.map(renderCard)}
                 </div>
               )}
@@ -524,7 +524,7 @@ export default function ExamSchedulePage() {
                   {tr('Không có ca thi nào sắp diễn ra trong danh sách.', 'No upcoming exam sessions found.')}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                   {upcomingList.map(renderCard)}
                 </div>
               )}
@@ -544,7 +544,7 @@ export default function ExamSchedulePage() {
                   {tr('Chưa có ca thi nào trong danh sách kết thúc.', 'No ended exam sessions yet.')}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                   {pastList.map(renderCard)}
                 </div>
               )}

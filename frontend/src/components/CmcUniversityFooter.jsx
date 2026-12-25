@@ -268,7 +268,7 @@ export function CmcTopUtilityBar() {
     <>
       <div className="season-topbar relative overflow-hidden bg-[#0082C8] dark:bg-[#071C42] text-white text-[11px] border-b border-white/15 transition-all duration-300">
         <div className="px-3 sm:px-6 h-8 flex items-center justify-between gap-2 sm:gap-3">
-          <div className="flex items-center gap-2.5 sm:gap-3.5 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-2 sm:gap-3.5 min-w-0 overflow-hidden">
             <a
               href="https://ilib.cmcu.edu.vn/"
               target="_blank"
@@ -277,27 +277,27 @@ export function CmcTopUtilityBar() {
             >
               I-Library
             </a>
-            <span className="text-white/30">|</span>
+            <span className="text-white/30 hidden md:inline">|</span>
             <a
               href="https://iu.cmcu.edu.vn/sinhvien/login/sinhvien"
               target="_blank"
               rel="noreferrer"
-              className="hover:text-[#FFE84D] transition-colors font-medium whitespace-nowrap"
+              className="hidden md:inline hover:text-[#FFE84D] transition-colors font-medium whitespace-nowrap"
             >
               {tr('Cổng Đào tạo IU', 'Student Intranet (IU)')}
             </a>
-            <span className="text-white/30 hidden sm:inline">|</span>
+            <span className="text-white/30 hidden lg:inline">|</span>
             <a
               href="https://cmcu.edu.vn/"
               target="_blank"
               rel="noreferrer"
-              className="hidden sm:inline hover:text-[#FFE84D] transition-colors font-medium whitespace-nowrap"
+              className="hidden lg:inline hover:text-[#FFE84D] transition-colors font-medium whitespace-nowrap"
             >
               cmcu.edu.vn
             </a>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 flex-shrink-0">
             <button
               type="button"
               onClick={() => setQrOpen(true)}
@@ -308,7 +308,7 @@ export function CmcTopUtilityBar() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z" />
                 <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 14.25h.008v.008H13.5v-.008zm0 3h.008v.008H13.5v-.008zm3-3h.008v.008H16.5v-.008zm0 3h.008v.008H16.5v-.008zm3-3h.008v.008H19.5v-.008zm0 3h.008v.008H19.5v-.008z" />
               </svg>
-              <span>{tr('Chia sẻ QR', 'Share QR')}</span>
+              <span className="hidden sm:inline">{tr('Chia sẻ QR', 'Share QR')}</span>
             </button>
             <span className="text-white/30">|</span>
             <button
@@ -321,12 +321,12 @@ export function CmcTopUtilityBar() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
                 <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
               </svg>
-              <span>{tr('Cơ sở', 'Campus')}</span>
+              <span className="hidden sm:inline">{tr('Cơ sở', 'Campus')}</span>
             </button>
-            <span className="text-white/30 hidden md:inline">|</span>
+            <span className="text-white/30 hidden lg:inline">|</span>
             <a
               href="tel:02471019999"
-              className="hidden md:inline font-mono font-semibold text-white hover:text-[#FFE84D] whitespace-nowrap"
+              className="hidden lg:inline font-mono font-semibold text-white hover:text-[#FFE84D] whitespace-nowrap"
             >
               Hotline: 024 7101 9999
             </a>

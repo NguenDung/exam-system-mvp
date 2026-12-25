@@ -230,7 +230,7 @@ export default function LiveProctoringPanel({ examId, onInspectAttempt, showToas
       </div>
 
       {/* 4 Live KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         <div className="rounded-xl bg-white dark:bg-[#0B1628] border border-emerald-200/80 dark:border-emerald-800/60 p-4 shadow-sm">
           <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
             {tr('Đang làm bài', 'In Progress')}

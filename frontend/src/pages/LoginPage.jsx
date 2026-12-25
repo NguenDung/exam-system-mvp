@@ -978,7 +978,7 @@ export default function LoginPage() {
                 )}
 
                 <div
-                  className={`grid grid-cols-2 gap-2 ${
+                  className={`grid grid-cols-1 sm:grid-cols-2 gap-2 ${
                     showMoreAccounts ? 'max-h-72 overflow-y-auto pr-1' : ''
                   }`}
                 >

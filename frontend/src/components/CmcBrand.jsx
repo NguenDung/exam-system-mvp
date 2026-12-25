@@ -193,8 +193,8 @@ export function CmcHeroBanner({
       <div
         className={
           compact
-            ? 'grid grid-cols-3 gap-2 sm:gap-2.5 pt-2 max-w-lg'
-            : 'grid grid-cols-3 gap-2.5 sm:gap-3 lg:min-w-[330px] flex-shrink-0'
+            ? 'grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5 pt-2 max-w-lg'
+            : 'grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 xl:min-w-[330px] flex-shrink-0'
         }
       >
         {stats.map((stat) => {
@@ -282,7 +282,7 @@ export function CmcHeroBanner({
         )}
 
         {effectiveBackground ? (
-          <div className="relative z-10 w-full lg:max-w-[58%] space-y-2.5">
+          <div className="relative z-10 w-full xl:max-w-[58%] space-y-2.5">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-[#E3F6FF]">
               <img
                 src="/brand/cmc-icon.png"
@@ -310,7 +310,7 @@ export function CmcHeroBanner({
             {renderStatCards(true)}
           </div>
         ) : (
-          <div className="relative z-10 w-full flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="relative z-10 w-full flex flex-col xl:flex-row xl:items-center justify-between gap-6">
             <div className="space-y-2.5 max-w-xl">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-[#E3F6FF]">
                 <img

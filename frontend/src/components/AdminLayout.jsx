@@ -1,4 +1,4 @@
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useLanguage } from '../contexts/useLanguage';
 import PortalLayout, {
   IconDirectory,
@@ -7,6 +7,7 @@ import PortalLayout, {
   IconExam,
   IconGrades,
   IconClassroom,
+  IconStudents,
 } from './PortalLayout';
 
 export default function AdminLayout() {
@@ -15,62 +16,78 @@ export default function AdminLayout() {
 
   const pageLabel = (() => {
     if (pathname === '/admin') return tr('Tổng quan hệ thống', 'System Overview');
-    if (pathname.startsWith('/admin/catalog')) return tr('Danh mục Khoa & Học kỳ', 'Departments & Semesters');
-    if (pathname.startsWith('/admin/logs')) return tr('Nhật ký hệ thống', 'System Log Tracer');
-    return tr('Cổng Quản trị', 'Admin Portal');
+    if (pathname.startsWith('/admin/catalog')) return tr('Khoa & Học kỳ', 'Departments & Semesters');
+    if (pathname.startsWith('/admin/logs')) return tr('Tra cứu Nhật ký', 'System Log Tracer');
+    return tr('Trung tâm Quản trị', 'Admin Center');
   })();
 
   const navSections = [
     {
       key: 'admin-core',
-      title: tr('QUẢN TRỊ HỆ THỐNG', 'ADMINISTRATION'),
+      title: tr('TRUNG TÂM QUẢN TRỊ', 'ADMIN CONTROL'),
       links: [
         {
           to: '/admin',
-          label: tr('Tổng quan toàn trường', 'University Overview'),
-          title: tr('KPI theo thời gian thực, phiên SSE, DB pool và lịch sử migration', 'Real-time KPIs, SSE streams, DB pool, and SQL migrations'),
+          label: tr('Tổng quan hệ thống', 'System Overview'),
+          title: tr('Bảng điều khiển số liệu toàn trường và lối tắt quản trị', 'University KPIs, quick actions, and runtime status'),
           end: true,
           icon: IconGrades,
         },
         {
           to: '/admin/catalog',
           label: tr('Khoa & Học kỳ', 'Departments & Semesters'),
-          title: tr('Quản trị danh mục Khoa/Viện và Học kỳ hiện tại', 'Manage normalized Departments and Academic Semesters'),
+          title: tr('Quản lý danh mục Khoa/Viện và chuyển Học kỳ hiện hành', 'Manage Departments and switch active Academic Semester'),
           icon: IconClassroom,
         },
         {
           to: '/admin/logs',
-          label: tr('Nhật ký hệ thống', 'System Logs'),
-          title: tr('Truy vết log hệ thống theo người dùng, phiên và trace_id', 'Trace JSON system logs by user, session, and trace_id'),
+          label: tr('Tra cứu Nhật ký', 'System Logs'),
+          title: tr('Xem lỗi, cảnh báo và truy vết thao tác người dùng', 'Inspect errors, warnings, and user activity traces'),
           icon: IconSystemLogs,
         },
       ],
     },
     {
-      key: 'admin-shortcuts',
-      title: tr('CHUYỂN NHANH', 'QUICK SWITCH'),
+      key: 'admin-academic',
+      title: tr('QUẢN LÝ ĐÀO TẠO', 'ACADEMIC MANAGEMENT'),
       links: [
         {
           to: '/directory',
           label: tr('Danh bạ & Phân quyền', 'Directory & Roles'),
-          title: tr('Tra cứu và nâng/hạ quyền giảng viên, sinh viên', 'Browse directory and promote/demote roles'),
+          title: tr('Tra cứu giảng viên, sinh viên và nâng/hạ vai trò', 'Search directory and promote/demote roles'),
           icon: IconDirectory,
+        },
+        {
+          to: '/teacher/students',
+          label: tr('Tài khoản Sinh viên', 'Student Accounts'),
+          title: tr('Tạo mới, import Excel và đặt lại mật khẩu sinh viên', 'Create, bulk-import, and reset student accounts'),
+          icon: IconStudents,
         },
         {
           to: '/teacher',
           label: tr('Cổng Giảng viên', 'Lecturer Portal'),
-          title: tr('Chuyển về giao diện soạn đề & lớp học phần của Giảng viên', 'Switch back to Lecturer Exams & Classrooms portal'),
+          title: tr('Chuyển sang chế độ Giảng viên để soạn đề và quản lý lớp', 'Switch to Lecturer mode for exams and classes'),
           icon: IconExam,
         },
         {
           to: '/profile',
           label: tr('Hồ sơ cá nhân', 'My Profile'),
-          title: tr('Thông tin tài khoản và bảo mật', 'Profile & security settings'),
+          title: tr('Thông tin tài khoản và bảo mật', 'Account profile & security'),
           icon: IconProfile,
         },
       ],
     },
   ];
+
+  const headerAction = (
+    <Link
+      to="/teacher"
+      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-[#EBF5FF] text-slate-700 hover:text-[#0055B8] dark:bg-slate-800 dark:hover:bg-[#0F264A] dark:text-slate-200 dark:hover:text-[#56C8FF] border border-slate-200 dark:border-slate-700 transition-colors whitespace-nowrap"
+    >
+      <span>&larr;</span>
+      <span>{tr('Về Cổng Giảng viên', 'Lecturer Mode')}</span>
+    </Link>
+  );
 
   return (
     <PortalLayout
@@ -79,6 +96,7 @@ export default function AdminLayout() {
       pageLabel={pageLabel}
       fallbackInitial="A"
       navSections={navSections}
+      headerAction={headerAction}
     />
   );
 }

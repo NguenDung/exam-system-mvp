@@ -34,6 +34,11 @@ export default function StudentGradesPage() {
   const [availableExams, setAvailableExams] = useState([]);
   const [loadedAt, setLoadedAt] = useState(() => Date.now());
   const [chartView, setChartView] = useState('subjects');
+  const [chartScope, setChartScope] = useState('graded'); // 'graded' | 'all'
+  const [chartSort, setChartSort] = useState('highest'); // 'highest' | 'lowest' | 'default'
+  const [showAllChartRows, setShowAllChartRows] = useState(false);
+  const [tableFilter, setTableFilter] = useState('all'); // 'all' | 'graded' | 'pending'
+  const [tableSearch, setTableSearch] = useState('');
 
   const [simCredits, setSimCredits] = useState(12);
   const [simTargetGrade, setSimTargetGrade] = useState('3.5');
@@ -261,6 +266,51 @@ export default function StudentGradesPage() {
     return ((currentPoints + targetScale * newCredits) / totalSimCredits).toFixed(2);
   }, [stats.totalCredits, stats.cpa4, simCredits, simTargetGrade]);
 
+  const pendingCount = useMemo(
+    () => processedCourses.filter((c) => c.finalScore === null || c.finalScore === undefined).length,
+    [processedCourses]
+  );
+
+  const chartCourses = useMemo(() => {
+    const base =
+      chartScope === 'graded'
+        ? processedCourses.filter((c) => c.finalScore !== null && c.finalScore !== undefined)
+        : [...processedCourses];
+
+    if (chartSort === 'highest') {
+      return [...base].sort((a, b) => {
+        const aVal = a.finalScore === null || a.finalScore === undefined ? -1 : Number(a.scale4 ?? 0) * 100 + Number(a.finalScore ?? 0);
+        const bVal = b.finalScore === null || b.finalScore === undefined ? -1 : Number(b.scale4 ?? 0) * 100 + Number(b.finalScore ?? 0);
+        return bVal - aVal;
+      });
+    }
+    if (chartSort === 'lowest') {
+      return [...base].sort((a, b) => {
+        const aVal = a.finalScore === null || a.finalScore === undefined ? 9999 : Number(a.scale4 ?? 0) * 100 + Number(a.finalScore ?? 0);
+        const bVal = b.finalScore === null || b.finalScore === undefined ? 9999 : Number(b.scale4 ?? 0) * 100 + Number(b.finalScore ?? 0);
+        return aVal - bVal;
+      });
+    }
+    return base;
+  }, [processedCourses, chartScope, chartSort]);
+
+  const visibleChartCourses = showAllChartRows ? chartCourses : chartCourses.slice(0, 8);
+
+  const filteredTableCourses = useMemo(() => {
+    const q = tableSearch.trim().toLowerCase();
+    return processedCourses.filter((c) => {
+      if (tableFilter === 'graded' && (c.finalScore === null || c.finalScore === undefined)) return false;
+      if (tableFilter === 'pending' && c.finalScore !== null && c.finalScore !== undefined) return false;
+      if (q) {
+        return (
+          String(c.code || '').toLowerCase().includes(q) ||
+          String(c.title || '').toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [processedCourses, tableFilter, tableSearch]);
+
   const handlePrint = () => {
     window.print();
   };
@@ -340,7 +390,7 @@ export default function StudentGradesPage() {
           )}
 
           {/* Top 4 Performance Cards */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             {/* Card 1: CPA */}
             <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
               <div className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
@@ -463,193 +513,249 @@ export default function StudentGradesPage() {
             </div>
 
             {chartView === 'subjects' ? (
-              <>
-                <div className="flex items-center gap-4 text-xs font-medium flex-wrap mb-3 pb-3 border-b border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                    <span className="w-3 h-3 rounded bg-emerald-500 inline-block"></span>
-                    <span>{tr('Đạt Giỏi/Xuất sắc', 'Very Good / Excellent')} (&ge; 3.5)</span>
+              <div className="space-y-4">
+                {/* Filter, Sort & Legend Strip */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 border border-slate-200 dark:border-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChartScope('graded');
+                          setShowAllChartRows(false);
+                        }}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${
+                          chartScope === 'graded'
+                            ? 'bg-white dark:bg-slate-900 text-[#0055B8] dark:text-[#56C8FF] shadow-sm'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {tr(`Đã có điểm (${stats.evaluatedCount})`, `Graded (${stats.evaluatedCount})`)}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChartScope('all');
+                          setShowAllChartRows(false);
+                        }}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${
+                          chartScope === 'all'
+                            ? 'bg-white dark:bg-slate-900 text-[#0055B8] dark:text-[#56C8FF] shadow-sm'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {tr(`Tất cả (${processedCourses.length})`, `All (${processedCourses.length})`)}
+                      </button>
+                    </div>
+
+                    <select
+                      value={chartSort}
+                      onChange={(e) => setChartSort(e.target.value)}
+                      aria-label={tr('Sắp xếp biểu đồ', 'Sort chart')}
+                      className="h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                    >
+                      <option value="highest">{tr('Sắp xếp: Điểm cao → thấp', 'Sort: Highest → Lowest')}</option>
+                      <option value="lowest">{tr('Sắp xếp: Điểm thấp → cao', 'Sort: Lowest → Highest')}</option>
+                      <option value="default">{tr('Sắp xếp: Theo danh sách môn', 'Sort: Default order')}</option>
+                    </select>
                   </div>
-                  <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                    <span className="w-3 h-3 rounded bg-blue-500 inline-block"></span>
-                    <span>{tr('Đạt Khá/TB', 'Good / Average')} (&ge; 2.0)</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                    <span className="w-3 h-3 rounded bg-rose-500 inline-block"></span>
-                    <span>{tr('Không đạt / Bỏ lỡ', 'Fail / Missed')} (&lt; 1.0)</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                    <span className="w-3 h-3 rounded border border-dashed border-slate-400 bg-slate-200/50 dark:bg-slate-800 inline-block"></span>
-                    <span>{tr('Chưa có điểm / Chờ thi', 'Ungraded / Pending')}</span>
+
+                  <div className="flex items-center gap-3 text-[11px] font-medium flex-wrap text-slate-600 dark:text-slate-300">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
+                      {tr('Giỏi/XS (≥3.5)', 'Excellent (≥3.5)')}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-blue-500 inline-block" />
+                      {tr('Khá/TB (≥2.0)', 'Good/Avg (≥2.0)')}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block" />
+                      {tr('Yếu (1.0–1.5)', 'Weak (1.0–1.5)')}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block" />
+                      {tr('Chưa đạt (<1.0)', 'Fail (<1.0)')}
+                    </span>
                   </div>
                 </div>
 
-                {/* SVG Visual Chart */}
-                <div className="w-full overflow-x-auto">
-                  <div className="min-w-[620px] h-64 pt-2">
-                    <svg viewBox="0 0 620 210" className="w-full h-full">
-                      {/* Grid lines for 4.0, 3.2, 2.0, 1.0 */}
-                      <line x1="50" y1="20" x2="590" y2="20" stroke="currentColor" strokeDasharray="3 3" className="text-slate-200 dark:text-slate-800" />
-                      <text x="35" y="24" fontSize="10" className="fill-slate-400 font-mono" textAnchor="end">4.0</text>
+                {/* Scalable Responsive Horizontal Bar Chart */}
+                {chartCourses.length === 0 ? (
+                  <div className="py-10 px-4 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 space-y-2">
+                    <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                      {chartScope === 'graded'
+                        ? tr('Bạn chưa có bài thi nào hoàn thành để vẽ biểu đồ điểm.', 'No completed exams with grades yet.')
+                        : tr('Chưa có môn thi nào trong hệ thống.', 'No exams available yet.')}
+                    </p>
+                    {chartScope === 'graded' && pendingCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setChartScope('all')}
+                        className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                      >
+                        {tr(`Xem ${pendingCount} môn đang chờ điểm / mở thi`, `View ${pendingCount} pending / available exams`)}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {/* Scale Legend Header for md+ screens */}
+                    <div className="hidden md:grid md:grid-cols-12 gap-3 px-3 text-[10px] font-mono font-semibold text-slate-400 dark:text-slate-500">
+                      <div className="col-span-4">{tr('MÔN HỌC / ĐỀ THI', 'COURSE / EXAM')}</div>
+                      <div className="col-span-5 relative flex justify-between">
+                        <span>0.0</span>
+                        <span className="text-rose-400">1.0</span>
+                        <span className="text-amber-500">2.0</span>
+                        <span className="text-emerald-500">3.2</span>
+                        <span>4.0</span>
+                      </div>
+                      <div className="col-span-3 text-right">{tr('HỆ 4 · HỆ 10', '4.0 · 10-PT')}</div>
+                    </div>
 
-                      {/* Line 3.2 Good */}
-                      <line x1="50" y1="50" x2="590" y2="50" stroke="#10b981" strokeDasharray="4 4" strokeWidth="1.2" opacity="0.7" />
-                      <text x="35" y="54" fontSize="9" fill="#10b981" fontWeight="bold" textAnchor="end">3.2</text>
+                    <div className={`space-y-2 ${showAllChartRows && chartCourses.length > 10 ? 'max-h-[480px] overflow-y-auto pr-1' : ''}`}>
+                      {visibleChartCourses.map((c) => {
+                        const isPending = c.finalScore === null || c.finalScore === undefined;
+                        const val4 = isPending ? 0 : Math.max(0, Math.min(4, Number(c.scale4 ?? 0)));
+                        const pct = isPending ? 0 : Math.max(4, Math.round((val4 / 4.0) * 100));
+                        const barGradient = isPending
+                          ? 'bg-slate-300 dark:bg-slate-700'
+                          : c.isMissed || c.isFailed
+                            ? 'bg-gradient-to-r from-rose-500 to-rose-400'
+                            : val4 >= 3.5
+                              ? 'bg-gradient-to-r from-emerald-500 to-teal-400'
+                              : val4 >= 2.0
+                                ? 'bg-gradient-to-r from-[#0055B8] to-[#009FE3]'
+                                : 'bg-gradient-to-r from-amber-500 to-orange-400';
 
-                      {/* Line 2.0 Warning */}
-                      <line x1="50" y1="95" x2="590" y2="95" stroke="#f59e0b" strokeDasharray="3 3" opacity="0.6" />
-                      <text x="35" y="99" fontSize="9" fill="#f59e0b" textAnchor="end">2.0</text>
+                        const clickable = (c.isCompleted && c.attemptId) || c.isInProgress;
+                        const handleRowClick = () => {
+                          if (c.isCompleted && c.attemptId) {
+                            navigate(`/student/attempts/${c.attemptId}/result`);
+                          } else if (c.isInProgress) {
+                            navigate(`/student/exam/${c.examId}/take`);
+                          }
+                        };
 
-                      {/* Line 1.0 Pass */}
-                      <line x1="50" y1="132" x2="590" y2="132" stroke="#ef4444" strokeDasharray="3 3" opacity="0.6" />
-                      <text x="35" y="136" fontSize="9" fill="#ef4444" textAnchor="end">1.0</text>
-
-                      {/* Baseline 0.0 */}
-                      <line x1="50" y1="170" x2="590" y2="170" stroke="currentColor" className="text-slate-300 dark:text-slate-700" strokeWidth="1.5" />
-                      <text x="35" y="174" fontSize="10" className="fill-slate-400 font-mono" textAnchor="end">0.0</text>
-
-                      {/* Render Columns for Processed Courses */}
-                      {processedCourses.length === 0 ? (
-                        <text x="320" y="100" textAnchor="middle" className="fill-slate-400 text-xs">
-                          {tr('Chưa có bài thi nào', 'No exams available yet')}
-                        </text>
-                      ) : (
-                        processedCourses.map((c, idx) => {
-                          const totalItems = processedCourses.length;
-                          const step = Math.min(130, 500 / Math.max(1, totalItems));
-                          const startX = 50 + (540 - (totalItems - 1) * step) / 2;
-                          const x = startX + idx * step;
-                          const isPending = c.finalScore === null || c.finalScore === undefined;
-
-                          if (isPending) {
-                            // Render visible dashed outline column for pending course
-                            const phY = 85;
-                            const phHeight = 170 - phY;
-                            return (
-                              <g key={c.examId} className="group">
-                                <title>{`${c.title} — ${c.status}`}</title>
-                                <rect
-                                  x={x - 24}
-                                  y={phY}
-                                  width="48"
-                                  height={phHeight}
-                                  rx="6"
-                                  strokeDasharray="4 4"
-                                  className="stroke-slate-300 dark:stroke-slate-600 fill-slate-50 dark:fill-[#0F1E36]"
-                                  strokeWidth="1.5"
-                                />
-                                <text
-                                  x={x}
-                                  y={phY - 7}
-                                  fontSize="10"
-                                  fontWeight="600"
-                                  textAnchor="middle"
-                                  className="fill-slate-400 dark:fill-slate-500"
-                                >
-                                  {tr('Chờ điểm', 'Pending')}
-                                </text>
-                                <text
-                                  x={x}
-                                  y={phY + 45}
-                                  fontSize="9"
-                                  textAnchor="middle"
-                                  className="fill-slate-400 dark:fill-slate-500 font-medium"
-                                >
-                                  {tr('Đang học', 'In progress')}
-                                </text>
-                                <text
-                                  x={x}
-                                  y="188"
-                                  fontSize="10"
-                                  fontWeight="bold"
-                                  fontFamily="monospace"
-                                  textAnchor="middle"
-                                  className="fill-slate-600 dark:fill-slate-400"
-                                >
+                        return (
+                          <div
+                            key={c.examId}
+                            onClick={clickable ? handleRowClick : undefined}
+                            role={clickable ? 'button' : undefined}
+                            tabIndex={clickable ? 0 : undefined}
+                            onKeyDown={
+                              clickable
+                                ? (e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      handleRowClick();
+                                    }
+                                  }
+                                : undefined
+                            }
+                            title={`${c.code} · ${c.title}`}
+                            className={`grid grid-cols-1 md:grid-cols-12 items-center gap-2 md:gap-3 px-3 py-2.5 rounded-xl border transition-all ${
+                              isPending
+                                ? 'border-dashed border-slate-200 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-800/30'
+                                : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0D1A30] hover:border-blue-300 dark:hover:border-blue-700/80'
+                            } ${clickable ? 'cursor-pointer hover:shadow-sm' : ''}`}
+                          >
+                            {/* Course Code + Readable Full Title */}
+                            <div className="md:col-span-4 min-w-0">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex-shrink-0">
                                   {c.code}
-                                </text>
-                              </g>
-                            );
-                          }
+                                </span>
+                                <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  {c.title}
+                                </span>
+                              </div>
+                            </div>
 
-                          const val = Number(c.scale4 || 0);
-                          const y = 170 - (val / 4.0) * 150;
-                          const barHeight = Math.max(6, 170 - y);
+                            {/* Horizontal Bar Track with 1.0 / 2.0 / 3.2 Threshold Markers */}
+                            <div className="md:col-span-5">
+                              <div className="relative h-3.5 w-full rounded-full bg-slate-100 dark:bg-slate-800/90 overflow-hidden border border-slate-200/60 dark:border-slate-700/60">
+                                {/* Reference tick markers: 1.0 (25%), 2.0 (50%), 3.2 (80%) */}
+                                <span aria-hidden="true" className="absolute top-0 bottom-0 left-[25%] w-px bg-rose-400/35 z-10" />
+                                <span aria-hidden="true" className="absolute top-0 bottom-0 left-[50%] w-px bg-amber-400/45 z-10" />
+                                <span aria-hidden="true" className="absolute top-0 bottom-0 left-[80%] w-px bg-emerald-400/50 z-10" />
+                                {!isPending && (
+                                  <div
+                                    className={`h-full rounded-full transition-all duration-500 ${barGradient}`}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                )}
+                              </div>
+                            </div>
 
-                          let barColor = 'fill-blue-500';
-                          let topColor = 'fill-blue-600';
-                          if (c.isMissed || c.isFailed) {
-                            barColor = 'fill-rose-400';
-                            topColor = 'fill-rose-600';
-                          } else if (val >= 3.5) {
-                            barColor = 'fill-emerald-400';
-                            topColor = 'fill-emerald-600';
-                          } else if (val < 2.0) {
-                            barColor = 'fill-orange-400';
-                            topColor = 'fill-orange-500';
-                          }
+                            {/* Score Readout */}
+                            <div className="md:col-span-3 flex items-center justify-between md:justify-end gap-2 text-xs">
+                              {isPending ? (
+                                <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${c.badge}`}>
+                                  {c.status}
+                                </span>
+                              ) : (
+                                <>
+                                  <span className="font-mono font-extrabold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                                    {val4.toFixed(1)}{' '}
+                                    <span className="text-blue-600 dark:text-sky-400">({c.letter})</span>
+                                  </span>
+                                  <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                    {Number(c.finalScore).toFixed(2)}/10
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
 
-                          return (
-                            <g
-                              key={c.examId}
-                              onClick={() => {
-                                if (c.isCompleted && c.attemptId) {
-                                  navigate(`/student/attempts/${c.attemptId}/result`);
-                                }
-                              }}
-                              className={c.isCompleted && c.attemptId ? 'cursor-pointer group' : 'group'}
+                    {/* Pagination / Pending summary strip */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+                      <div className="text-slate-500 dark:text-slate-400">
+                        {chartScope === 'graded' && pendingCount > 0 ? (
+                          <span>
+                            {tr(
+                              `Đang ẩn ${pendingCount} môn chưa có điểm / đang chờ thi để biểu đồ gọn gàng.`,
+                              `Hiding ${pendingCount} ungraded / pending exams to keep the chart readable.`
+                            )}{' '}
+                            <button
+                              type="button"
+                              onClick={() => setChartScope('all')}
+                              className="font-semibold text-[#0055B8] dark:text-[#56C8FF] hover:underline"
                             >
-                              <title>
-                                {`${c.title}: ${Number(c.finalScore).toFixed(2)}/10 · ${val.toFixed(1)}/4.0 (${c.letter})`}
-                              </title>
-                              <rect
-                                x={x - 22}
-                                y={y}
-                                width="44"
-                                height={barHeight}
-                                rx="5"
-                                className={`${barColor} hover:opacity-90 transition-opacity`}
-                              />
-                              <rect
-                                x={x - 22}
-                                y={y}
-                                width="44"
-                                height="3"
-                                rx="1.5"
-                                className={topColor}
-                              />
-                              <text
-                                x={x}
-                                y={y - 7}
-                                fontSize="11"
-                                fontWeight="bold"
-                                textAnchor="middle"
-                                className="fill-slate-900 dark:fill-slate-100"
-                              >
-                                {c.isMissed ? tr('0.0 (Bỏ lỡ)', '0.0 (Missed)') : `${val.toFixed(1)} (${c.letter})`}
-                              </text>
-                              <text
-                                x={x}
-                                y="188"
-                                fontSize="10"
-                                fontWeight="bold"
-                                fontFamily="monospace"
-                                textAnchor="middle"
-                                className="fill-slate-700 dark:fill-slate-300"
-                              >
-                                {c.code}
-                              </text>
-                            </g>
-                          );
-                        })
+                              {tr('Hiện tất cả', 'Show all')}
+                            </button>
+                          </span>
+                        ) : (
+                          <span>
+                            {tr(
+                              `Đang hiển thị ${visibleChartCourses.length}/${chartCourses.length} môn.`,
+                              `Showing ${visibleChartCourses.length} of ${chartCourses.length} exams.`
+                            )}
+                          </span>
+                        )}
+                      </div>
+                      {chartCourses.length > 8 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllChartRows((v) => !v)}
+                          className="btn-secondary btn-sm text-xs"
+                        >
+                          {showAllChartRows
+                            ? tr('Thu gọn (Top 8)', 'Show less (Top 8)')
+                            : tr(`Xem thêm ${chartCourses.length - 8} môn nữa`, `Show ${chartCourses.length - 8} more`)}
+                        </button>
                       )}
-                    </svg>
+                    </div>
                   </div>
-                </div>
-              </>
+                )}
+              </div>
             ) : (
               /* Grade Tier Distribution View */
               <div className="space-y-3 pt-2">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
                   {stats.distribution.map((tier) => {
                     const percent = processedCourses.length > 0
                       ? Math.round((tier.count / processedCourses.length) * 100)
@@ -658,26 +764,31 @@ export default function StudentGradesPage() {
                     return (
                       <div
                         key={tier.key}
-                        className="p-3 rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 flex items-center justify-between"
+                        className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2"
                       >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className={`w-2.5 h-2.5 rounded-full ${tier.color}`}></span>
-                            <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                              {tier.tier}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${tier.color}`}></span>
+                              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
+                                {tier.tier}
+                              </span>
+                            </div>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 block">
+                              {tr('Hệ 4:', '4.0 scale:')} {tier.scale4}
                             </span>
                           </div>
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 block">
-                            {tr('Hệ 4:', '4.0 scale:')} {tier.scale4}
-                          </span>
+                          <div className="text-right flex-shrink-0">
+                            <span className="text-lg font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
+                              {tier.count}
+                            </span>
+                            <span className="text-[11px] text-slate-400 block font-mono">
+                              {percent}%
+                            </span>
+                          </div>
                         </div>
-                        <div className="text-right">
-                          <span className="text-lg font-extrabold text-slate-900 dark:text-slate-100">
-                            {tier.count}
-                          </span>
-                          <span className="text-[11px] text-slate-400 block font-mono">
-                            {percent}%
-                          </span>
+                        <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-700/70 overflow-hidden">
+                          <div className={`h-full rounded-full ${tier.color}`} style={{ width: `${percent}%` }} />
                         </div>
                       </div>
                     );
@@ -801,24 +912,47 @@ export default function StudentGradesPage() {
 
           {/* Full Academic Transcript Table */}
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
-            <div className="px-5 py-3.5 bg-slate-50/80 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="px-5 py-3.5 bg-slate-50/80 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   {tr('Bảng Điểm Chi Tiết Tất Cả Các Môn Khảo Thí', 'Detailed Academic Transcript')}
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   {tr(
-                    'Tổng hợp từ cơ sở dữ liệu các bài thi đã làm và bài thi được phân quyền',
-                    'Compiled from completed and assigned exams in the database'
+                    `Hiển thị ${filteredTableCourses.length}/${processedCourses.length} môn · Bấm vào dòng đã nộp để xem chi tiết điểm`,
+                    `Showing ${filteredTableCourses.length} of ${processedCourses.length} exams · Click a submitted row to review`
                   )}
                 </p>
               </div>
-              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                {tr('Tổng cộng:', 'Total:')}{' '}
-                <strong className="text-slate-800 dark:text-slate-200">
-                  {processedCourses.length} {tr('môn', processedCourses.length === 1 ? 'exam' : 'exams')}
-                </strong>
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg bg-white dark:bg-slate-900 p-0.5 border border-slate-200 dark:border-slate-700">
+                  {[
+                    { id: 'all', label: tr(`Tất cả (${processedCourses.length})`, `All (${processedCourses.length})`) },
+                    { id: 'graded', label: tr(`Có điểm (${stats.evaluatedCount})`, `Graded (${stats.evaluatedCount})`) },
+                    { id: 'pending', label: tr(`Chờ thi (${pendingCount})`, `Pending (${pendingCount})`) },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setTableFilter(tab.id)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                        tableFilter === tab.id
+                          ? 'bg-[#0055B8] text-white'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={tableSearch}
+                  onChange={(e) => setTableSearch(e.target.value)}
+                  placeholder={tr('Tìm mã đề hoặc tên môn...', 'Search code or title...')}
+                  className="input h-8 w-full sm:w-48 text-xs"
+                />
+              </div>
             </div>
 
             <div className="overflow-x-auto">
@@ -837,14 +971,14 @@ export default function StudentGradesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {processedCourses.length === 0 ? (
+                  {filteredTableCourses.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="text-center py-8 text-slate-500">
-                        {tr('Chưa có dữ liệu bài thi nào trên tài khoản này.', 'No exam records found for this account.')}
+                        {tr('Không có môn học nào khớp bộ lọc hiện tại.', 'No exams match the current filter.')}
                       </td>
                     </tr>
                   ) : (
-                    processedCourses.map((c) => (
+                    filteredTableCourses.map((c) => (
                       <tr key={c.examId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
                         <td className="px-4 py-3 font-mono font-bold text-slate-700 dark:text-slate-300 whitespace-nowrap">
                           {c.code}

@@ -334,7 +334,7 @@ export default function DirectoryPage() {
                         </span>
                       </div>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                       {teachers.map(renderUserCard)}
                     </div>
                   </section>
@@ -351,13 +351,13 @@ export default function DirectoryPage() {
                         </span>
                       </div>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                       {students.map(renderUserCard)}
                     </div>
                   </section>
                 </>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                   {users.map(renderUserCard)}
                 </div>
               )}
