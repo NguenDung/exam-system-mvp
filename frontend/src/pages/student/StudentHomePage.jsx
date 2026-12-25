@@ -1103,6 +1103,11 @@ export default function StudentHomePage() {
                                 {tr('Có mật khẩu', 'Password')}
                               </span>
                             )}
+                            {ex.partial_credit && (
+                              <span className="px-2 py-0.5 rounded text-[11px] font-semibold border bg-teal-50 text-teal-800 border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800">
+                                {tr('Chấm từng phần', 'Partial Credit')}
+                              </span>
+                            )}
                           </div>
                           <span className="font-mono text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
                             {ex.exam_code}
@@ -1137,13 +1142,31 @@ export default function StudentHomePage() {
                             <span className="text-slate-500 dark:text-slate-400">{tr('Thời lượng:', 'Duration:')}</span>
                             <strong className="text-slate-800 dark:text-slate-200">{ex.duration} {tr('phút', 'min')}</strong>
                           </div>
-                          <div className="flex justify-between">
+                          <div className="flex justify-between gap-2">
                             <span className="text-slate-500 dark:text-slate-400">{tr('Số lượng:', 'Questions:')}</span>
-                            <strong className="text-slate-800 dark:text-slate-200">
-                              {tr(
-                                `${questionCount} câu (${ex.total_points ?? 0} điểm)`,
-                                `${questionCount} ${questionCount === 1 ? 'question' : 'questions'} (${ex.total_points ?? 0} pts)`
-                              )}
+                            <strong className="text-slate-800 dark:text-slate-200 text-right">
+                              {(() => {
+                                const matrixTotal =
+                                  (ex.dynamic_easy_count || 0) +
+                                  (ex.dynamic_medium_count || 0) +
+                                  (ex.dynamic_hard_count || 0);
+                                if (matrixTotal > 0) {
+                                  return tr(
+                                    `Rút ${Math.min(matrixTotal, questionCount)}/${questionCount} câu (${ex.dynamic_easy_count || 0}D·${ex.dynamic_medium_count || 0}TB·${ex.dynamic_hard_count || 0}K)`,
+                                    `Draws ${Math.min(matrixTotal, questionCount)}/${questionCount} Qs (${ex.dynamic_easy_count || 0}E·${ex.dynamic_medium_count || 0}M·${ex.dynamic_hard_count || 0}H)`
+                                  );
+                                }
+                                if (ex.dynamic_question_count > 0 && ex.dynamic_question_count < questionCount) {
+                                  return tr(
+                                    `Rút ${ex.dynamic_question_count}/${questionCount} câu ngẫu nhiên`,
+                                    `Draws ${ex.dynamic_question_count}/${questionCount} random Qs`
+                                  );
+                                }
+                                return tr(
+                                  `${questionCount} câu (${ex.total_points ?? 0} điểm)`,
+                                  `${questionCount} ${questionCount === 1 ? 'question' : 'questions'} (${ex.total_points ?? 0} pts)`
+                                );
+                              })()}
                             </strong>
                           </div>
                           <div className="flex justify-between">

@@ -9,6 +9,7 @@ import {
   getQuestionTypeMeta,
   getVisibleOptionLabels,
   isOptionSelected,
+  parseShortAnswerCandidates,
 } from '../utils/questionParser';
 
 function normalizePrompt(text) {
@@ -545,6 +546,11 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                               <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${getQuestionTypeMeta(item.question_type, lang).badgeClass}`}>
                                 {getQuestionTypeMeta(item.question_type, lang).shortLabel}
                               </span>
+                              {item.group_key && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold font-mono bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800">
+                                  {item.group_key}
+                                </span>
+                              )}
                               {activeTab === 'department' && item.owner_name && (
                                 <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-teal-50 text-teal-700 border border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800">
                                   {tr(`GV: ${item.owner_name}`, `By: ${item.owner_name}`)}
@@ -557,21 +563,37 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                               )}
                               <span className="text-[11px] text-slate-500">{tr(`${item.points} điểm`, `${item.points} pts`)}</span>
                             </div>
+                            {item.passage_text && (
+                              <p className="text-[11px] text-indigo-900 dark:text-indigo-200 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/70 rounded px-2 py-1 mb-1.5 line-clamp-2">
+                                {item.passage_text}
+                              </p>
+                            )}
                             <p className="text-sm font-medium text-slate-900 dark:text-slate-100 mb-2 leading-snug">{item.prompt}</p>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-                              {getVisibleOptionLabels(item).map((opt) => (
-                                <div
-                                  key={opt}
-                                  className={`px-2 py-1 rounded truncate ${
-                                    isOptionSelected(item.correct_option, opt)
-                                      ? 'bg-emerald-50 text-emerald-800 font-semibold dark:bg-emerald-950/40 dark:text-emerald-300'
-                                      : 'bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-400'
-                                  }`}
-                                >
-                                  <strong>{opt}.</strong> {item[`option_${opt.toLowerCase()}`]}
-                                </div>
-                              ))}
-                            </div>
+                            {item.question_type === 'short_answer' ? (
+                              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                                <span className="text-[11px] font-medium text-teal-700 dark:text-teal-300">{tr('Đáp án:', 'Accepted:')}</span>
+                                {parseShortAnswerCandidates(item.correct_option).map((ans) => (
+                                  <span key={ans} className="px-2 py-0.5 rounded bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 font-mono font-semibold text-teal-800 dark:text-teal-200">
+                                    {ans}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+                                {getVisibleOptionLabels(item).map((opt) => (
+                                  <div
+                                    key={opt}
+                                    className={`px-2 py-1 rounded truncate ${
+                                      isOptionSelected(item.correct_option, opt)
+                                        ? 'bg-emerald-50 text-emerald-800 font-semibold dark:bg-emerald-950/40 dark:text-emerald-300'
+                                        : 'bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-400'
+                                    }`}
+                                  >
+                                    <strong>{opt}.</strong> {item[`option_${opt.toLowerCase()}`]}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                           </div>
                           <div className="flex-shrink-0">
                             {alreadyInExam ? (
@@ -712,6 +734,11 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                               <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${getQuestionTypeMeta(q.question_type, lang).badgeClass}`}>
                                 {getQuestionTypeMeta(q.question_type, lang).shortLabel}
                               </span>
+                              {q.group_key && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold font-mono bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800">
+                                  {q.group_key}
+                                </span>
+                              )}
                               {q.media_url && (
                                 <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800">
                                   {q.media_type === 'audio' ? 'Audio' : tr('Ảnh', 'Image')}
@@ -719,21 +746,37 @@ export default function ReuseQuestionsModal({ examId, existingPrompts = [], onCo
                               )}
                               <span className="text-[11px] text-slate-500">{tr(`${q.points} điểm`, `${q.points} pts`)}</span>
                             </div>
+                            {q.passage_text && (
+                              <p className="text-[11px] text-indigo-900 dark:text-indigo-200 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/70 rounded px-2 py-1 mb-1.5 line-clamp-2">
+                                {q.passage_text}
+                              </p>
+                            )}
                             <p className="text-sm font-medium text-slate-900 dark:text-slate-100 mb-2 leading-snug">{q.prompt}</p>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-                              {getVisibleOptionLabels(q).map((opt) => (
-                                <div
-                                  key={opt}
-                                  className={`px-2 py-1 rounded truncate ${
-                                    isOptionSelected(q.correct_option, opt)
-                                      ? 'bg-emerald-50 text-emerald-800 font-semibold dark:bg-emerald-950/40 dark:text-emerald-300'
-                                      : 'bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-400'
-                                  }`}
-                                >
-                                  <strong>{opt}.</strong> {q[`option_${opt.toLowerCase()}`]}
-                                </div>
-                              ))}
-                            </div>
+                            {q.question_type === 'short_answer' ? (
+                              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                                <span className="text-[11px] font-medium text-teal-700 dark:text-teal-300">{tr('Đáp án:', 'Accepted:')}</span>
+                                {parseShortAnswerCandidates(q.correct_option).map((ans) => (
+                                  <span key={ans} className="px-2 py-0.5 rounded bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 font-mono font-semibold text-teal-800 dark:text-teal-200">
+                                    {ans}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+                                {getVisibleOptionLabels(q).map((opt) => (
+                                  <div
+                                    key={opt}
+                                    className={`px-2 py-1 rounded truncate ${
+                                      isOptionSelected(q.correct_option, opt)
+                                        ? 'bg-emerald-50 text-emerald-800 font-semibold dark:bg-emerald-950/40 dark:text-emerald-300'
+                                        : 'bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-400'
+                                    }`}
+                                  >
+                                    <strong>{opt}.</strong> {q[`option_${opt.toLowerCase()}`]}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                           </div>
                           <div className="flex-shrink-0">
                             {alreadyInExam ? (

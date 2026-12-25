@@ -24,15 +24,19 @@ import QuestionMediaView from '../../components/QuestionMediaView';
 import QuestionMediaUploader from '../../components/QuestionMediaUploader';
 import QuestionAnalyticsPanel from '../../components/QuestionAnalyticsPanel';
 import RandomDrawModal from '../../components/RandomDrawModal';
+import PassageClusterModal from '../../components/PassageClusterModal';
 import LiveProctoringPanel from '../../components/LiveProctoringPanel';
 import ExamAppealsTab from './ExamAppealsTab';
 import {
   formatQuestionsAsJSON,
+  getDifficultyMeta,
+  getDifficultyOptions,
   getQuestionTypeOptions,
   getQuestionTypeMeta,
   getVisibleOptionLabels,
   isOptionSelected,
   normalizeQuestionType,
+  parseShortAnswerCandidates,
   toggleChoiceValue,
 } from '../../utils/questionParser';
 
@@ -40,6 +44,9 @@ const VALID_TABS = new Set(['info', 'questions', 'live', 'scores', 'appeals']);
 
 const EMPTY_QUESTION = {
   question_type: 'single',
+  difficulty: 'medium',
+  group_key: '',
+  passage_text: '',
   prompt: '',
   option_a: '',
   option_b: '',
@@ -55,13 +62,23 @@ const EMPTY_QUESTION = {
 function QuestionForm({ onSave, onCancel, saving }) {
   const { lang, tr } = useLanguage();
   const questionTypeOptions = getQuestionTypeOptions(lang);
+  const difficultyOptions = getDifficultyOptions(lang);
   const [q, setQ] = useState(EMPTY_QUESTION);
+  const [showPassageFields, setShowPassageFields] = useState(false);
   const set = (k) => (e) => setQ((p) => ({ ...p, [k]: e.target.value }));
 
   const handleTypeChange = (nextType) => {
     setQ((prev) => {
       const next = { ...prev, question_type: nextType };
-      if (nextType === 'true_false') {
+      if (nextType === 'short_answer') {
+        next.option_a = '';
+        next.option_b = '';
+        next.option_c = '';
+        next.option_d = '';
+        if (/^[A-D](?:,[A-D])*$/i.test(String(prev.correct_option || '').trim())) {
+          next.correct_option = '';
+        }
+      } else if (nextType === 'true_false') {
         if (!prev.option_a.trim()) next.option_a = tr('Đúng', 'True');
         if (!prev.option_b.trim()) next.option_b = tr('Sai', 'False');
         next.option_c = '';
@@ -71,6 +88,11 @@ function QuestionForm({ onSave, onCancel, saving }) {
       } else if (nextType === 'single') {
         const first = prev.correct_option?.split(',')[0]?.trim();
         next.correct_option = ['A', 'B', 'C', 'D'].includes(first) ? first : 'A';
+      } else if (nextType === 'multiple') {
+        const first = prev.correct_option?.split(',')[0]?.trim();
+        if (!['A', 'B', 'C', 'D'].includes(first)) {
+          next.correct_option = 'A';
+        }
       }
       return next;
     });
@@ -84,16 +106,22 @@ function QuestionForm({ onSave, onCancel, saving }) {
   };
 
   const visibleOpts = getVisibleOptionLabels(q.question_type);
+  const isShortAnswer = q.question_type === 'short_answer';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     const ok = await onSave({
       ...q,
+      difficulty: q.difficulty || 'medium',
+      group_key: q.group_key.trim(),
+      passage_text: q.passage_text.trim(),
+      correct_option: q.correct_option.trim(),
       explanation: q.explanation.trim(),
       points: parseFloat(q.points) || 1,
     });
     if (ok) {
       setQ(EMPTY_QUESTION);
+      setShowPassageFields(false);
     }
   };
 
@@ -101,11 +129,21 @@ function QuestionForm({ onSave, onCancel, saving }) {
     <form onSubmit={handleSubmit} className="bg-slate-50 dark:bg-slate-900/90 border border-slate-300 dark:border-slate-700 rounded-xl p-5 space-y-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <h4 className="font-semibold text-slate-900 dark:text-slate-100">{tr('Thêm câu hỏi mới', 'Add New Question')}</h4>
-        <div className="w-56">
+        <div className="flex items-center gap-2 flex-wrap">
+          <select
+            value={q.difficulty}
+            onChange={set('difficulty')}
+            className="input text-xs py-1.5 w-36"
+            aria-label={tr('Độ khó', 'Difficulty')}
+          >
+            {difficultyOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
           <select
             value={q.question_type}
             onChange={(e) => handleTypeChange(e.target.value)}
-            className="input text-xs py-1.5"
+            className="input text-xs py-1.5 w-52"
             aria-label={tr('Loại câu hỏi', 'Question Type')}
           >
             {questionTypeOptions.map((opt) => (
@@ -113,6 +151,46 @@ function QuestionForm({ onSave, onCancel, saving }) {
             ))}
           </select>
         </div>
+      </div>
+
+      <div>
+        <button
+          type="button"
+          onClick={() => setShowPassageFields((v) => !v)}
+          className="text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:underline"
+        >
+          {showPassageFields
+            ? tr('− Ẩn ngữ cảnh bài đọc chung (nếu không phải câu chùm)', '− Hide shared passage fields')
+            : tr('+ Gắn vào nhóm bài đọc hiểu / ngữ cảnh chung (tùy chọn)', '+ Attach shared reading passage / group (optional)')}
+        </button>
+        {showPassageFields && (
+          <div className="mt-2 p-3 rounded-lg border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/50 dark:bg-indigo-950/30 space-y-2">
+            <div>
+              <label className="text-[11px] font-semibold text-indigo-900 dark:text-indigo-200 block mb-1">
+                {tr('Mã nhóm câu hỏi (cùng mã sẽ giữ liền nhau khi đảo câu)', 'Group Key (same key stays clustered when shuffling)')}
+              </label>
+              <input
+                value={q.group_key}
+                onChange={set('group_key')}
+                className="input text-xs font-mono"
+                maxLength={64}
+                placeholder="PASSAGE-1"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold text-indigo-900 dark:text-indigo-200 block mb-1">
+                {tr('Đoạn văn / tình huống chung', 'Shared Passage / Scenario')}
+              </label>
+              <textarea
+                value={q.passage_text}
+                onChange={set('passage_text')}
+                rows={3}
+                className="input text-xs resize-y"
+                placeholder={tr('Nhập đoạn đọc hiểu hoặc ngữ cảnh chung cho nhóm câu hỏi...', 'Enter shared passage or scenario...')}
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       <div>
@@ -134,51 +212,66 @@ function QuestionForm({ onSave, onCancel, saving }) {
         disabled={saving}
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {visibleOpts.map((opt) => {
-          const key = `option_${opt.toLowerCase()}`;
-          return (
-            <div key={opt}>
-              <label className="label">{tr(`Đáp án ${opt} *`, `Option ${opt} *`)}</label>
-              <input
-                value={q[key]}
-                onChange={set(key)}
-                className="input"
-                placeholder={tr(`Nội dung đáp án ${opt}`, `Option ${opt} text`)}
-                required
-              />
-            </div>
-          );
-        })}
-      </div>
+      {!isShortAnswer && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {visibleOpts.map((opt) => {
+            const key = `option_${opt.toLowerCase()}`;
+            return (
+              <div key={opt}>
+                <label className="label">{tr(`Đáp án ${opt} *`, `Option ${opt} *`)}</label>
+                <input
+                  value={q[key]}
+                  onChange={set(key)}
+                  className="input"
+                  placeholder={tr(`Nội dung đáp án ${opt}`, `Option ${opt} text`)}
+                  required
+                />
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <div className="flex gap-4 items-end flex-wrap">
-        <div>
+        <div className={isShortAnswer ? 'flex-1 min-w-[260px]' : ''}>
           <label className="label">
-            {q.question_type === 'multiple'
-              ? tr('Các đáp án đúng * (chọn 1+)', 'Correct Answers * (select 1+)')
-              : tr('Đáp án đúng *', 'Correct Answer *')}
+            {isShortAnswer
+              ? tr('Đáp án đúng chấp nhận * (ngăn cách nhiều đáp án bằng dấu |)', 'Accepted Correct Answers * (separate variants with |)')
+              : q.question_type === 'multiple'
+                ? tr('Các đáp án đúng * (chọn 1+)', 'Correct Answers * (select 1+)')
+                : tr('Đáp án đúng *', 'Correct Answer *')}
           </label>
-          <div className="flex gap-2">
-            {visibleOpts.map((opt) => {
-              const selected = isOptionSelected(q.correct_option, opt);
-              return (
-                <button
-                  key={opt}
-                  type="button"
-                  onClick={() => handleToggleCorrect(opt)}
-                  className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded border text-sm font-semibold transition-all ${
-                    selected
-                      ? 'border-indigo-600 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-500'
-                      : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600'
-                  }`}
-                >
-                  {q.question_type === 'multiple' && <span className="text-xs">{selected ? '☑' : '☐'}</span>}
-                  {opt}
-                </button>
-              );
-            })}
-          </div>
+          {isShortAnswer ? (
+            <input
+              value={q.correct_option}
+              onChange={set('correct_option')}
+              className="input font-mono text-sm"
+              maxLength={500}
+              placeholder={tr('VD: PostgreSQL | Postgres | Pg', 'e.g. PostgreSQL | Postgres | Pg')}
+              required
+            />
+          ) : (
+            <div className="flex gap-2">
+              {visibleOpts.map((opt) => {
+                const selected = isOptionSelected(q.correct_option, opt);
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => handleToggleCorrect(opt)}
+                    className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded border text-sm font-semibold transition-all ${
+                      selected
+                        ? 'border-indigo-600 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-500'
+                        : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600'
+                    }`}
+                  >
+                    {q.question_type === 'multiple' && <span className="text-xs">{selected ? '☑' : '☐'}</span>}
+                    {opt}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
         <div className="w-28">
           <label className="label">{tr('Điểm số', 'Points')}</label>
@@ -218,8 +311,12 @@ function QuestionForm({ onSave, onCancel, saving }) {
 function EditQuestionModal({ question, onSave, onCancel, saving }) {
   const { lang, tr } = useLanguage();
   const questionTypeOptions = getQuestionTypeOptions(lang);
+  const difficultyOptions = getDifficultyOptions(lang);
   const [form, setForm] = useState({
     question_type: normalizeQuestionType(question.question_type),
+    difficulty: question.difficulty || 'medium',
+    group_key: question.group_key || '',
+    passage_text: question.passage_text || '',
     prompt: question.prompt || '',
     option_a: question.option_a || '',
     option_b: question.option_b || '',
@@ -237,7 +334,15 @@ function EditQuestionModal({ question, onSave, onCancel, saving }) {
   const handleTypeChange = (nextType) => {
     setForm((prev) => {
       const next = { ...prev, question_type: nextType };
-      if (nextType === 'true_false') {
+      if (nextType === 'short_answer') {
+        next.option_a = '';
+        next.option_b = '';
+        next.option_c = '';
+        next.option_d = '';
+        if (/^[A-D](?:,[A-D])*$/i.test(String(prev.correct_option || '').trim())) {
+          next.correct_option = '';
+        }
+      } else if (nextType === 'true_false') {
         if (!prev.option_a.trim()) next.option_a = tr('Đúng', 'True');
         if (!prev.option_b.trim()) next.option_b = tr('Sai', 'False');
         next.option_c = '';
@@ -247,6 +352,11 @@ function EditQuestionModal({ question, onSave, onCancel, saving }) {
       } else if (nextType === 'single') {
         const first = prev.correct_option?.split(',')[0]?.trim();
         next.correct_option = ['A', 'B', 'C', 'D'].includes(first) ? first : 'A';
+      } else if (nextType === 'multiple') {
+        const first = prev.correct_option?.split(',')[0]?.trim();
+        if (!['A', 'B', 'C', 'D'].includes(first)) {
+          next.correct_option = 'A';
+        }
       }
       return next;
     });
@@ -260,11 +370,16 @@ function EditQuestionModal({ question, onSave, onCancel, saving }) {
   };
 
   const visibleOpts = getVisibleOptionLabels(form.question_type);
+  const isShortAnswer = form.question_type === 'short_answer';
 
   const handleSubmit = (e) => {
     e.preventDefault();
     onSave(question.id, {
       ...form,
+      difficulty: form.difficulty || 'medium',
+      group_key: form.group_key.trim(),
+      passage_text: form.passage_text.trim(),
+      correct_option: form.correct_option.trim(),
       explanation: form.explanation.trim(),
       points: parseFloat(form.points) || 1,
     });
@@ -280,7 +395,7 @@ function EditQuestionModal({ question, onSave, onCancel, saving }) {
           <button type="button" onClick={onCancel} className="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="label">{tr('Loại câu hỏi', 'Question Type')}</label>
               <select
@@ -289,6 +404,14 @@ function EditQuestionModal({ question, onSave, onCancel, saving }) {
                 className="input"
               >
                 {questionTypeOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label">{tr('Độ khó', 'Difficulty')}</label>
+              <select value={form.difficulty} onChange={set('difficulty')} className="input">
+                {difficultyOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>{opt.label}</option>
                 ))}
               </select>
@@ -304,6 +427,21 @@ function EditQuestionModal({ question, onSave, onCancel, saving }) {
                 className="input"
                 required
               />
+            </div>
+          </div>
+
+          <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
+            <div>
+              <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                {tr('Mã nhóm bài đọc (tùy chọn)', 'Passage Group Key (optional)')}
+              </label>
+              <input value={form.group_key} onChange={set('group_key')} className="input text-xs font-mono" maxLength={64} placeholder="PASSAGE-1" />
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                {tr('Đoạn văn / tình huống chung (tùy chọn)', 'Shared Passage Text (optional)')}
+              </label>
+              <textarea value={form.passage_text} onChange={set('passage_text')} rows={2} className="input text-xs resize-y" />
             </div>
           </div>
 
@@ -325,49 +463,63 @@ function EditQuestionModal({ question, onSave, onCancel, saving }) {
             disabled={saving}
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {visibleOpts.map((opt) => {
-              const key = `option_${opt.toLowerCase()}`;
-              return (
-                <div key={opt}>
-                  <label className="label">{tr(`Đáp án ${opt} *`, `Option ${opt} *`)}</label>
-                  <input
-                    value={form[key]}
-                    onChange={set(key)}
-                    className="input"
-                    required
-                  />
-                </div>
-              );
-            })}
-          </div>
-
-          <div>
-            <label className="label">
-              {form.question_type === 'multiple'
-                ? tr('Các đáp án đúng * (chọn 1+)', 'Correct Answers * (select 1+)')
-                : tr('Đáp án đúng *', 'Correct Answer *')}
-            </label>
-            <div className="flex gap-2">
+          {!isShortAnswer && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {visibleOpts.map((opt) => {
-                const selected = isOptionSelected(form.correct_option, opt);
+                const key = `option_${opt.toLowerCase()}`;
                 return (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() => handleToggleCorrect(opt)}
-                    className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded border text-sm font-semibold transition-all ${
-                      selected
-                        ? 'border-indigo-600 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-500'
-                        : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400'
-                    }`}
-                  >
-                    {form.question_type === 'multiple' && <span className="text-xs">{selected ? '☑' : '☐'}</span>}
-                    {opt}
-                  </button>
+                  <div key={opt}>
+                    <label className="label">{tr(`Đáp án ${opt} *`, `Option ${opt} *`)}</label>
+                    <input
+                      value={form[key]}
+                      onChange={set(key)}
+                      className="input"
+                      required
+                    />
+                  </div>
                 );
               })}
             </div>
+          )}
+
+          <div>
+            <label className="label">
+              {isShortAnswer
+                ? tr('Đáp án đúng chấp nhận * (ngăn cách bằng |)', 'Accepted Answers * (separate with |)')
+                : form.question_type === 'multiple'
+                  ? tr('Các đáp án đúng * (chọn 1+)', 'Correct Answers * (select 1+)')
+                  : tr('Đáp án đúng *', 'Correct Answer *')}
+            </label>
+            {isShortAnswer ? (
+              <input
+                value={form.correct_option}
+                onChange={set('correct_option')}
+                className="input font-mono"
+                maxLength={500}
+                required
+              />
+            ) : (
+              <div className="flex gap-2">
+                {visibleOpts.map((opt) => {
+                  const selected = isOptionSelected(form.correct_option, opt);
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => handleToggleCorrect(opt)}
+                      className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded border text-sm font-semibold transition-all ${
+                        selected
+                          ? 'border-indigo-600 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-500'
+                          : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400'
+                      }`}
+                    >
+                      {form.question_type === 'multiple' && <span className="text-xs">{selected ? '☑' : '☐'}</span>}
+                      {opt}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div>
@@ -399,7 +551,9 @@ function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savin
   const { lang, tr } = useLanguage();
   const [confirming, setConfirming] = useState(false);
   const typeMeta = getQuestionTypeMeta(q.question_type, lang);
+  const diffMeta = getDifficultyMeta(q.difficulty, lang);
   const visibleOpts = getVisibleOptionLabels(q);
+  const isShortAnswer = q.question_type === 'short_answer';
 
   return (
     <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-5">
@@ -412,12 +566,28 @@ function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savin
             <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${typeMeta.badgeClass}`}>
               {typeMeta.label}
             </span>
+            <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${diffMeta.badgeClass}`}>
+              {diffMeta.label}
+            </span>
+            {q.group_key && (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold font-mono bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800">
+                {tr('Nhóm:', 'Group:')} {q.group_key}
+              </span>
+            )}
             {q.media_url && (
               <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800">
                 {q.media_type === 'audio' ? tr('Có âm thanh', 'Has Audio') : tr('Có hình ảnh', 'Has Image')}
               </span>
             )}
           </div>
+          {q.passage_text && (
+            <div className="mb-3 rounded-lg border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/60 dark:bg-indigo-950/30 p-3 text-xs text-slate-800 dark:text-slate-200">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1">
+                {tr('Đoạn văn / Ngữ cảnh chung', 'Shared Reading Passage')}
+              </div>
+              <RichQuestionText text={q.passage_text} />
+            </div>
+          )}
           <div className="font-medium text-slate-900 dark:text-slate-100 mb-3">
             <RichQuestionText text={q.prompt} />
           </div>
@@ -426,37 +596,53 @@ function QuestionCard({ q, index, isDraft, onEdit, onDelete, onSaveToBank, savin
               <QuestionMediaView mediaUrl={q.media_url} mediaType={q.media_type} compact />
             </div>
           )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {visibleOpts.map((opt) => {
-              const isCorrect = isOptionSelected(q.correct_option, opt);
-              return (
-                <div
-                  key={opt}
-                  className={`flex items-center gap-2 px-3 py-2 rounded border text-xs sm:text-sm ${
-                    isCorrect
-                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200'
-                      : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-300'
-                  }`}
+          {isShortAnswer ? (
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 rounded-lg bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800/80 text-xs">
+              <span className="font-semibold text-teal-800 dark:text-teal-300">
+                {tr('Đáp án chấp nhận:', 'Accepted answers:')}
+              </span>
+              {parseShortAnswerCandidates(q.correct_option).map((ans) => (
+                <span
+                  key={ans}
+                  className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 font-mono font-bold text-teal-800 dark:text-teal-200"
                 >
-                  <span
-                    className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold flex-shrink-0 ${
-                      isCorrect ? 'bg-emerald-600 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                  {ans}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {visibleOpts.map((opt) => {
+                const isCorrect = isOptionSelected(q.correct_option, opt);
+                return (
+                  <div
+                    key={opt}
+                    className={`flex items-center gap-2 px-3 py-2 rounded border text-xs sm:text-sm ${
+                      isCorrect
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-300'
                     }`}
                   >
-                    {opt}
-                  </span>
-                  <span className="break-words flex-1">
-                    <RichQuestionText text={q[`option_${opt.toLowerCase()}`]} inline />
-                  </span>
-                  {isCorrect && (
-                    <span className="ml-auto text-xs text-emerald-700 dark:text-emerald-300 font-medium flex-shrink-0">
-                      {tr('Đáp án đúng', 'Correct')}
+                    <span
+                      className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold flex-shrink-0 ${
+                        isCorrect ? 'bg-emerald-600 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      {opt}
                     </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                    <span className="break-words flex-1">
+                      <RichQuestionText text={q[`option_${opt.toLowerCase()}`]} inline />
+                    </span>
+                    {isCorrect && (
+                      <span className="ml-auto text-xs text-emerald-700 dark:text-emerald-300 font-medium flex-shrink-0">
+                        {tr('Đáp án đúng', 'Correct')}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
           {q.explanation && (
             <div className="mt-2.5 px-3 py-2 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200">
               <strong className="mr-1">{tr('Giải thích đáp án:', 'Explanation:')}</strong>
@@ -662,6 +848,7 @@ export default function TeacherExamDetailPage() {
   const [editingQuestion, setEditingQuestion] = useState(null);
   const [editingQuestionSaving, setEditingQuestionSaving] = useState(false);
   const [showBulkModal, setShowBulkModal] = useState(false);
+  const [showPassageModal, setShowPassageModal] = useState(false);
   const [showExcelModal, setShowExcelModal] = useState(false);
   const [bulkImporting, setBulkImporting] = useState(false);
   const [showReuseModal, setShowReuseModal] = useState(false);
@@ -784,6 +971,7 @@ export default function TeacherExamDetailPage() {
       const { data } = await teacherAPI.bulkAddQuestions(id, { questions: parsedQuestions });
       setQuestions((prev) => [...prev, ...(data.questions || [])]);
       setShowBulkModal(false);
+      setShowPassageModal(false);
       const count = data.count || parsedQuestions.length;
       showToast(tr(`Đã thêm thành công ${count} câu hỏi`, `Successfully added ${count} question(s)`));
     } catch (err) {
@@ -1348,9 +1536,17 @@ export default function TeacherExamDetailPage() {
                   {exam.shuffle_options
                     ? tr('Đảo đáp án A/B/C/D', 'Shuffled A/B/C/D')
                     : tr('Giữ thứ tự A/B/C/D', 'Fixed A/B/C/D')}
-                  {exam.dynamic_question_count > 0
-                    ? ` · ${tr(`Rút ${exam.dynamic_question_count} câu/thí sinh`, `Pool ${exam.dynamic_question_count} Qs/student`)}`
+                  {exam.partial_credit
+                    ? ` · ${tr('Chấm từng phần câu nhiều ĐA', 'Partial credit ON')}`
                     : ''}
+                  {(exam.dynamic_easy_count || 0) + (exam.dynamic_medium_count || 0) + (exam.dynamic_hard_count || 0) > 0
+                    ? ` · ${tr(
+                        `Ma trận độ khó (${exam.dynamic_easy_count || 0} Dễ / ${exam.dynamic_medium_count || 0} TB / ${exam.dynamic_hard_count || 0} Khó)`,
+                        `Difficulty Matrix (${exam.dynamic_easy_count || 0}E/${exam.dynamic_medium_count || 0}M/${exam.dynamic_hard_count || 0}H)`
+                      )}`
+                    : exam.dynamic_question_count > 0
+                      ? ` · ${tr(`Rút ${exam.dynamic_question_count} câu/thí sinh`, `Pool ${exam.dynamic_question_count} Qs/student`)}`
+                      : ''}
                 </dd>
               </div>
               {exam.description && (
@@ -1401,6 +1597,13 @@ export default function TeacherExamDetailPage() {
                     className="btn-primary btn-sm"
                   >
                     {showForm ? tr('Đóng khung nhập câu hỏi', 'Close Question Form') : tr('+ Thêm câu hỏi', '+ Add Question')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPassageModal(true)}
+                    className="btn-secondary btn-sm text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                  >
+                    {tr('+ Bài đọc hiểu', '+ Reading Passage')}
                   </button>
                   <button
                     type="button"
@@ -2047,6 +2250,15 @@ export default function TeacherExamDetailPage() {
           submitLabel={tr('Thêm vào đề', 'Add to Exam')}
           onImport={handleBulkImport}
           onClose={() => setShowBulkModal(false)}
+          importing={bulkImporting}
+        />
+      )}
+
+      {/* Modal: Add Reading Passage Cluster */}
+      {showPassageModal && (
+        <PassageClusterModal
+          onImport={handleBulkImport}
+          onClose={() => setShowPassageModal(false)}
           importing={bulkImporting}
         />
       )}

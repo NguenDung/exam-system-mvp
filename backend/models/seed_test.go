@@ -56,9 +56,9 @@ func TestSeedDataAndDemoShowcaseIdempotent(t *testing.T) {
 	assertCount(&Classroom{}, 18, "showcase classrooms")
 	assertCount(&ClassroomMember{}, 196, "showcase classroom_members")
 	assertCount(&ClassAnnouncement{}, 40, "showcase class_announcements")
-	assertCount(&Exam{}, 32, "showcase exams")
-	assertCount(&Question{}, 186, "showcase exam_questions")
-	assertCount(&QuestionBankItem{}, 145, "showcase question_bank_items")
+	assertCount(&Exam{}, 34, "showcase exams")
+	assertCount(&Question{}, 201, "showcase exam_questions")
+	assertCount(&QuestionBankItem{}, 148, "showcase question_bank_items")
 	assertCount(&ExamAttempt{}, 74, "showcase exam_attempts")
 	assertCount(&Appeal{}, 20, "showcase appeals")
 	assertCount(&Notification{}, 80, "showcase notifications")
@@ -69,15 +69,38 @@ func TestSeedDataAndDemoShowcaseIdempotent(t *testing.T) {
 
 	var migCount int64
 	db.Model(&SchemaMigration{}).Count(&migCount)
-	if migCount < 2 {
-		t.Fatalf("expected >= 2 applied schema_migrations, got %d", migCount)
+	if migCount < 3 {
+		t.Fatalf("expected >= 3 applied schema_migrations, got %d", migCount)
 	}
 	var practiceExam Exam
 	if err := db.Where("exam_code = ?", "LLM-PUBLIC").First(&practiceExam).Error; err != nil {
 		t.Fatalf("expected LLM-PUBLIC exam: %v", err)
 	}
-	if practiceExam.ExamMode != ExamModePractice || !practiceExam.ShuffleOptions {
-		t.Fatalf("expected LLM-PUBLIC to be practice + shuffle_options=true, got mode=%q shuffle=%v", practiceExam.ExamMode, practiceExam.ShuffleOptions)
+	if practiceExam.ExamMode != ExamModePractice || !practiceExam.ShuffleOptions || !practiceExam.PartialCredit {
+		t.Fatalf("expected LLM-PUBLIC to be practice + shuffle_options + partial_credit=true, got mode=%q shuffle=%v partial=%v", practiceExam.ExamMode, practiceExam.ShuffleOptions, practiceExam.PartialCredit)
+	}
+
+	var v21Exam Exam
+	if err := db.Where("exam_code = ?", "V21-SHOWCASE").First(&v21Exam).Error; err != nil {
+		t.Fatalf("expected V21-SHOWCASE exam: %v", err)
+	}
+	if !v21Exam.PartialCredit || v21Exam.ExamMode != ExamModePractice || v21Exam.MaxAttempts != 0 {
+		t.Fatalf("unexpected V21-SHOWCASE flags: partial=%v mode=%q maxAttempts=%d", v21Exam.PartialCredit, v21Exam.ExamMode, v21Exam.MaxAttempts)
+	}
+	var v21ShortCount, v21PassageCount, bankShortCount int64
+	db.Model(&Question{}).Where("exam_id = ? AND question_type = ?", v21Exam.ID, QuestionTypeShortAnswer).Count(&v21ShortCount)
+	db.Model(&Question{}).Where("exam_id = ? AND group_key = ?", v21Exam.ID, "PASSAGE-RAG-1").Count(&v21PassageCount)
+	db.Model(&QuestionBankItem{}).Where("question_type = ?", QuestionTypeShortAnswer).Count(&bankShortCount)
+	if v21ShortCount != 3 || v21PassageCount != 3 || bankShortCount < 2 {
+		t.Fatalf("unexpected v2.1 showcase counts: short=%d passage=%d bankShort=%d", v21ShortCount, v21PassageCount, bankShortCount)
+	}
+
+	var v21Matrix Exam
+	if err := db.Where("exam_code = ?", "V21-MATRIX").First(&v21Matrix).Error; err != nil {
+		t.Fatalf("expected V21-MATRIX exam: %v", err)
+	}
+	if v21Matrix.DynamicEasyCount != 1 || v21Matrix.DynamicMediumCount != 2 || v21Matrix.DynamicHardCount != 1 || !v21Matrix.PartialCredit {
+		t.Fatalf("unexpected V21-MATRIX config: %d/%d/%d partial=%v", v21Matrix.DynamicEasyCount, v21Matrix.DynamicMediumCount, v21Matrix.DynamicHardCount, v21Matrix.PartialCredit)
 	}
 
 	// Verify role split (8 teachers + 23 students), approval queues, locks, passwords, and fixed-order exams.
@@ -299,7 +322,7 @@ func TestResetAllData_RestoresPristineDemoSnapshot(t *testing.T) {
 	db.Model(&Notification{}).Count(&notifCount)
 	db.Model(&AuditLog{}).Count(&auditCount)
 
-	if userCount != 31 || classCount != 18 || memberCount != 196 || pendingCount != 15 || annCount != 40 || examCount != 32 || bankCount != 145 || notifCount != 80 || auditCount != 60 {
+	if userCount != 31 || classCount != 18 || memberCount != 196 || pendingCount != 15 || annCount != 40 || examCount != 34 || bankCount != 148 || notifCount != 80 || auditCount != 60 {
 		t.Fatalf("unexpected counts after reset: users=%d classes=%d members=%d pending=%d anns=%d exams=%d bank=%d notif=%d audit=%d",
 			userCount, classCount, memberCount, pendingCount, annCount, examCount, bankCount, notifCount, auditCount)
 	}

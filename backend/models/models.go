@@ -1,10 +1,12 @@
 package models
 
 import (
+	"math"
 	"math/rand"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"exam-system-mvp/utils"
 
@@ -27,9 +29,10 @@ const (
 	MemberStatusApproved = "approved"
 	MemberStatusPending  = "pending"
 
-	QuestionTypeSingle    = "single"
-	QuestionTypeMultiple  = "multiple"
-	QuestionTypeTrueFalse = "true_false"
+	QuestionTypeSingle      = "single"
+	QuestionTypeMultiple    = "multiple"
+	QuestionTypeTrueFalse   = "true_false"
+	QuestionTypeShortAnswer = "short_answer"
 
 	MediaTypeImage = "image"
 	MediaTypeAudio = "audio"
@@ -60,9 +63,10 @@ func SafeExamMode(raw string) string {
 
 // DeterministicOptionOrder returns a deterministic permutation of ["A","B","C","D"] for a
 // specific (attemptID, questionID) pair when shuffle is enabled on single/multiple questions.
-// True/False questions keep their natural A/B order.
+// True/False and Short Answer questions are never option-shuffled.
 func DeterministicOptionOrder(attemptID, questionID uint, qType string, shuffle bool) []string {
-	if !shuffle || SafeQuestionType(qType) == QuestionTypeTrueFalse || attemptID == 0 || questionID == 0 {
+	safeType := SafeQuestionType(qType)
+	if !shuffle || safeType == QuestionTypeTrueFalse || safeType == QuestionTypeShortAnswer || attemptID == 0 || questionID == 0 {
 		return nil
 	}
 	order := []string{"A", "B", "C", "D"}
@@ -112,7 +116,7 @@ func ParseAssignedQuestionIDs(raw string) []uint {
 	return out
 }
 
-// NormalizeQuestionType returns canonical question type ('single' | 'multiple' | 'true_false').
+// NormalizeQuestionType returns canonical question type ('single' | 'multiple' | 'true_false' | 'short_answer').
 func NormalizeQuestionType(raw string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", QuestionTypeSingle:
@@ -121,9 +125,123 @@ func NormalizeQuestionType(raw string) (string, bool) {
 		return QuestionTypeMultiple, true
 	case QuestionTypeTrueFalse:
 		return QuestionTypeTrueFalse, true
+	case QuestionTypeShortAnswer, "short", "fill_in_blank":
+		return QuestionTypeShortAnswer, true
 	default:
 		return "", false
 	}
+}
+
+// NormalizeDifficultyLevel normalizes difficulty to easy | medium | hard (default medium).
+func NormalizeDifficultyLevel(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case DifficultyEasy:
+		return DifficultyEasy
+	case DifficultyHard:
+		return DifficultyHard
+	default:
+		return DifficultyMedium
+	}
+}
+
+// NormalizeShortAnswer trims and collapses repeated whitespace (capped at 500 runes).
+func NormalizeShortAnswer(raw string) string {
+	s := strings.Join(strings.Fields(strings.TrimSpace(raw)), " ")
+	if utf8.RuneCountInString(s) > 500 {
+		return utils.TruncateRunes(s, 500)
+	}
+	return s
+}
+
+// ParseShortAnswerAccepted extracts canonical accepted answers separated by '|' or '||'.
+func ParseShortAnswerAccepted(spec string) []string {
+	parts := strings.Split(spec, "|")
+	out := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, p := range parts {
+		norm := NormalizeShortAnswer(p)
+		if norm == "" {
+			continue
+		}
+		low := strings.ToLower(norm)
+		if _, dup := seen[low]; dup {
+			continue
+		}
+		seen[low] = struct{}{}
+		out = append(out, norm)
+	}
+	return out
+}
+
+// GradeShortAnswer evaluates whether chosenRaw matches any '|'-separated accepted answer (case/whitespace insensitive).
+func GradeShortAnswer(chosenRaw, correctSpec string) bool {
+	chosen := NormalizeShortAnswer(chosenRaw)
+	if chosen == "" {
+		return false
+	}
+	for _, candidate := range ParseShortAnswerAccepted(correctSpec) {
+		if strings.EqualFold(chosen, candidate) {
+			return true
+		}
+	}
+	return false
+}
+
+// ScoreQuestionAttempt grades a student's answer for any question type, optionally applying
+// balanced partial credit for multi-select questions: max(0, (hits - falsePositives) / |correct|).
+func ScoreQuestionAttempt(q Question, chosenRaw string, partialCredit bool) (isCorrect bool, pointsAwarded float64) {
+	qType := SafeQuestionType(q.QuestionType)
+	if qType == QuestionTypeShortAnswer {
+		if GradeShortAnswer(chosenRaw, q.CorrectOption) {
+			return true, q.Points
+		}
+		return false, 0
+	}
+
+	normChosen, okChosen := NormalizeOptionSelection(qType, chosenRaw)
+	normCorrect, okCorrect := NormalizeOptionSelection(qType, q.CorrectOption)
+	if !okChosen || !okCorrect {
+		if strings.EqualFold(strings.TrimSpace(chosenRaw), strings.TrimSpace(q.CorrectOption)) {
+			return true, q.Points
+		}
+		return false, 0
+	}
+
+	if normChosen == normCorrect {
+		return true, q.Points
+	}
+
+	if partialCredit && qType == QuestionTypeMultiple {
+		correctTokens := strings.Split(normCorrect, ",")
+		chosenTokens := strings.Split(normChosen, ",")
+		if len(correctTokens) == 0 {
+			return false, 0
+		}
+		correctSet := make(map[string]struct{}, len(correctTokens))
+		for _, tok := range correctTokens {
+			correctSet[tok] = struct{}{}
+		}
+		hits := 0
+		falsePos := 0
+		for _, tok := range chosenTokens {
+			if _, ok := correctSet[tok]; ok {
+				hits++
+			} else {
+				falsePos++
+			}
+		}
+		ratio := float64(hits-falsePos) / float64(len(correctTokens))
+		if ratio <= 0 {
+			return false, 0
+		}
+		if ratio > 1 {
+			ratio = 1
+		}
+		pts := math.Round(ratio*q.Points*100) / 100
+		return false, pts
+	}
+
+	return false, 0
 }
 
 // SafeQuestionType returns a valid canonical question type, defaulting unknown/empty to 'single'.
@@ -217,9 +335,32 @@ func NormalizeOptionSelection(qType, raw string) (string, bool) {
 		return canon, true
 	case QuestionTypeMultiple:
 		return canon, true
+	case QuestionTypeShortAnswer:
+		norm := NormalizeShortAnswer(raw)
+		if norm == "" {
+			return "", false
+		}
+		return norm, true
 	default:
 		return "", false
 	}
+}
+
+// NormalizeOptionSelection validates and canonicalizes a non-empty option selection
+// or short answer according to questionType.
+func NormalizeAnswerInput(qType, raw string) (string, bool) {
+	normType, ok := NormalizeQuestionType(qType)
+	if !ok {
+		return "", false
+	}
+	if normType == QuestionTypeShortAnswer {
+		norm := NormalizeShortAnswer(raw)
+		if norm == "" {
+			return "", false
+		}
+		return norm, true
+	}
+	return NormalizeOptionSelection(qType, raw)
 }
 
 // ValidateMediaFields validates optional media_url and media_type pairs for questions.
@@ -297,7 +438,11 @@ type Exam struct {
 	MaxAttempts          int            `gorm:"not null;default:1" json:"max_attempts"`
 	ShuffleQuestions     bool           `gorm:"not null;default:true" json:"shuffle_questions"`
 	ShuffleOptions       bool           `gorm:"not null;default:false" json:"shuffle_options"`
+	PartialCredit        bool           `gorm:"not null;default:false" json:"partial_credit"`
 	DynamicQuestionCount int            `gorm:"not null;default:0" json:"dynamic_question_count"`
+	DynamicEasyCount     int            `gorm:"not null;default:0" json:"dynamic_easy_count"`
+	DynamicMediumCount   int            `gorm:"not null;default:0" json:"dynamic_medium_count"`
+	DynamicHardCount     int            `gorm:"not null;default:0" json:"dynamic_hard_count"`
 	IsShared             bool           `gorm:"not null;default:false;index" json:"is_shared"`
 	AccessPassword   string         `gorm:"size:100;default:''" json:"-"`
 	RequiresPassword bool           `gorm:"-" json:"requires_password"`
@@ -362,13 +507,16 @@ type Question struct {
 	ID            uint      `gorm:"primaryKey;autoIncrement" json:"id"`
 	ExamID        uint      `gorm:"not null;index" json:"exam_id"`
 	SortOrder     int       `gorm:"not null;default:0" json:"sort_order"`
+	Difficulty    string    `gorm:"size:20;not null;default:'medium';index" json:"difficulty"`
 	QuestionType  string    `gorm:"not null;default:'single';size:20" json:"question_type"`
+	GroupKey      string    `gorm:"size:64;default:'';index" json:"group_key,omitempty"`
+	PassageText   string    `gorm:"type:text;default:''" json:"passage_text,omitempty"`
 	Prompt        string    `gorm:"not null;type:text" json:"prompt"`
-	OptionA       string    `gorm:"not null;type:text" json:"option_a"`
-	OptionB       string    `gorm:"not null;type:text" json:"option_b"`
+	OptionA       string    `gorm:"not null;default:'';type:text" json:"option_a"`
+	OptionB       string    `gorm:"not null;default:'';type:text" json:"option_b"`
 	OptionC       string    `gorm:"not null;default:'';type:text" json:"option_c"`
 	OptionD       string    `gorm:"not null;default:'';type:text" json:"option_d"`
-	CorrectOption string    `gorm:"not null;size:10" json:"correct_option"`
+	CorrectOption string    `gorm:"not null;type:text" json:"correct_option"`
 	Explanation   string    `gorm:"type:text;default:''" json:"explanation"`
 	MediaURL      string    `gorm:"size:500;default:''" json:"media_url"`
 	MediaType     string    `gorm:"size:20;default:''" json:"media_type"`
@@ -378,18 +526,20 @@ type Question struct {
 }
 
 type QuestionBankItem struct {
-	ID            uint      `gorm:"primaryKey;autoIncrement" json:"id"`
-	TeacherID     uint      `gorm:"not null;index" json:"teacher_id"`
-	Category      string    `gorm:"size:120;index;default:''" json:"category"`
-	Difficulty    string    `gorm:"size:20;not null;default:'medium';index;check:chk_question_bank_difficulty,difficulty IN ('easy','medium','hard')" json:"difficulty"`
-	QuestionType  string    `gorm:"not null;default:'single';size:20" json:"question_type"`
-	Prompt        string    `gorm:"not null;type:text" json:"prompt"`
-	OptionA       string    `gorm:"not null;type:text" json:"option_a"`
-	OptionB       string    `gorm:"not null;type:text" json:"option_b"`
-	OptionC       string    `gorm:"not null;default:'';type:text" json:"option_c"`
-	OptionD       string    `gorm:"not null;default:'';type:text" json:"option_d"`
-	CorrectOption string    `gorm:"not null;size:10" json:"correct_option"`
-	Explanation   string    `gorm:"type:text;default:''" json:"explanation"`
+	ID              uint      `gorm:"primaryKey;autoIncrement" json:"id"`
+	TeacherID       uint      `gorm:"not null;index" json:"teacher_id"`
+	Category        string    `gorm:"size:120;index;default:''" json:"category"`
+	Difficulty      string    `gorm:"size:20;not null;default:'medium';index;check:chk_question_bank_difficulty,difficulty IN ('easy','medium','hard')" json:"difficulty"`
+	QuestionType    string    `gorm:"not null;default:'single';size:20" json:"question_type"`
+	GroupKey        string    `gorm:"size:64;default:'';index" json:"group_key,omitempty"`
+	PassageText     string    `gorm:"type:text;default:''" json:"passage_text,omitempty"`
+	Prompt          string    `gorm:"not null;type:text" json:"prompt"`
+	OptionA         string    `gorm:"not null;default:'';type:text" json:"option_a"`
+	OptionB         string    `gorm:"not null;default:'';type:text" json:"option_b"`
+	OptionC         string    `gorm:"not null;default:'';type:text" json:"option_c"`
+	OptionD         string    `gorm:"not null;default:'';type:text" json:"option_d"`
+	CorrectOption   string    `gorm:"not null;type:text" json:"correct_option"`
+	Explanation     string    `gorm:"type:text;default:''" json:"explanation"`
 	MediaURL        string    `gorm:"size:500;default:''" json:"media_url"`
 	MediaType       string    `gorm:"size:20;default:''" json:"media_type"`
 	Points          float64   `gorm:"not null;default:1.0;type:decimal(5,2)" json:"points"`
@@ -406,7 +556,10 @@ type QuestionSafe struct {
 	ID           uint     `json:"id"`
 	ExamID       uint     `json:"exam_id"`
 	SortOrder    int      `json:"sort_order"`
+	Difficulty   string   `json:"difficulty,omitempty"`
 	QuestionType string   `json:"question_type"`
+	GroupKey     string   `json:"group_key,omitempty"`
+	PassageText  string   `json:"passage_text,omitempty"`
 	Prompt       string   `json:"prompt"`
 	OptionA      string   `json:"option_a"`
 	OptionB      string   `json:"option_b"`
@@ -419,15 +572,15 @@ type QuestionSafe struct {
 }
 
 func ToQuestionSafe(q Question) QuestionSafe {
-	qType := q.QuestionType
-	if qType == "" {
-		qType = QuestionTypeSingle
-	}
+	qType := SafeQuestionType(q.QuestionType)
 	return QuestionSafe{
 		ID:           q.ID,
 		ExamID:       q.ExamID,
 		SortOrder:    q.SortOrder,
+		Difficulty:   NormalizeDifficultyLevel(q.Difficulty),
 		QuestionType: qType,
+		GroupKey:     q.GroupKey,
+		PassageText:  q.PassageText,
 		Prompt:       q.Prompt,
 		OptionA:      q.OptionA,
 		OptionB:      q.OptionB,
@@ -488,7 +641,7 @@ type AttemptAnswer struct {
 	ID            uint      `gorm:"primaryKey;autoIncrement" json:"id"`
 	AttemptID     uint      `gorm:"not null;index" json:"attempt_id"`
 	QuestionID    uint      `gorm:"not null;index" json:"question_id"`
-	ChosenOption  *string   `gorm:"size:10" json:"chosen_option"`
+	ChosenOption  *string   `gorm:"type:text" json:"chosen_option"`
 	IsCorrect     bool      `gorm:"not null;default:false" json:"is_correct"`
 	PointsAwarded float64   `gorm:"not null;default:0;type:decimal(5,2)" json:"points_awarded"`
 	UpdatedAt     time.Time `json:"updated_at"`

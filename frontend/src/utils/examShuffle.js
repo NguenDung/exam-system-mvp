@@ -35,7 +35,11 @@ function mulberry32(seed) {
  * - If `shuffleOptions === false`, keep fixed canonical A/B/C/D order.
  */
 export function getShuffledOptions(attemptId, questionId, questionType = 'single', opts = {}) {
-  if (normalizeQuestionType(questionType) === 'true_false') {
+  const normType = normalizeQuestionType(questionType);
+  if (normType === 'short_answer') {
+    return [];
+  }
+  if (normType === 'true_false') {
     return [
       { displayLabel: 'A', originalKey: 'A', field: OPTION_FIELDS.A },
       { displayLabel: 'B', originalKey: 'B', field: OPTION_FIELDS.B },

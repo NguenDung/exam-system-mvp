@@ -49,6 +49,14 @@ func Migrate(db *gorm.DB) error {
 	}
 
 	if err := db.Exec(`
+		UPDATE questions
+		SET difficulty = 'medium'
+		WHERE difficulty IS NULL OR difficulty = ''
+	`).Error; err != nil {
+		return fmt.Errorf("backfill questions difficulty: %w", err)
+	}
+
+	if err := db.Exec(`
 		UPDATE exam_attempts
 		SET attempt_number = 1
 		WHERE attempt_number IS NULL OR attempt_number < 1
@@ -140,11 +148,12 @@ func Migrate(db *gorm.DB) error {
 		return fmt.Errorf("backfill question_bank_items question_type: %w", err)
 	}
 
+	// On PostgreSQL upgrades from <= v2.0.0 (where option columns were VARCHAR(10)), widen to TEXT for short_answer support.
 	if db.Dialector.Name() == "postgres" {
 		widenStmts := []string{
-			`ALTER TABLE questions ALTER COLUMN correct_option TYPE varchar(10)`,
-			`ALTER TABLE question_bank_items ALTER COLUMN correct_option TYPE varchar(10)`,
-			`ALTER TABLE attempt_answers ALTER COLUMN chosen_option TYPE varchar(10)`,
+			`ALTER TABLE questions ALTER COLUMN correct_option TYPE TEXT`,
+			`ALTER TABLE question_bank_items ALTER COLUMN correct_option TYPE TEXT`,
+			`ALTER TABLE attempt_answers ALTER COLUMN chosen_option TYPE TEXT`,
 		}
 		for _, stmt := range widenStmts {
 			if err := db.Exec(stmt).Error; err != nil {

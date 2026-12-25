@@ -181,11 +181,13 @@ func (h *ExcelHandler) DownloadTemplate(c *gin.Context) {
 		}
 	case "questions":
 		filename = "mau-import-cau-hoi.xlsx"
-		headers = []string{"question_type", "prompt", "option_a", "option_b", "option_c", "option_d", "correct_option", "points", "explanation", "category", "difficulty"}
+		headers = []string{"question_type", "prompt", "option_a", "option_b", "option_c", "option_d", "correct_option", "points", "explanation", "category", "difficulty", "group_key", "passage_text"}
 		samples = [][]any{
-			{"single", "Độ phức tạp tìm kiếm nhị phân trên mảng đã sắp xếp là $O(\\log n)$?", "O(log n)", "O(n)", "O(n^2)", "O(1)", "A", 1.5, "Mỗi bước chia đôi không gian tìm kiếm nên mất O(log n).", "Thuật toán", "easy"},
-			{"multiple", "Chọn TẤT CẢ phương thức HTTP có tính lũy đẳng:", "GET", "PUT", "DELETE", "POST", "A,B,C", 2.0, "GET, PUT, DELETE đều lũy đẳng theo RFC 9110.", "Lập trình Web", "medium"},
-			{"true_false", "PostgreSQL hỗ trợ chỉ mục B-Tree cho phân trang Keyset.", "Đúng", "Sai", "", "", "A", 1.0, "Composite B-Tree index tối ưu trực tiếp cho Keyset pagination.", "Cơ sở dữ liệu", "easy"},
+			{"single", "Độ phức tạp tìm kiếm nhị phân trên mảng đã sắp xếp là $O(\\log n)$?", "O(log n)", "O(n)", "O(n^2)", "O(1)", "A", 1.5, "Mỗi bước chia đôi không gian tìm kiếm nên mất O(log n).", "Thuật toán", "easy", "", ""},
+			{"multiple", "Chọn TẤT CẢ phương thức HTTP có tính lũy đẳng:", "GET", "PUT", "DELETE", "POST", "A,B,C", 2.0, "GET, PUT, DELETE đều lũy đẳng theo RFC 9110.", "Lập trình Web", "medium", "", ""},
+			{"true_false", "PostgreSQL hỗ trợ chỉ mục B-Tree cho phân trang Keyset.", "Đúng", "Sai", "", "", "A", 1.0, "Composite B-Tree index tối ưu trực tiếp cho Keyset pagination.", "Cơ sở dữ liệu", "easy", "", ""},
+			{"short_answer", "Cổng TCP mặc định của giao thức HTTPS là bao nhiêu?", "", "", "", "", "443 | TCP 443", 1.0, "HTTPS chạy trên TCP cổng 443.", "Mạng máy tính", "easy", "", ""},
+			{"single", "Theo đoạn văn trên, tầng nào phụ trách định tuyến gói tin liên mạng?", "Transport (L4)", "Network (L3)", "Data Link (L2)", "Physical (L1)", "B", 1.5, "Tầng Network (IP) thực hiện định tuyến giữa các mạng.", "Mạng máy tính", "medium", "PASSAGE-OSI-1", "Đoạn văn đọc hiểu mẫu: Mô hình OSI chia truyền thông mạng thành 7 tầng độc lập. Tầng 3 (Network) định địa chỉ logic IP và chọn đường đi; Tầng 4 (Transport) đảm bảo truyền tin đầu-cuối qua TCP/UDP."},
 		}
 	default:
 		response.FromError(c, apperror.ErrInvalidParam.WithArgs("type (students | class_members | questions)"))
@@ -465,16 +467,19 @@ func parseSpreadsheetQuestions(rows [][]string) ([]dto.QuestionDTO, []dto.Questi
 		explanation := cellValue(row, hIdx, "explanation", "giai_thich")
 		category := cellValue(row, hIdx, "category", "chu_de")
 		diffRaw := strings.ToLower(cellValue(row, hIdx, "difficulty", "do_kho"))
+		groupKey := cellValue(row, hIdx, "group_key", "ma_nhom")
+		passageText := cellValue(row, hIdx, "passage_text", "doan_van", "passage")
 
 		if prompt == "" && optA == "" && correctRaw == "" {
 			continue
 		}
 		qType, okType := models.NormalizeQuestionType(qTypeRaw)
 		if !okType {
-			reports = append(reports, importRowReport{Row: rowNum, Status: "error", Detail: "Loại câu hỏi không hợp lệ (single | multiple | true_false)"})
+			reports = append(reports, importRowReport{Row: rowNum, Status: "error", Detail: "Loại câu hỏi không hợp lệ (single | multiple | true_false | short_answer)"})
 			continue
 		}
-		if qType == models.QuestionTypeTrueFalse {
+		switch qType {
+		case models.QuestionTypeTrueFalse:
 			if optA == "" {
 				optA = "Đúng"
 			}
@@ -482,11 +487,15 @@ func parseSpreadsheetQuestions(rows [][]string) ([]dto.QuestionDTO, []dto.Questi
 				optB = "Sai"
 			}
 			optC, optD = "", ""
-		} else if optA == "" || optB == "" || optC == "" || optD == "" {
-			reports = append(reports, importRowReport{Row: rowNum, Status: "error", Detail: "Thiếu nội dung đáp án A/B/C/D"})
-			continue
+		case models.QuestionTypeShortAnswer:
+			optA, optB, optC, optD = "", "", "", ""
+		default:
+			if optA == "" || optB == "" || optC == "" || optD == "" {
+				reports = append(reports, importRowReport{Row: rowNum, Status: "error", Detail: "Thiếu nội dung đáp án A/B/C/D"})
+				continue
+			}
 		}
-		canonCorrect, okCorrect := models.NormalizeOptionSelection(qType, correctRaw)
+		canonCorrect, okCorrect := models.NormalizeAnswerInput(qType, correctRaw)
 		if !okCorrect {
 			reports = append(reports, importRowReport{Row: rowNum, Status: "error", Detail: "Đáp án đúng không hợp lệ theo loại câu hỏi"})
 			continue
@@ -502,7 +511,10 @@ func parseSpreadsheetQuestions(rows [][]string) ([]dto.QuestionDTO, []dto.Questi
 		}
 
 		examQs = append(examQs, dto.QuestionDTO{
+			Difficulty:    diffRaw,
 			QuestionType:  qType,
+			GroupKey:      groupKey,
+			PassageText:   passageText,
 			Prompt:        prompt,
 			OptionA:       optA,
 			OptionB:       optB,
@@ -516,6 +528,8 @@ func parseSpreadsheetQuestions(rows [][]string) ([]dto.QuestionDTO, []dto.Questi
 			Category:      category,
 			Difficulty:    diffRaw,
 			QuestionType:  qType,
+			GroupKey:      groupKey,
+			PassageText:   passageText,
 			Prompt:        prompt,
 			OptionA:       optA,
 			OptionB:       optB,

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"sort"
 	"strings"
 	"time"
 
@@ -45,7 +46,10 @@ type ReusableQuestionRow struct {
 	ExamTitle     string
 	ExamStatus    string
 	SortOrder     int
+	Difficulty    string
 	QuestionType  string
+	GroupKey      string
+	PassageText   string
 	Prompt        string
 	OptionA       string
 	OptionB       string
@@ -262,8 +266,10 @@ func autoSyncExamQuestionsToBankTx(tx *gorm.DB, teacherID uint, exam models.Exam
 		toInsert = append(toInsert, models.QuestionBankItem{
 			TeacherID:     teacherID,
 			Category:      category,
-			Difficulty:    models.DifficultyMedium,
+			Difficulty:    models.NormalizeDifficultyLevel(q.Difficulty),
 			QuestionType:  models.SafeQuestionType(q.QuestionType),
+			GroupKey:      q.GroupKey,
+			PassageText:   q.PassageText,
 			Prompt:        q.Prompt,
 			OptionA:       q.OptionA,
 			OptionB:       q.OptionB,
@@ -394,7 +400,10 @@ func (r *gormExamRepository) CloneExamAtomic(ctx context.Context, teacherID, sou
 				clonedQuestions[i] = models.Question{
 					ExamID:        newExam.ID,
 					SortOrder:     q.SortOrder,
+					Difficulty:    models.NormalizeDifficultyLevel(q.Difficulty),
 					QuestionType:  models.SafeQuestionType(q.QuestionType),
+					GroupKey:      q.GroupKey,
+					PassageText:   q.PassageText,
 					Prompt:        q.Prompt,
 					OptionA:       q.OptionA,
 					OptionB:       q.OptionB,
@@ -490,7 +499,9 @@ func (r *gormExamRepository) ListExamsByTeacherPaginated(ctx context.Context, te
 	if err := r.db.WithContext(ctx).Raw(`
 		SELECT id, teacher_id, classroom_id, exam_code, title, description,
 		       duration, start_time, end_time, published_at, status,
-		       shuffle_questions, is_shared, access_password,
+		       exam_mode, max_attempts, shuffle_questions, shuffle_options, partial_credit,
+		       dynamic_question_count, dynamic_easy_count, dynamic_medium_count, dynamic_hard_count,
+		       is_shared, access_password,
 		       created_at, updated_at, deleted_at
 		FROM exams
 		WHERE teacher_id = ? AND deleted_at IS NULL
@@ -969,7 +980,9 @@ func (r *gormExamRepository) GetPublishedExamsPaginated(ctx context.Context, enr
 	if err := r.db.WithContext(ctx).Raw(`
 		SELECT id, teacher_id, classroom_id, exam_code, title, description,
 		       duration, start_time, end_time, published_at, status,
-		       shuffle_questions, is_shared, access_password,
+		       exam_mode, max_attempts, shuffle_questions, shuffle_options, partial_credit,
+		       dynamic_question_count, dynamic_easy_count, dynamic_medium_count, dynamic_hard_count,
+		       is_shared, access_password,
 		       created_at, updated_at, deleted_at
 		FROM exams
 		WHERE `+whereSQL+`
@@ -1046,7 +1059,7 @@ func (r *gormExamRepository) UpdateQuestionIfDraft(ctx context.Context, teacherI
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var q models.Question
 		qRes := tx.Raw(`
-			SELECT id, exam_id, sort_order, question_type, prompt,
+			SELECT id, exam_id, sort_order, difficulty, question_type, group_key, passage_text, prompt,
 			       option_a, option_b, option_c, option_d,
 			       correct_option, explanation, media_url, media_type, points,
 			       created_at, updated_at
@@ -1094,14 +1107,15 @@ func (r *gormExamRepository) UpdateQuestionIfDraft(ctx context.Context, teacherI
 		apply(&q)
 		now := time.Now()
 		qType := models.SafeQuestionType(q.QuestionType)
+		qDiff := models.NormalizeDifficultyLevel(q.Difficulty)
 		if err := tx.Exec(`
 			UPDATE questions
-			SET question_type = ?, prompt = ?,
+			SET difficulty = ?, question_type = ?, group_key = ?, passage_text = ?, prompt = ?,
 			    option_a = ?, option_b = ?, option_c = ?, option_d = ?,
 			    correct_option = ?, points = ?, explanation = ?,
 			    media_url = ?, media_type = ?, updated_at = ?
 			WHERE id = ? AND exam_id = ?
-		`, qType, q.Prompt, q.OptionA, q.OptionB, q.OptionC, q.OptionD,
+		`, qDiff, qType, q.GroupKey, q.PassageText, q.Prompt, q.OptionA, q.OptionB, q.OptionC, q.OptionD,
 			q.CorrectOption, q.Points, q.Explanation, q.MediaURL, q.MediaType,
 			now, q.ID, exam.ID).Error; err != nil {
 			return err
@@ -1116,7 +1130,7 @@ func (r *gormExamRepository) UpdateQuestionIfDraft(ctx context.Context, teacherI
 		}
 
 		return tx.Raw(`
-			SELECT id, exam_id, sort_order, question_type, prompt,
+			SELECT id, exam_id, sort_order, difficulty, question_type, group_key, passage_text, prompt,
 			       option_a, option_b, option_c, option_d,
 			       correct_option, explanation, media_url, media_type, points,
 			       created_at, updated_at
@@ -1310,7 +1324,10 @@ func (r *gormExamRepository) ListReusableExamQuestions(ctx context.Context, teac
 			exams.title AS exam_title,
 			exams.status AS exam_status,
 			questions.sort_order,
+			questions.difficulty,
 			questions.question_type,
+			questions.group_key,
+			questions.passage_text,
 			questions.prompt,
 			questions.option_a,
 			questions.option_b,
@@ -1379,7 +1396,10 @@ func (r *gormExamRepository) CopyQuestionsToExamIfDraft(
 				}
 				toInsert = append(toInsert, models.Question{
 					ExamID:        targetExamID,
+					Difficulty:    models.NormalizeDifficultyLevel(q.Difficulty),
 					QuestionType:  models.SafeQuestionType(q.QuestionType),
+					GroupKey:      q.GroupKey,
+					PassageText:   q.PassageText,
 					Prompt:        q.Prompt,
 					OptionA:       q.OptionA,
 					OptionB:       q.OptionB,
@@ -1420,7 +1440,10 @@ func (r *gormExamRepository) CopyQuestionsToExamIfDraft(
 				}
 				toInsert = append(toInsert, models.Question{
 					ExamID:        targetExamID,
+					Difficulty:    models.NormalizeDifficultyLevel(b.Difficulty),
 					QuestionType:  models.SafeQuestionType(b.QuestionType),
+					GroupKey:      b.GroupKey,
+					PassageText:   b.PassageText,
 					Prompt:        b.Prompt,
 					OptionA:       b.OptionA,
 					OptionB:       b.OptionB,
@@ -1604,7 +1627,10 @@ func (r *gormExamRepository) RandomDrawFromBankIfDraft(
 			toInsert[i] = models.Question{
 				ExamID:        examID,
 				SortOrder:     maxOrder + i + 1,
+				Difficulty:    models.NormalizeDifficultyLevel(b.Difficulty),
 				QuestionType:  models.SafeQuestionType(b.QuestionType),
+				GroupKey:      b.GroupKey,
+				PassageText:   b.PassageText,
 				Prompt:        b.Prompt,
 				OptionA:       b.OptionA,
 				OptionB:       b.OptionB,
@@ -1731,7 +1757,7 @@ func (r *gormExamRepository) ListQuestionBankItems(ctx context.Context, teacherI
 	queryArgs := append(append([]any{}, args...), pageSize, offset)
 	items := make([]models.QuestionBankItem, 0)
 	if err := r.db.WithContext(ctx).Raw(`
-		SELECT id, teacher_id, category, difficulty, question_type, prompt,
+		SELECT id, teacher_id, category, difficulty, question_type, group_key, passage_text, prompt,
 		       option_a, option_b, option_c, option_d, correct_option,
 		       explanation, media_url, media_type, points, is_shared,
 		       created_at, updated_at
@@ -1792,6 +1818,8 @@ func (r *gormExamRepository) UpdateQuestionBankItem(ctx context.Context, teacher
 			"category":       item.Category,
 			"difficulty":     item.Difficulty,
 			"question_type":  models.SafeQuestionType(item.QuestionType),
+			"group_key":      item.GroupKey,
+			"passage_text":   item.PassageText,
 			"prompt":         item.Prompt,
 			"option_a":       item.OptionA,
 			"option_b":       item.OptionB,
@@ -1943,11 +1971,17 @@ func (r *gormExamRepository) SaveExamQuestionsToBankAtomic(
 
 		items := make([]models.QuestionBankItem, len(srcQuestions))
 		for i, sq := range srcQuestions {
+			itemDiff := diff
+			if sq.Difficulty != "" && strings.TrimSpace(difficulty) == "" {
+				itemDiff = models.NormalizeDifficultyLevel(sq.Difficulty)
+			}
 			items[i] = models.QuestionBankItem{
 				TeacherID:     teacherID,
 				Category:      cat,
-				Difficulty:    diff,
+				Difficulty:    itemDiff,
 				QuestionType:  models.SafeQuestionType(sq.QuestionType),
+				GroupKey:      sq.GroupKey,
+				PassageText:   sq.PassageText,
 				Prompt:        sq.Prompt,
 				OptionA:       sq.OptionA,
 				OptionB:       sq.OptionB,
@@ -2057,23 +2091,99 @@ func (r *gormExamRepository) StartAttemptAtomic(
 			}
 		}
 
-		// Per-student dynamic variant: draw a deterministic/unique subset of question IDs when DynamicQuestionCount > 0.
+		// Per-student dynamic variant: supports both difficulty matrix (easy/medium/hard quotas)
+		// and total random pool count (dynamic_question_count), preserving reading-passage clusters.
 		assignedIDsStr := ""
-		if exam.DynamicQuestionCount > 0 {
-			var allQIDs []uint
-			if err := tx.Model(&models.Question{}).
+		matrixTotal := exam.DynamicEasyCount + exam.DynamicMediumCount + exam.DynamicHardCount
+		if matrixTotal > 0 || exam.DynamicQuestionCount > 0 {
+			var allQs []models.Question
+			if err := tx.Select("id, difficulty, group_key, sort_order").
 				Where("exam_id = ?", examID).
 				Order("sort_order ASC, id ASC").
-				Pluck("id", &allQIDs).Error; err != nil {
+				Find(&allQs).Error; err != nil {
 				return err
 			}
-			if len(allQIDs) > 0 && exam.DynamicQuestionCount < len(allQIDs) {
-				seed := int64(examID)*1000003 ^ int64(studentID)*9176 ^ int64(nextAttemptNumber)*31337 ^ now.UnixNano()
-				rng := rand.New(rand.NewSource(seed))
-				rng.Shuffle(len(allQIDs), func(i, j int) {
-					allQIDs[i], allQIDs[j] = allQIDs[j], allQIDs[i]
+			seed := int64(examID)*1000003 ^ int64(studentID)*9176 ^ int64(nextAttemptNumber)*31337 ^ now.UnixNano()
+			rng := rand.New(rand.NewSource(seed))
+
+			orderSelected := func(selected []models.Question) []uint {
+				if len(selected) == 0 {
+					return nil
+				}
+				// Sort canonically by sort_order, id first so cluster members stay in authored order.
+				sort.Slice(selected, func(i, j int) bool {
+					if selected[i].SortOrder != selected[j].SortOrder {
+						return selected[i].SortOrder < selected[j].SortOrder
+					}
+					return selected[i].ID < selected[j].ID
 				})
-				assignedIDsStr = models.FormatAssignedQuestionIDs(allQIDs[:exam.DynamicQuestionCount])
+				if !exam.ShuffleQuestions || len(selected) == 1 {
+					ids := make([]uint, len(selected))
+					for i, q := range selected {
+						ids[i] = q.ID
+					}
+					return ids
+				}
+				// Group siblings sharing group_key into atomic blocks before shuffling.
+				blocks := make([][]models.Question, 0, len(selected))
+				blockIdxByGroup := make(map[string]int)
+				for _, q := range selected {
+					gk := strings.TrimSpace(q.GroupKey)
+					if gk == "" {
+						blocks = append(blocks, []models.Question{q})
+						continue
+					}
+					if idx, exists := blockIdxByGroup[gk]; exists {
+						blocks[idx] = append(blocks[idx], q)
+					} else {
+						blockIdxByGroup[gk] = len(blocks)
+						blocks = append(blocks, []models.Question{q})
+					}
+				}
+				rng.Shuffle(len(blocks), func(i, j int) {
+					blocks[i], blocks[j] = blocks[j], blocks[i]
+				})
+				ids := make([]uint, 0, len(selected))
+				for _, bl := range blocks {
+					for _, q := range bl {
+						ids = append(ids, q.ID)
+					}
+				}
+				return ids
+			}
+
+			if matrixTotal > 0 && len(allQs) > 0 {
+				byDiff := map[string][]models.Question{
+					models.DifficultyEasy:   {},
+					models.DifficultyMedium: {},
+					models.DifficultyHard:   {},
+				}
+				for _, q := range allQs {
+					d := models.NormalizeDifficultyLevel(q.Difficulty)
+					byDiff[d] = append(byDiff[d], q)
+				}
+				selectedQs := make([]models.Question, 0, matrixTotal)
+				sampleBucket := func(diff string, want int) {
+					if want <= 0 {
+						return
+					}
+					pool := append([]models.Question(nil), byDiff[diff]...)
+					rng.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
+					if len(pool) > want {
+						pool = pool[:want]
+					}
+					selectedQs = append(selectedQs, pool...)
+				}
+				sampleBucket(models.DifficultyEasy, exam.DynamicEasyCount)
+				sampleBucket(models.DifficultyMedium, exam.DynamicMediumCount)
+				sampleBucket(models.DifficultyHard, exam.DynamicHardCount)
+				assignedIDsStr = models.FormatAssignedQuestionIDs(orderSelected(selectedQs))
+			} else if exam.DynamicQuestionCount > 0 && exam.DynamicQuestionCount < len(allQs) {
+				pool := append([]models.Question(nil), allQs...)
+				rng.Shuffle(len(pool), func(i, j int) {
+					pool[i], pool[j] = pool[j], pool[i]
+				})
+				assignedIDsStr = models.FormatAssignedQuestionIDs(orderSelected(pool[:exam.DynamicQuestionCount]))
 			}
 		}
 
@@ -2230,7 +2340,9 @@ func (r *gormExamRepository) ListAttemptsByUserIDPaginated(ctx context.Context, 
 			if err := r.db.WithContext(ctx).Raw(`
 				SELECT id, teacher_id, classroom_id, exam_code, title, description,
 				       duration, start_time, end_time, published_at, status,
-				       shuffle_questions, is_shared, access_password,
+				       exam_mode, max_attempts, shuffle_questions, shuffle_options, partial_credit,
+				       dynamic_question_count, dynamic_easy_count, dynamic_medium_count, dynamic_hard_count,
+				       is_shared, access_password,
 				       created_at, updated_at, deleted_at
 				FROM exams
 				WHERE id IN `+inClause, inArgs...).Scan(&exams).Error; err != nil {
@@ -2535,7 +2647,7 @@ func (r *gormExamRepository) SaveAnswersAtomic(
 			}
 			var normalizedChoice *string
 			if answers[i].ChosenOption != nil {
-				canon, valid := models.NormalizeOptionSelection(qType, *answers[i].ChosenOption)
+				canon, valid := models.NormalizeAnswerInput(qType, *answers[i].ChosenOption)
 				if !valid {
 					return apperror.ErrInvalidChosenOption
 				}
@@ -2713,7 +2825,7 @@ func (r *gormExamRepository) SubmitAttemptAtomic(
 					}
 					var normalizedChoice *string
 					if a.ChosenOption != nil {
-						canon, valid := models.NormalizeOptionSelection(qType, *a.ChosenOption)
+						canon, valid := models.NormalizeAnswerInput(qType, *a.ChosenOption)
 						if !valid {
 							return apperror.ErrInvalidChosenOption
 						}
@@ -2757,10 +2869,10 @@ func (r *gormExamRepository) SubmitAttemptAtomic(
 					}
 					incoming := ""
 					if a.ChosenOption != nil {
-						if canon, valid := models.NormalizeOptionSelection(qType, *a.ChosenOption); valid {
+						if canon, valid := models.NormalizeAnswerInput(qType, *a.ChosenOption); valid {
 							incoming = canon
 						} else {
-							incoming = strings.ToUpper(strings.TrimSpace(*a.ChosenOption))
+							incoming = strings.TrimSpace(*a.ChosenOption)
 						}
 					}
 					if savedChoiceByQ[a.QuestionID] != incoming {
@@ -2822,6 +2934,9 @@ func (r *gormExamRepository) GradeAttemptAtomic(ctx context.Context, attemptID u
 // computes the score, updates only grading columns (never overwriting chosen_option on conflict),
 // and finalizes the attempt row.
 func gradeClaimedAttemptInTx(tx *gorm.DB, attempt *models.ExamAttempt, now time.Time) error {
+	var exam models.Exam
+	_ = tx.Select("id, partial_credit").First(&exam, attempt.ExamID).Error
+
 	var questions []models.Question
 	if err := tx.Where("exam_id = ?", attempt.ExamID).
 		Order("sort_order ASC, id ASC").
@@ -2868,18 +2983,10 @@ func gradeClaimedAttemptInTx(tx *gorm.DB, attempt *models.ExamAttempt, now time.
 		var pts float64
 
 		if hasAns && userAns.ChosenOption != nil {
-			qType := models.SafeQuestionType(q.QuestionType)
-			normChosen, okChosen := models.NormalizeOptionSelection(qType, *userAns.ChosenOption)
-			normCorrect, okCorrect := models.NormalizeOptionSelection(qType, q.CorrectOption)
-			matched := false
-			if okChosen && okCorrect {
-				matched = normChosen == normCorrect
-			} else {
-				matched = strings.EqualFold(strings.TrimSpace(*userAns.ChosenOption), strings.TrimSpace(q.CorrectOption))
-			}
+			matched, awarded := models.ScoreQuestionAttempt(q, *userAns.ChosenOption, exam.PartialCredit)
+			isCorrect = matched
+			pts = awarded
 			if matched {
-				isCorrect = true
-				pts = q.Points
 				correctCount++
 			} else {
 				wrongCount++

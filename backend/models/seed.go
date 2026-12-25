@@ -27,6 +27,9 @@ type seedUserSpec struct {
 
 type seedQuestionSpec struct {
 	questionType  string
+	difficulty    string
+	groupKey      string
+	passageText   string
 	prompt        string
 	optionA       string
 	optionB       string
@@ -50,8 +53,15 @@ type seedExamSpec struct {
 	endOffset        time.Duration
 	status           string
 	accessPassword   string
-	shuffleQuestions *bool
-	questions        []seedQuestionSpec
+	shuffleQuestions   *bool
+	partialCredit      bool
+	examMode           string
+	maxAttempts        *int
+	shuffleOptions     bool
+	dynamicEasyCount   int
+	dynamicMediumCount int
+	dynamicHardCount   int
+	questions          []seedQuestionSpec
 }
 
 type seedAttemptSpec struct {
@@ -2827,26 +2837,49 @@ func ensureDemoExam(db *gorm.DB, spec seedExamSpec, teacherID uint, classroomID 
 		if spec.shuffleQuestions != nil {
 			shuffleQ = *spec.shuffleQuestions
 		}
+		examMode := ExamModeOfficial
+		if spec.examMode == ExamModePractice {
+			examMode = ExamModePractice
+		}
+		maxAttempts := 1
+		if spec.maxAttempts != nil {
+			maxAttempts = *spec.maxAttempts
+		}
 		exam = Exam{
-			TeacherID:        teacherID,
-			ClassroomID:      classroomID,
-			ExamCode:         spec.examCode,
-			Title:            spec.title,
-			Description:      spec.description,
-			Duration:         spec.duration,
-			StartTime:        now.Add(spec.startOffset),
-			EndTime:          now.Add(spec.endOffset),
-			PublishedAt:      pubAt,
-			Status:           spec.status,
-			AccessPassword:   spec.accessPassword,
-			ShuffleQuestions: shuffleQ,
+			TeacherID:          teacherID,
+			ClassroomID:        classroomID,
+			ExamCode:           spec.examCode,
+			Title:              spec.title,
+			Description:        spec.description,
+			Duration:           spec.duration,
+			StartTime:          now.Add(spec.startOffset),
+			EndTime:            now.Add(spec.endOffset),
+			PublishedAt:        pubAt,
+			Status:             spec.status,
+			AccessPassword:     spec.accessPassword,
+			ExamMode:           examMode,
+			MaxAttempts:        maxAttempts,
+			ShuffleQuestions:   shuffleQ,
+			ShuffleOptions:     spec.shuffleOptions,
+			PartialCredit:      spec.partialCredit,
+			DynamicEasyCount:   spec.dynamicEasyCount,
+			DynamicMediumCount: spec.dynamicMediumCount,
+			DynamicHardCount:   spec.dynamicHardCount,
 		}
 		if err := db.Create(&exam).Error; err != nil {
 			return Exam{}, err
 		}
-		if !shuffleQ {
-			_ = db.Model(&exam).Update("shuffle_questions", false).Error
-			exam.ShuffleQuestions = false
+		if !shuffleQ || maxAttempts == 0 {
+			updates := map[string]interface{}{}
+			if !shuffleQ {
+				updates["shuffle_questions"] = false
+				exam.ShuffleQuestions = false
+			}
+			if maxAttempts == 0 {
+				updates["max_attempts"] = 0
+				exam.MaxAttempts = 0
+			}
+			_ = db.Model(&exam).Updates(updates).Error
 		}
 	} else if spec.examCode == "IT2026" && exam.DeletedAt.Valid {
 		db.Unscoped().Model(&exam).Updates(map[string]interface{}{
@@ -2867,6 +2900,9 @@ func ensureDemoExam(db *gorm.DB, spec seedExamSpec, teacherID uint, classroomID 
 					ExamID:        exam.ID,
 					SortOrder:     idx + 1,
 					QuestionType:  SafeQuestionType(qs.questionType),
+					Difficulty:    NormalizeDifficultyLevel(qs.difficulty),
+					GroupKey:      strings.TrimSpace(qs.groupKey),
+					PassageText:   strings.TrimSpace(qs.passageText),
 					Prompt:        qs.prompt,
 					OptionA:       qs.optionA,
 					OptionB:       qs.optionB,
@@ -2922,7 +2958,12 @@ func ensureCompletedDemoAttempt(db *gorm.DB, exam Exam, studentID uint, spec see
 		var chosen *string
 		if i < len(spec.choices) && spec.choices[i] != "" {
 			qType := SafeQuestionType(q.QuestionType)
-			if canon, ok := NormalizeOptionSelection(qType, spec.choices[i]); ok {
+			if qType == QuestionTypeShortAnswer {
+				c := NormalizeShortAnswer(spec.choices[i])
+				if c != "" {
+					chosen = &c
+				}
+			} else if canon, ok := NormalizeOptionSelection(qType, spec.choices[i]); ok {
 				chosen = &canon
 			} else {
 				c := strings.ToUpper(strings.TrimSpace(spec.choices[i]))
@@ -2930,19 +2971,12 @@ func ensureCompletedDemoAttempt(db *gorm.DB, exam Exam, studentID uint, spec see
 			}
 		}
 		isCorrect := false
-		if chosen != nil {
-			qType := SafeQuestionType(q.QuestionType)
-			normCorrect, okC := NormalizeOptionSelection(qType, q.CorrectOption)
-			if okC {
-				isCorrect = *chosen == normCorrect
-			} else {
-				isCorrect = strings.EqualFold(*chosen, strings.TrimSpace(q.CorrectOption))
-			}
-		}
 		pts := 0.0
+		if chosen != nil {
+			isCorrect, pts = ScoreQuestionAttempt(q, *chosen, exam.PartialCredit)
+		}
+		totalScore += pts
 		if isCorrect {
-			pts = q.Points
-			totalScore += pts
 			correctCount++
 		} else {
 			wrongCount++

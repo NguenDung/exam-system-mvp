@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"math"
 	"math/big"
+	"sort"
 	"strings"
 	"time"
 
@@ -60,7 +61,10 @@ func isUniqueConstraintError(err error) bool {
 }
 
 type normalizedQuestionPayload struct {
+	Difficulty    string
 	QuestionType  string
+	GroupKey      string
+	PassageText   string
 	Prompt        string
 	OptionA       string
 	OptionB       string
@@ -74,12 +78,16 @@ type normalizedQuestionPayload struct {
 }
 
 func normalizeQuestionFields(
-	qTypeRaw, promptRaw, optARaw, optBRaw, optCRaw, optDRaw, correctRaw, explanationRaw, mediaURLRaw, mediaTypeRaw string,
+	diffRaw, qTypeRaw, groupKeyRaw, passageRaw, promptRaw, optARaw, optBRaw, optCRaw, optDRaw, correctRaw, explanationRaw, mediaURLRaw, mediaTypeRaw string,
 	points float64,
 ) (normalizedQuestionPayload, error) {
 	qType, ok := models.NormalizeQuestionType(qTypeRaw)
 	if !ok {
 		return normalizedQuestionPayload{}, apperror.ErrInvalidQuestionType
+	}
+	diff, dErr := normalizeDifficulty(diffRaw)
+	if dErr != nil {
+		return normalizedQuestionPayload{}, dErr
 	}
 	prompt := strings.TrimSpace(promptRaw)
 	optA := strings.TrimSpace(optARaw)
@@ -90,7 +98,8 @@ func normalizeQuestionFields(
 	if prompt == "" {
 		return normalizedQuestionPayload{}, ErrInvalidQuestion
 	}
-	if qType == models.QuestionTypeTrueFalse {
+	switch qType {
+	case models.QuestionTypeTrueFalse:
 		if optA == "" {
 			optA = "Đúng"
 		}
@@ -99,11 +108,15 @@ func normalizeQuestionFields(
 		}
 		optC = ""
 		optD = ""
-	} else if optA == "" || optB == "" || optC == "" || optD == "" {
-		return normalizedQuestionPayload{}, ErrInvalidQuestion
+	case models.QuestionTypeShortAnswer:
+		optA, optB, optC, optD = "", "", "", ""
+	default:
+		if optA == "" || optB == "" || optC == "" || optD == "" {
+			return normalizedQuestionPayload{}, ErrInvalidQuestion
+		}
 	}
 
-	correctOpt, ok := models.NormalizeOptionSelection(qType, correctRaw)
+	correctOpt, ok := models.NormalizeAnswerInput(qType, correctRaw)
 	if !ok {
 		return normalizedQuestionPayload{}, ErrInvalidCorrectOpt
 	}
@@ -114,6 +127,8 @@ func normalizeQuestionFields(
 	}
 
 	explanation := utils.TruncateRunes(explanationRaw, 2000)
+	groupKey := utils.TruncateRunes(strings.TrimSpace(groupKeyRaw), 64)
+	passageText := utils.TruncateRunes(strings.TrimSpace(passageRaw), 8000)
 
 	pts := points
 	if pts <= 0 {
@@ -121,7 +136,10 @@ func normalizeQuestionFields(
 	}
 
 	return normalizedQuestionPayload{
+		Difficulty:    diff,
 		QuestionType:  qType,
+		GroupKey:      groupKey,
+		PassageText:   passageText,
 		Prompt:        prompt,
 		OptionA:       optA,
 		OptionB:       optB,
@@ -271,9 +289,23 @@ func (s *examService) CreateExam(ctx context.Context, teacherID uint, req dto.Cr
 	if req.ShuffleOptions != nil {
 		shuffleOptions = *req.ShuffleOptions
 	}
+	partialCredit := false
+	if req.PartialCredit != nil {
+		partialCredit = *req.PartialCredit
+	}
 	dynamicCount := 0
 	if req.DynamicQuestionCount != nil && *req.DynamicQuestionCount > 0 {
 		dynamicCount = *req.DynamicQuestionCount
+	}
+	dynEasy, dynMed, dynHard := 0, 0, 0
+	if req.DynamicEasyCount != nil && *req.DynamicEasyCount > 0 {
+		dynEasy = *req.DynamicEasyCount
+	}
+	if req.DynamicMediumCount != nil && *req.DynamicMediumCount > 0 {
+		dynMed = *req.DynamicMediumCount
+	}
+	if req.DynamicHardCount != nil && *req.DynamicHardCount > 0 {
+		dynHard = *req.DynamicHardCount
 	}
 	isShared := false
 	if req.IsShared != nil {
@@ -294,7 +326,11 @@ func (s *examService) CreateExam(ctx context.Context, teacherID uint, req dto.Cr
 			AccessPassword:       accessPwd,
 			ShuffleQuestions:     shuffleQuestions,
 			ShuffleOptions:       shuffleOptions,
+			PartialCredit:        partialCredit,
 			DynamicQuestionCount: dynamicCount,
+			DynamicEasyCount:     dynEasy,
+			DynamicMediumCount:   dynMed,
+			DynamicHardCount:     dynHard,
 			IsShared:             isShared,
 			ClassroomID:          classroomID,
 		}
@@ -434,9 +470,25 @@ func (s *examService) CloneExam(ctx context.Context, teacherID, sourceExamID uin
 	if req.ShuffleOptions != nil {
 		shuffleOptions = *req.ShuffleOptions
 	}
+	partialCredit := src.PartialCredit
+	if req.PartialCredit != nil {
+		partialCredit = *req.PartialCredit
+	}
 	dynamicCount := src.DynamicQuestionCount
 	if req.DynamicQuestionCount != nil && *req.DynamicQuestionCount >= 0 {
 		dynamicCount = *req.DynamicQuestionCount
+	}
+	dynEasy := src.DynamicEasyCount
+	if req.DynamicEasyCount != nil && *req.DynamicEasyCount >= 0 {
+		dynEasy = *req.DynamicEasyCount
+	}
+	dynMed := src.DynamicMediumCount
+	if req.DynamicMediumCount != nil && *req.DynamicMediumCount >= 0 {
+		dynMed = *req.DynamicMediumCount
+	}
+	dynHard := src.DynamicHardCount
+	if req.DynamicHardCount != nil && *req.DynamicHardCount >= 0 {
+		dynHard = *req.DynamicHardCount
 	}
 	isShared := false
 	if req.IsShared != nil {
@@ -458,7 +510,11 @@ func (s *examService) CloneExam(ctx context.Context, teacherID, sourceExamID uin
 			AccessPassword:       clonePwd,
 			ShuffleQuestions:     shuffleQuestions,
 			ShuffleOptions:       shuffleOptions,
+			PartialCredit:        partialCredit,
 			DynamicQuestionCount: dynamicCount,
+			DynamicEasyCount:     dynEasy,
+			DynamicMediumCount:   dynMed,
+			DynamicHardCount:     dynHard,
 			IsShared:             isShared,
 			ClassroomID:          classroomID,
 		}
@@ -636,8 +692,20 @@ func (s *examService) UpdateExam(ctx context.Context, teacherID, examID uint, re
 	if req.ShuffleOptions != nil {
 		updates["shuffle_options"] = *req.ShuffleOptions
 	}
+	if req.PartialCredit != nil {
+		updates["partial_credit"] = *req.PartialCredit
+	}
 	if req.DynamicQuestionCount != nil {
 		updates["dynamic_question_count"] = *req.DynamicQuestionCount
+	}
+	if req.DynamicEasyCount != nil {
+		updates["dynamic_easy_count"] = *req.DynamicEasyCount
+	}
+	if req.DynamicMediumCount != nil {
+		updates["dynamic_medium_count"] = *req.DynamicMediumCount
+	}
+	if req.DynamicHardCount != nil {
+		updates["dynamic_hard_count"] = *req.DynamicHardCount
 	}
 	if req.IsShared != nil {
 		updates["is_shared"] = *req.IsShared
@@ -685,7 +753,7 @@ func (s *examService) AddQuestions(ctx context.Context, teacherID, examID uint, 
 	questions := make([]models.Question, 0, len(questionsDTO))
 	for _, q := range questionsDTO {
 		norm, err := normalizeQuestionFields(
-			q.QuestionType, q.Prompt, q.OptionA, q.OptionB, q.OptionC, q.OptionD,
+			q.Difficulty, q.QuestionType, q.GroupKey, q.PassageText, q.Prompt, q.OptionA, q.OptionB, q.OptionC, q.OptionD,
 			q.CorrectOption, q.Explanation, q.MediaURL, q.MediaType, q.Points,
 		)
 		if err != nil {
@@ -693,7 +761,10 @@ func (s *examService) AddQuestions(ctx context.Context, teacherID, examID uint, 
 		}
 		questions = append(questions, models.Question{
 			ExamID:        examID,
+			Difficulty:    norm.Difficulty,
 			QuestionType:  norm.QuestionType,
+			GroupKey:      norm.GroupKey,
+			PassageText:   norm.PassageText,
 			Prompt:        norm.Prompt,
 			OptionA:       norm.OptionA,
 			OptionB:       norm.OptionB,
@@ -712,7 +783,7 @@ func (s *examService) AddQuestions(ctx context.Context, teacherID, examID uint, 
 
 func (s *examService) UpdateQuestion(ctx context.Context, teacherID, questionID uint, qDTO dto.QuestionDTO) (*models.Question, error) {
 	norm, err := normalizeQuestionFields(
-		qDTO.QuestionType, qDTO.Prompt, qDTO.OptionA, qDTO.OptionB, qDTO.OptionC, qDTO.OptionD,
+		qDTO.Difficulty, qDTO.QuestionType, qDTO.GroupKey, qDTO.PassageText, qDTO.Prompt, qDTO.OptionA, qDTO.OptionB, qDTO.OptionC, qDTO.OptionD,
 		qDTO.CorrectOption, qDTO.Explanation, qDTO.MediaURL, qDTO.MediaType, qDTO.Points,
 	)
 	if err != nil {
@@ -720,7 +791,12 @@ func (s *examService) UpdateQuestion(ctx context.Context, teacherID, questionID 
 	}
 
 	return s.examRepo.UpdateQuestionIfDraft(ctx, teacherID, questionID, func(q *models.Question) {
+		if strings.TrimSpace(qDTO.Difficulty) != "" || q.Difficulty == "" {
+			q.Difficulty = norm.Difficulty
+		}
 		q.QuestionType = norm.QuestionType
+		q.GroupKey = norm.GroupKey
+		q.PassageText = norm.PassageText
 		q.Prompt = norm.Prompt
 		q.OptionA = norm.OptionA
 		q.OptionB = norm.OptionB
@@ -761,7 +837,10 @@ func (s *examService) ListReusableQuestions(ctx context.Context, teacherID uint,
 			ExamTitle:     r.ExamTitle,
 			ExamStatus:    r.ExamStatus,
 			SortOrder:     r.SortOrder,
+			Difficulty:    models.NormalizeDifficultyLevel(r.Difficulty),
 			QuestionType:  models.SafeQuestionType(r.QuestionType),
+			GroupKey:      r.GroupKey,
+			PassageText:   r.PassageText,
 			Prompt:        r.Prompt,
 			OptionA:       r.OptionA,
 			OptionB:       r.OptionB,
@@ -806,13 +885,9 @@ func (s *examService) RandomDrawQuestions(ctx context.Context, teacherID, examID
 
 func (s *examService) validateQuestionBankItemDTO(teacherID uint, q dto.QuestionBankItemDTO) (models.QuestionBankItem, error) {
 	norm, err := normalizeQuestionFields(
-		q.QuestionType, q.Prompt, q.OptionA, q.OptionB, q.OptionC, q.OptionD,
+		q.Difficulty, q.QuestionType, q.GroupKey, q.PassageText, q.Prompt, q.OptionA, q.OptionB, q.OptionC, q.OptionD,
 		q.CorrectOption, q.Explanation, q.MediaURL, q.MediaType, q.Points,
 	)
-	if err != nil {
-		return models.QuestionBankItem{}, err
-	}
-	diff, err := normalizeDifficulty(q.Difficulty)
 	if err != nil {
 		return models.QuestionBankItem{}, err
 	}
@@ -824,8 +899,10 @@ func (s *examService) validateQuestionBankItemDTO(teacherID uint, q dto.Question
 	return models.QuestionBankItem{
 		TeacherID:     teacherID,
 		Category:      cat,
-		Difficulty:    diff,
+		Difficulty:    norm.Difficulty,
 		QuestionType:  norm.QuestionType,
+		GroupKey:      norm.GroupKey,
+		PassageText:   norm.PassageText,
 		Prompt:        norm.Prompt,
 		OptionA:       norm.OptionA,
 		OptionB:       norm.OptionB,
@@ -895,6 +972,8 @@ func (s *examService) UpdateQuestionBankItem(ctx context.Context, teacherID, ite
 		item.Category = validated.Category
 		item.Difficulty = validated.Difficulty
 		item.QuestionType = validated.QuestionType
+		item.GroupKey = validated.GroupKey
+		item.PassageText = validated.PassageText
 		item.Prompt = validated.Prompt
 		item.OptionA = validated.OptionA
 		item.OptionB = validated.OptionB
@@ -1012,14 +1091,37 @@ func (s *examService) GetResults(ctx context.Context, teacherID, examID uint) (*
 	}
 
 	totalCompleted := len(completed)
+	// Track exact denominator per question for dynamic pool / difficulty matrix exams.
+	assignedCountByQ := make(map[uint]int, len(questions))
+	for _, att := range completed {
+		assigned := models.ParseAssignedQuestionIDs(att.AssignedQuestionIDs)
+		if len(assigned) == 0 {
+			for _, q := range questions {
+				assignedCountByQ[q.ID]++
+			}
+		} else {
+			for _, qid := range assigned {
+				assignedCountByQ[qid]++
+			}
+		}
+	}
+
 	analytics := make([]dto.QuestionAnalyticsItem, 0, len(questions))
 	for _, q := range questions {
 		qType := models.SafeQuestionType(q.QuestionType)
-		optCounts := map[string]int{"A": 0, "B": 0}
-		if qType != models.QuestionTypeTrueFalse {
-			optCounts["C"] = 0
-			optCounts["D"] = 0
+		var optCounts map[string]int
+		if qType != models.QuestionTypeShortAnswer {
+			optCounts = map[string]int{"A": 0, "B": 0}
+			if qType != models.QuestionTypeTrueFalse {
+				optCounts["C"] = 0
+				optCounts["D"] = 0
+			}
+		} else {
+			optCounts = map[string]int{}
 		}
+
+		shortCountsByLower := make(map[string]int)
+		shortDisplayByLower := make(map[string]string)
 
 		qAnswers := answersByQ[q.ID]
 		correctCnt := 0
@@ -1030,7 +1132,16 @@ func (s *examService) GetResults(ctx context.Context, teacherID, examID uint) (*
 			}
 			if a.ChosenOption != nil && strings.TrimSpace(*a.ChosenOption) != "" {
 				answeredCnt++
-				if canon, ok := models.CanonicalizeChoiceInput(*a.ChosenOption); ok && canon != "" {
+				if qType == models.QuestionTypeShortAnswer {
+					ansText := models.NormalizeShortAnswer(*a.ChosenOption)
+					if ansText != "" {
+						low := strings.ToLower(ansText)
+						if _, exists := shortDisplayByLower[low]; !exists {
+							shortDisplayByLower[low] = ansText
+						}
+						shortCountsByLower[low]++
+					}
+				} else if canon, ok := models.CanonicalizeChoiceInput(*a.ChosenOption); ok && canon != "" {
 					for _, tok := range strings.Split(canon, ",") {
 						if _, exists := optCounts[tok]; exists {
 							optCounts[tok]++
@@ -1040,7 +1151,38 @@ func (s *examService) GetResults(ctx context.Context, teacherID, examID uint) (*
 			}
 		}
 
-		unansweredCnt := totalCompleted - answeredCnt
+		if qType == models.QuestionTypeShortAnswer && len(shortCountsByLower) > 0 {
+			type shortEntry struct {
+				label string
+				count int
+			}
+			entries := make([]shortEntry, 0, len(shortCountsByLower))
+			for low, cnt := range shortCountsByLower {
+				entries = append(entries, shortEntry{label: shortDisplayByLower[low], count: cnt})
+			}
+			sort.Slice(entries, func(i, j int) bool {
+				if entries[i].count != entries[j].count {
+					return entries[i].count > entries[j].count
+				}
+				return entries[i].label < entries[j].label
+			})
+			limit := len(entries)
+			if limit > 6 {
+				limit = 6
+			}
+			for i := 0; i < limit; i++ {
+				optCounts[entries[i].label] = entries[i].count
+			}
+		}
+
+		denom := assignedCountByQ[q.ID]
+		if denom == 0 && len(qAnswers) > 0 {
+			denom = len(qAnswers)
+		}
+		if denom == 0 && totalCompleted == 0 {
+			denom = 0
+		}
+		unansweredCnt := denom - answeredCnt
 		if unansweredCnt < 0 {
 			unansweredCnt = 0
 		}
@@ -1049,8 +1191,8 @@ func (s *examService) GetResults(ctx context.Context, teacherID, examID uint) (*
 			wrongCnt = 0
 		}
 		correctRate := 0.0
-		if totalCompleted > 0 {
-			correctRate = math.Round((float64(correctCnt)/float64(totalCompleted))*1000) / 10
+		if denom > 0 {
+			correctRate = math.Round((float64(correctCnt)/float64(denom))*1000) / 10
 		}
 
 		analytics = append(analytics, dto.QuestionAnalyticsItem{
@@ -1060,13 +1202,13 @@ func (s *examService) GetResults(ctx context.Context, teacherID, examID uint) (*
 			Prompt:          q.Prompt,
 			CorrectOption:   q.CorrectOption,
 			Points:          q.Points,
-			TotalAttempts:   totalCompleted,
+			TotalAttempts:   denom,
 			CorrectCount:    correctCnt,
 			WrongCount:      wrongCnt,
 			UnansweredCount: unansweredCnt,
 			CorrectRate:     correctRate,
 			OptionCounts:    optCounts,
-			NeedsReview:     totalCompleted > 0 && correctRate < 30.0,
+			NeedsReview:     denom > 0 && correctRate < 30.0,
 		})
 	}
 
@@ -1117,6 +1259,21 @@ func (s *examService) GetAttemptDetail(ctx context.Context, teacherID, attemptID
 	if err != nil {
 		return nil, err
 	}
+	if assignedIDs := models.ParseAssignedQuestionIDs(attempt.AssignedQuestionIDs); len(assignedIDs) > 0 {
+		byID := make(map[uint]models.Question, len(questions))
+		for _, q := range questions {
+			byID[q.ID] = q
+		}
+		subset := make([]models.Question, 0, len(assignedIDs))
+		for _, qid := range assignedIDs {
+			if q, ok := byID[qid]; ok {
+				subset = append(subset, q)
+			}
+		}
+		if len(subset) > 0 {
+			questions = subset
+		}
+	}
 
 	savedAnswers, err := s.examRepo.GetAttemptAnswers(ctx, attemptID)
 	if err != nil {
@@ -1140,7 +1297,10 @@ func (s *examService) GetAttemptDetail(ctx context.Context, teacherID, attemptID
 		}
 		detail := dto.ExamResultAnswerDetail{
 			QuestionID:    q.ID,
+			Difficulty:    models.NormalizeDifficultyLevel(q.Difficulty),
 			QuestionType:  models.SafeQuestionType(q.QuestionType),
+			GroupKey:      q.GroupKey,
+			PassageText:   q.PassageText,
 			Prompt:        q.Prompt,
 			OptionA:       q.OptionA,
 			OptionB:       q.OptionB,

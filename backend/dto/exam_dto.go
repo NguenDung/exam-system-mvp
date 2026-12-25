@@ -19,7 +19,11 @@ type CreateExamRequest struct {
 	MaxAttempts          *int      `json:"max_attempts" binding:"omitempty,gte=0,lte=50"`
 	ShuffleQuestions     *bool     `json:"shuffle_questions"`
 	ShuffleOptions       *bool     `json:"shuffle_options"`
+	PartialCredit        *bool     `json:"partial_credit"`
 	DynamicQuestionCount *int      `json:"dynamic_question_count" binding:"omitempty,gte=0,lte=500"`
+	DynamicEasyCount     *int      `json:"dynamic_easy_count" binding:"omitempty,gte=0,lte=500"`
+	DynamicMediumCount   *int      `json:"dynamic_medium_count" binding:"omitempty,gte=0,lte=500"`
+	DynamicHardCount     *int      `json:"dynamic_hard_count" binding:"omitempty,gte=0,lte=500"`
 	IsShared             *bool     `json:"is_shared"`
 }
 
@@ -37,7 +41,11 @@ type UpdateExamRequest struct {
 	MaxAttempts          *int       `json:"max_attempts" binding:"omitempty,gte=0,lte=50"`
 	ShuffleQuestions     *bool      `json:"shuffle_questions"`
 	ShuffleOptions       *bool      `json:"shuffle_options"`
+	PartialCredit        *bool      `json:"partial_credit"`
 	DynamicQuestionCount *int       `json:"dynamic_question_count" binding:"omitempty,gte=0,lte=500"`
+	DynamicEasyCount     *int       `json:"dynamic_easy_count" binding:"omitempty,gte=0,lte=500"`
+	DynamicMediumCount   *int       `json:"dynamic_medium_count" binding:"omitempty,gte=0,lte=500"`
+	DynamicHardCount     *int       `json:"dynamic_hard_count" binding:"omitempty,gte=0,lte=500"`
 	IsShared             *bool      `json:"is_shared"`
 }
 
@@ -54,7 +62,11 @@ type CloneExamRequest struct {
 	MaxAttempts          *int       `json:"max_attempts" binding:"omitempty,gte=0,lte=50"`
 	ShuffleQuestions     *bool      `json:"shuffle_questions"`
 	ShuffleOptions       *bool      `json:"shuffle_options"`
+	PartialCredit        *bool      `json:"partial_credit"`
 	DynamicQuestionCount *int       `json:"dynamic_question_count" binding:"omitempty,gte=0,lte=500"`
+	DynamicEasyCount     *int       `json:"dynamic_easy_count" binding:"omitempty,gte=0,lte=500"`
+	DynamicMediumCount   *int       `json:"dynamic_medium_count" binding:"omitempty,gte=0,lte=500"`
+	DynamicHardCount     *int       `json:"dynamic_hard_count" binding:"omitempty,gte=0,lte=500"`
 	IsShared             *bool      `json:"is_shared"`
 }
 
@@ -68,7 +80,10 @@ type TeacherExamsListQuery struct {
 }
 
 type QuestionDTO struct {
-	QuestionType  string  `json:"question_type" binding:"omitempty,oneof=single multiple true_false SINGLE MULTIPLE TRUE_FALSE"`
+	Difficulty    string  `json:"difficulty" binding:"omitempty,oneof=easy medium hard EASY MEDIUM HARD"`
+	QuestionType  string  `json:"question_type" binding:"omitempty,oneof=single multiple true_false short_answer SINGLE MULTIPLE TRUE_FALSE SHORT_ANSWER"`
+	GroupKey      string  `json:"group_key" binding:"omitempty,max=64"`
+	PassageText   string  `json:"passage_text" binding:"omitempty,max=8000"`
 	Prompt        string  `json:"prompt" binding:"required,max=2000"`
 	OptionA       string  `json:"option_a" binding:"omitempty,max=500"`
 	OptionB       string  `json:"option_b" binding:"omitempty,max=500"`
@@ -88,7 +103,9 @@ type AddQuestionsRequest struct {
 type QuestionBankItemDTO struct {
 	Category      string  `json:"category" binding:"omitempty,max=120"`
 	Difficulty    string  `json:"difficulty" binding:"omitempty,oneof=easy medium hard EASY MEDIUM HARD"`
-	QuestionType  string  `json:"question_type" binding:"omitempty,oneof=single multiple true_false SINGLE MULTIPLE TRUE_FALSE"`
+	QuestionType  string  `json:"question_type" binding:"omitempty,oneof=single multiple true_false short_answer SINGLE MULTIPLE TRUE_FALSE SHORT_ANSWER"`
+	GroupKey      string  `json:"group_key" binding:"omitempty,max=64"`
+	PassageText   string  `json:"passage_text" binding:"omitempty,max=8000"`
 	Prompt        string  `json:"prompt" binding:"required,max=2000"`
 	OptionA       string  `json:"option_a" binding:"omitempty,max=500"`
 	OptionB       string  `json:"option_b" binding:"omitempty,max=500"`
@@ -160,7 +177,10 @@ type TeacherReusableQuestionItem struct {
 	ExamTitle     string    `json:"exam_title"`
 	ExamStatus    string    `json:"exam_status"`
 	SortOrder     int       `json:"sort_order"`
+	Difficulty    string    `json:"difficulty"`
 	QuestionType  string    `json:"question_type"`
+	GroupKey      string    `json:"group_key,omitempty"`
+	PassageText   string    `json:"passage_text,omitempty"`
 	Prompt        string    `json:"prompt"`
 	OptionA       string    `json:"option_a"`
 	OptionB       string    `json:"option_b"`
@@ -199,13 +219,13 @@ type QuestionBankListResponse struct {
 
 type AnswerInputDTO struct {
 	QuestionID   uint    `json:"question_id" binding:"required,gt=0"`
-	ChosenOption *string `json:"chosen_option" binding:"omitempty,optional_choice"`
+	ChosenOption *string `json:"chosen_option" binding:"omitempty,optional_answer"`
 }
 
 type SaveAnswersRequest struct {
 	Answers      []AnswerInputDTO `json:"answers" binding:"omitempty,dive"`
 	QuestionID   uint             `json:"question_id" binding:"omitempty,gt=0"`
-	ChosenOption *string          `json:"chosen_option" binding:"omitempty,optional_choice"`
+	ChosenOption *string          `json:"chosen_option" binding:"omitempty,optional_answer"`
 }
 
 type SubmitExamRequest struct {
@@ -261,6 +281,7 @@ type StartExamResponse struct {
 	ExamMode         string                 `json:"exam_mode"`
 	ShuffleQuestions bool                   `json:"shuffle_questions"`
 	ShuffleOptions   bool                   `json:"shuffle_options"`
+	PartialCredit    bool                   `json:"partial_credit"`
 	SavedAnswers     []models.AttemptAnswer `json:"saved_answers,omitempty"`
 	AutoSubmitted    bool                   `json:"auto_submitted,omitempty"`
 	Message          string                 `json:"message,omitempty"`
@@ -365,7 +386,11 @@ type AvailableExamItem struct {
 	ExamMode             string              `json:"exam_mode"`
 	MaxAttempts          int                 `json:"max_attempts"`
 	ShuffleOptions       bool                `json:"shuffle_options"`
+	PartialCredit        bool                `json:"partial_credit"`
 	DynamicQuestionCount int                 `json:"dynamic_question_count,omitempty"`
+	DynamicEasyCount     int                 `json:"dynamic_easy_count,omitempty"`
+	DynamicMediumCount   int                 `json:"dynamic_medium_count,omitempty"`
+	DynamicHardCount     int                 `json:"dynamic_hard_count,omitempty"`
 	RequiresPassword     bool                `json:"requires_password"`
 	ClassroomID          *uint               `json:"classroom_id,omitempty"`
 	ClassroomName        string              `json:"classroom_name,omitempty"`
@@ -402,7 +427,10 @@ type ViolationResponse struct {
 
 type ExamResultAnswerDetail struct {
 	QuestionID    uint     `json:"question_id"`
+	Difficulty    string   `json:"difficulty,omitempty"`
 	QuestionType  string   `json:"question_type"`
+	GroupKey      string   `json:"group_key,omitempty"`
+	PassageText   string   `json:"passage_text,omitempty"`
 	Prompt        string   `json:"prompt"`
 	OptionA       string   `json:"option_a"`
 	OptionB       string   `json:"option_b"`

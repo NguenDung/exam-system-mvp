@@ -159,23 +159,25 @@ func (r *gormAppealRepository) ResolveAppealAtomic(
 		var attempt models.ExamAttempt
 		var oldScore float64
 		if newScore != nil {
-			var maxPoints float64
-			if err := tx.Model(&models.Question{}).
-				Where("exam_id = ?", existing.ExamID).
-				Select("COALESCE(SUM(points), 0)").
-				Scan(&maxPoints).Error; err != nil {
-				return err
-			}
-			if maxPoints > 0 && *newScore > maxPoints+1e-6 {
-				return apperror.ErrScoreExceedsMaxPoints.WithArgs(maxPoints)
-			}
-
 			if err := lockForUpdate(tx).First(&attempt, existing.SubmissionID).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					return apperror.ErrSubmissionNotFound
 				}
 				return err
 			}
+
+			var maxPoints float64
+			qMaxQuery := tx.Model(&models.Question{}).Where("exam_id = ?", existing.ExamID)
+			if assignedIDs := models.ParseAssignedQuestionIDs(attempt.AssignedQuestionIDs); len(assignedIDs) > 0 {
+				qMaxQuery = qMaxQuery.Where("id IN ?", assignedIDs)
+			}
+			if err := qMaxQuery.Select("COALESCE(SUM(points), 0)").Scan(&maxPoints).Error; err != nil {
+				return err
+			}
+			if maxPoints > 0 && *newScore > maxPoints+1e-6 {
+				return apperror.ErrScoreExceedsMaxPoints.WithArgs(maxPoints)
+			}
+
 			oldScore = attempt.Score
 			updates["old_score"] = oldScore
 			updates["new_score"] = *newScore
@@ -307,9 +309,10 @@ func (r *gormAppealRepository) GetTeacherAppealDetail(ctx context.Context, appea
 	answers := make([]dto.TeacherAppealAnswerDetail, 0)
 	if err := db.Table("questions q").
 		Select(`
-			q.id AS question_id, q.sort_order, q.question_type, q.prompt,
+			q.id AS question_id, q.sort_order, q.difficulty, q.question_type, q.group_key, q.passage_text, q.prompt,
 			q.option_a, q.option_b, q.option_c, q.option_d,
-			aa.chosen_option, q.correct_option, COALESCE(aa.is_correct, false) AS is_correct, q.points,
+			aa.chosen_option, q.correct_option, COALESCE(aa.is_correct, false) AS is_correct,
+			q.points, COALESCE(aa.points_awarded, 0) AS points_awarded,
 			q.explanation, q.media_url, q.media_type
 		`).
 		Joins("LEFT JOIN attempt_answers aa ON aa.question_id = q.id AND aa.attempt_id = ?", attempt.ID).
@@ -318,8 +321,24 @@ func (r *gormAppealRepository) GetTeacherAppealDetail(ctx context.Context, appea
 		Scan(&answers).Error; err != nil {
 		return nil, err
 	}
+	if assignedIDs := models.ParseAssignedQuestionIDs(attempt.AssignedQuestionIDs); len(assignedIDs) > 0 {
+		byID := make(map[uint]dto.TeacherAppealAnswerDetail, len(answers))
+		for _, a := range answers {
+			byID[a.QuestionID] = a
+		}
+		subset := make([]dto.TeacherAppealAnswerDetail, 0, len(assignedIDs))
+		for _, qid := range assignedIDs {
+			if a, ok := byID[qid]; ok {
+				subset = append(subset, a)
+			}
+		}
+		if len(subset) > 0 {
+			answers = subset
+		}
+	}
 	var maxScore float64
 	for i := range answers {
+		answers[i].Difficulty = models.NormalizeDifficultyLevel(answers[i].Difficulty)
 		answers[i].QuestionType = models.SafeQuestionType(answers[i].QuestionType)
 		maxScore += answers[i].Points
 	}
@@ -365,16 +384,17 @@ func (r *gormAppealRepository) GetStudentHistory(ctx context.Context, filter Stu
 	}
 
 	type HistoryRow struct {
-		SubmissionID uint
-		ExamID       uint
-		ExamTitle    string
-		PublishedAt  *time.Time
-		StartedAt    time.Time
-		SubmittedAt  *time.Time
-		Score        float64
-		MaxScore     float64
-		AppealStatus string
-		AppealCount  int
+		SubmissionID        uint
+		ExamID              uint
+		ExamTitle           string
+		PublishedAt         *time.Time
+		StartedAt           time.Time
+		SubmittedAt         *time.Time
+		Score               float64
+		MaxScore            float64
+		AssignedQuestionIDs string
+		AppealStatus        string
+		AppealCount         int
 	}
 
 	var rows []HistoryRow
@@ -387,6 +407,7 @@ func (r *gormAppealRepository) GetStudentHistory(ctx context.Context, filter Stu
 		ea.submitted_at,
 		ea.score,
 		COALESCE((SELECT SUM(q.points) FROM questions q WHERE q.exam_id = e.id), 0) AS max_score,
+		ea.assigned_question_ids,
 		COALESCE((
 			SELECT ap.status FROM appeals ap
 			WHERE ap.submission_id = ea.id AND ap.student_id = ea.user_id
@@ -403,11 +424,45 @@ func (r *gormAppealRepository) GetStudentHistory(ctx context.Context, filter Stu
 		return nil, 0, err
 	}
 
+	// Recompute exact max_score for dynamic-pool / difficulty-matrix attempts using assigned_question_ids.
+	assignedIDSet := make(map[uint]struct{})
+	for _, rRow := range rows {
+		for _, qid := range models.ParseAssignedQuestionIDs(rRow.AssignedQuestionIDs) {
+			assignedIDSet[qid] = struct{}{}
+		}
+	}
+	qPointsByID := make(map[uint]float64, len(assignedIDSet))
+	if len(assignedIDSet) > 0 {
+		qIDs := make([]uint, 0, len(assignedIDSet))
+		for qid := range assignedIDSet {
+			qIDs = append(qIDs, qid)
+		}
+		var qPts []struct {
+			ID     uint
+			Points float64
+		}
+		if err := r.db.WithContext(ctx).Table("questions").Select("id, points").Where("id IN ?", qIDs).Scan(&qPts).Error; err == nil {
+			for _, qp := range qPts {
+				qPointsByID[qp.ID] = qp.Points
+			}
+		}
+	}
+
 	res := make([]dto.StudentHistoryItem, 0, len(rows))
 	for _, rRow := range rows {
 		appealStatus := rRow.AppealStatus
 		if appealStatus == "" {
 			appealStatus = "NOT_SUBMITTED"
+		}
+		maxScore := rRow.MaxScore
+		if assigned := models.ParseAssignedQuestionIDs(rRow.AssignedQuestionIDs); len(assigned) > 0 {
+			var subsetMax float64
+			for _, qid := range assigned {
+				subsetMax += qPointsByID[qid]
+			}
+			if subsetMax > 0 {
+				maxScore = subsetMax
+			}
 		}
 		res = append(res, dto.StudentHistoryItem{
 			SubmissionID: rRow.SubmissionID,
@@ -417,7 +472,7 @@ func (r *gormAppealRepository) GetStudentHistory(ctx context.Context, filter Stu
 			StartedAt:    rRow.StartedAt,
 			SubmittedAt:  rRow.SubmittedAt,
 			Score:        rRow.Score,
-			MaxScore:     rRow.MaxScore,
+			MaxScore:     maxScore,
 			AppealStatus: appealStatus,
 			AppealCount:  rRow.AppealCount,
 		})
@@ -442,7 +497,10 @@ func (r *gormAppealRepository) GetSubmissionDetail(ctx context.Context, submissi
 	type historyAnswerRow struct {
 		QuestionID    uint
 		SortOrder     int
+		Difficulty    string
 		QuestionType  string
+		GroupKey      string
+		PassageText   string
 		Prompt        string
 		OptionA       string
 		OptionB       string
@@ -461,7 +519,7 @@ func (r *gormAppealRepository) GetSubmissionDetail(ctx context.Context, submissi
 	var answers []historyAnswerRow
 	err := db.Table("questions q").
 		Select(`
-			q.id AS question_id, q.sort_order, q.question_type, q.prompt,
+			q.id AS question_id, q.sort_order, q.difficulty, q.question_type, q.group_key, q.passage_text, q.prompt,
 			q.option_a, q.option_b, q.option_c, q.option_d,
 			aa.chosen_option, q.correct_option, COALESCE(aa.is_correct, false) AS is_correct,
 			q.points, COALESCE(aa.points_awarded, 0) AS points_awarded,
@@ -473,6 +531,22 @@ func (r *gormAppealRepository) GetSubmissionDetail(ctx context.Context, submissi
 		Scan(&answers).Error
 	if err != nil {
 		return nil, nil, nil, nil, 0, err
+	}
+
+	if assignedIDs := models.ParseAssignedQuestionIDs(attempt.AssignedQuestionIDs); len(assignedIDs) > 0 {
+		byID := make(map[uint]historyAnswerRow, len(answers))
+		for _, a := range answers {
+			byID[a.QuestionID] = a
+		}
+		subset := make([]historyAnswerRow, 0, len(assignedIDs))
+		for _, qid := range assignedIDs {
+			if a, ok := byID[qid]; ok {
+				subset = append(subset, a)
+			}
+		}
+		if len(subset) > 0 {
+			answers = subset
+		}
 	}
 
 	var maxScore float64
@@ -499,7 +573,10 @@ func (r *gormAppealRepository) GetSubmissionDetail(ctx context.Context, submissi
 		ansList = append(ansList, dto.StudentHistoryAnswerDetail{
 			QuestionID:    a.QuestionID,
 			SortOrder:     a.SortOrder,
+			Difficulty:    models.NormalizeDifficultyLevel(a.Difficulty),
 			QuestionType:  models.SafeQuestionType(a.QuestionType),
+			GroupKey:      a.GroupKey,
+			PassageText:   a.PassageText,
 			Prompt:        a.Prompt,
 			OptionA:       a.OptionA,
 			OptionB:       a.OptionB,

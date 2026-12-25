@@ -10,6 +10,7 @@ import {
   getVisibleOptionLabels,
   isOptionSelected,
   normalizeQuestionType,
+  parseShortAnswerCandidates,
 } from '../../utils/questionParser';
 
 const OPTION_FIELDS = { A: 'option_a', B: 'option_b', C: 'option_c', D: 'option_d' };
@@ -234,6 +235,8 @@ export default function ExamResultPage() {
             {answers.map((a, idx) => {
               const canReveal = Boolean(show_correct_answers) && a.is_correct !== undefined && a.correct_option !== undefined;
               const isCorrect = canReveal && Boolean(a.is_correct);
+              const ptsAwarded = Number(a.points_awarded ?? 0);
+              const isPartial = canReveal && !isCorrect && ptsAwarded > 0;
               const isUnanswered = !a.chosen_option;
               const qType = normalizeQuestionType(a.question_type);
               const typeMeta = getQuestionTypeMeta(qType, lang);
@@ -246,7 +249,9 @@ export default function ExamResultPage() {
                     ? 'border-slate-200 dark:border-slate-800'
                     : isCorrect
                       ? 'border-emerald-200 dark:border-emerald-800'
-                      : 'border-red-200 dark:border-rose-800'
+                      : isPartial
+                        ? 'border-amber-200 dark:border-amber-800'
+                        : 'border-red-200 dark:border-rose-800'
                     }`}
                 >
                   <div className="flex items-start gap-3 mb-3">
@@ -254,6 +259,14 @@ export default function ExamResultPage() {
                       {idx + 1}
                     </span>
                     <div className="flex-1 min-w-0">
+                      {a.passage_text && (
+                        <div className="mb-2 rounded-lg border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/60 dark:bg-indigo-950/30 p-2.5 text-xs text-slate-700 dark:text-slate-200">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300 block mb-0.5">
+                            {a.group_key ? `${tr('Bài đọc', 'Passage')} · ${a.group_key}` : tr('Đoạn văn chung', 'Shared Passage')}
+                          </span>
+                          <RichQuestionText text={a.passage_text} />
+                        </div>
+                      )}
                       <div className="font-medium text-slate-900 dark:text-slate-100 text-sm">
                         <RichQuestionText text={a.prompt} />
                       </div>
@@ -269,9 +282,11 @@ export default function ExamResultPage() {
                       </div>
                     </div>
                     {canReveal ? (
-                      <span className="text-xs font-semibold">
+                      <span className="text-xs font-semibold flex-shrink-0">
                         {isCorrect ? (
-                          <span className="text-emerald-700 dark:text-emerald-400">+{Number(a.points_awarded ?? 0).toFixed(2)}</span>
+                          <span className="text-emerald-700 dark:text-emerald-400">+{ptsAwarded.toFixed(2)}</span>
+                        ) : isPartial ? (
+                          <span className="text-amber-700 dark:text-amber-300">+{ptsAwarded.toFixed(2)} ({tr('1 phần', 'Partial')})</span>
                         ) : (
                           <span className="text-slate-400 dark:text-slate-500">0</span>
                         )}
@@ -292,57 +307,82 @@ export default function ExamResultPage() {
                     />
                   )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    {visibleOptions.map((opt) => {
-                      const field = OPTION_FIELDS[opt];
-                      const isChosen = isOptionSelected(a.chosen_option, opt);
-                      const isAnswer = canReveal && isOptionSelected(a.correct_option, opt);
-
-                      let cls = 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200';
-                      if (!canReveal) {
-                        if (isChosen) cls = 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200 font-semibold';
-                      } else {
-                        if (isAnswer) cls = 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-semibold';
-                        if (isChosen && !isAnswer) cls = 'border-red-300 dark:border-rose-700 bg-red-50 dark:bg-rose-950/40 text-red-900 dark:text-rose-200 font-semibold';
-                      }
-
-                      return (
-                        <div key={opt} className={`flex items-center gap-2 px-3 py-2 rounded border ${cls}`}>
-                          <span
-                            className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold flex-shrink-0 ${!canReveal
-                              ? isChosen
-                                ? 'bg-blue-600 text-white'
-                                : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                              : isAnswer
-                                ? 'bg-emerald-600 text-white'
-                                : isChosen
-                                  ? 'bg-red-600 text-white'
-                                  : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                              }`}
-                          >
-                            {opt}
-                          </span>
-                          <span className="break-words flex-1">
-                            <RichQuestionText text={a[field]} inline />
-                          </span>
-                          {isChosen && (
-                            <span className="ml-auto text-xs font-medium flex-shrink-0">
-                              {canReveal
-                                ? isAnswer
-                                  ? tr('(Đúng)', '(Correct)')
-                                  : tr('(Bạn chọn)', '(Your choice)')
-                                : tr('(Bạn chọn)', '(Your choice)')}
+                  {qType === 'short_answer' ? (
+                    <div className="space-y-2 text-xs">
+                      <div className={`px-3 py-2.5 rounded border font-mono ${
+                        !canReveal
+                          ? 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200'
+                          : isCorrect
+                            ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200'
+                            : 'border-red-300 dark:border-rose-700 bg-red-50 dark:bg-rose-950/40 text-red-900 dark:text-rose-200'
+                      }`}>
+                        <span className="font-sans font-semibold mr-2">{tr('Bài làm của bạn:', 'Your answer:')}</span>
+                        <span>{a.chosen_option || tr('(Chưa trả lời)', '(Blank)')}</span>
+                      </div>
+                      {canReveal && (
+                        <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 rounded border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30">
+                          <span className="font-semibold text-emerald-800 dark:text-emerald-300">{tr('Đáp án chấp nhận:', 'Accepted keys:')}</span>
+                          {parseShortAnswerCandidates(a.correct_option).map((ans) => (
+                            <span key={ans} className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 font-mono font-bold text-emerald-800 dark:text-emerald-200">
+                              {ans}
                             </span>
-                          )}
-                          {isAnswer && !isChosen && (
-                            <span className="ml-auto text-xs text-emerald-700 dark:text-emerald-400 font-semibold flex-shrink-0">
-                              {tr('(Đáp án)', '(Answer)')}
-                            </span>
-                          )}
+                          ))}
                         </div>
-                      );
-                    })}
-                  </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      {visibleOptions.map((opt) => {
+                        const field = OPTION_FIELDS[opt];
+                        const isChosen = isOptionSelected(a.chosen_option, opt);
+                        const isAnswer = canReveal && isOptionSelected(a.correct_option, opt);
+
+                        let cls = 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200';
+                        if (!canReveal) {
+                          if (isChosen) cls = 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200 font-semibold';
+                        } else {
+                          if (isAnswer) cls = 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-semibold';
+                          if (isChosen && !isAnswer) cls = 'border-red-300 dark:border-rose-700 bg-red-50 dark:bg-rose-950/40 text-red-900 dark:text-rose-200 font-semibold';
+                        }
+
+                        return (
+                          <div key={opt} className={`flex items-center gap-2 px-3 py-2 rounded border ${cls}`}>
+                            <span
+                              className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold flex-shrink-0 ${!canReveal
+                                ? isChosen
+                                  ? 'bg-blue-600 text-white'
+                                  : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                : isAnswer
+                                  ? 'bg-emerald-600 text-white'
+                                  : isChosen
+                                    ? 'bg-red-600 text-white'
+                                    : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                }`}
+                            >
+                              {opt}
+                            </span>
+                            <span className="break-words flex-1">
+                              <RichQuestionText text={a[field]} inline />
+                            </span>
+                            {isChosen && (
+                              <span className="ml-auto text-xs font-medium flex-shrink-0">
+                                {canReveal
+                                  ? isAnswer
+                                    ? tr('(Đúng)', '(Correct)')
+                                    : tr('(Bạn chọn)', '(Your choice)')
+                                  : tr('(Bạn chọn)', '(Your choice)')}
+                              </span>
+                            )}
+                            {isAnswer && !isChosen && (
+                              <span className="ml-auto text-xs text-emerald-700 dark:text-emerald-400 font-semibold flex-shrink-0">
+                                {tr('(Đáp án)', '(Answer)')}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                   {canReveal && a.explanation && (
                     <div className="mt-3 rounded-lg border border-sky-200 dark:border-sky-800/70 bg-sky-50/70 dark:bg-sky-950/30 px-3 py-2 text-xs text-sky-950 dark:text-sky-200 leading-relaxed">
                       <span className="font-bold text-sky-800 dark:text-sky-300 mr-1.5">

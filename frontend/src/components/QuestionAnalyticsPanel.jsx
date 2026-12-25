@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useLanguage } from '../contexts/useLanguage';
-import { getQuestionTypeMeta, getVisibleOptionLabels, isOptionSelected } from '../utils/questionParser';
+import { getQuestionTypeMeta, getVisibleOptionLabels, isOptionSelected, parseShortAnswerCandidates } from '../utils/questionParser';
 
 const HISTOGRAM_BINS = [
   { key: '0-1', label: '0–1', min: 0, max: 1, barClass: 'bg-rose-500' },
@@ -300,29 +300,63 @@ export default function QuestionAnalyticsPanel({
                       />
                     </div>
 
-                    {/* Option distribution */}
-                    <div className="mt-2.5 flex items-center gap-2 flex-wrap text-xs">
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {tr('Phân bố chọn:', 'Selections:')}
-                      </span>
-                      {optLabels.map((opt) => {
-                        const count = Number(optCounts[opt] || 0);
-                        const isKey = isOptionSelected(item.correct_option, opt);
-                        return (
-                          <span
-                            key={opt}
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold tabular-nums ${
-                              isKey
-                                ? 'bg-emerald-50 border-emerald-300 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-300'
-                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                            }`}
-                          >
-                            <span>{opt}:</span>
-                            <span>{count}</span>
+                    {/* Option distribution (or top submitted text answers for short_answer) */}
+                    {item.question_type === 'short_answer' ? (
+                      <div className="mt-2.5 flex items-center gap-2 flex-wrap text-xs">
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {tr('Câu trả lời phổ biến:', 'Top responses:')}
+                        </span>
+                        {Object.keys(optCounts).length === 0 ? (
+                          <span className="text-[11px] text-slate-400 dark:text-slate-500 italic">
+                            {tr('Chưa có câu trả lời nào', 'No responses yet')}
                           </span>
-                        );
-                      })}
-                    </div>
+                        ) : (
+                          Object.entries(optCounts)
+                            .sort((a, b) => Number(b[1]) - Number(a[1]))
+                            .slice(0, 6)
+                            .map(([ansText, count]) => {
+                              const acceptedSet = parseShortAnswerCandidates(item.correct_option).map((k) => k.toLowerCase());
+                              const isKey = acceptedSet.includes(String(ansText).trim().replace(/\s+/g, ' ').toLowerCase());
+                              return (
+                                <span
+                                  key={ansText}
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold font-mono ${
+                                    isKey
+                                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-300'
+                                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  <span className="truncate max-w-[160px]">{ansText}</span>
+                                  <span className="opacity-70">×{count}</span>
+                                </span>
+                              );
+                            })
+                        )}
+                      </div>
+                    ) : (
+                      <div className="mt-2.5 flex items-center gap-2 flex-wrap text-xs">
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {tr('Phân bố chọn:', 'Selections:')}
+                        </span>
+                        {optLabels.map((opt) => {
+                          const count = Number(optCounts[opt] || 0);
+                          const isKey = isOptionSelected(item.correct_option, opt);
+                          return (
+                            <span
+                              key={opt}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold tabular-nums ${
+                                isKey
+                                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-300'
+                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              <span>{opt}:</span>
+                              <span>{count}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 );
               })}

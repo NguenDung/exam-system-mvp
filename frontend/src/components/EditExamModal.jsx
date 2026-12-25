@@ -35,9 +35,13 @@ export default function EditExamModal({ exam, classes, onClose, onUpdated, onReq
     access_password: exam.access_password || '',
     shuffle_questions: exam.shuffle_questions !== false,
     shuffle_options: Boolean(exam.shuffle_options),
+    partial_credit: Boolean(exam.partial_credit),
     exam_mode: exam.exam_mode === 'practice' ? 'practice' : 'official',
     max_attempts: exam.exam_mode === 'practice' ? (exam.max_attempts ?? 0) : 1,
     dynamic_question_count: exam.dynamic_question_count || 0,
+    dynamic_easy_count: exam.dynamic_easy_count || 0,
+    dynamic_medium_count: exam.dynamic_medium_count || 0,
+    dynamic_hard_count: exam.dynamic_hard_count || 0,
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -122,6 +126,24 @@ export default function EditExamModal({ exam, classes, onClose, onUpdated, onReq
       const nextDynCount = Math.max(0, parseInt(form.dynamic_question_count, 10) || 0);
       if (nextDynCount !== (exam.dynamic_question_count || 0)) {
         payload.dynamic_question_count = nextDynCount;
+      }
+
+      const nextDynEasy = Math.max(0, parseInt(form.dynamic_easy_count, 10) || 0);
+      if (nextDynEasy !== (exam.dynamic_easy_count || 0)) {
+        payload.dynamic_easy_count = nextDynEasy;
+      }
+      const nextDynMedium = Math.max(0, parseInt(form.dynamic_medium_count, 10) || 0);
+      if (nextDynMedium !== (exam.dynamic_medium_count || 0)) {
+        payload.dynamic_medium_count = nextDynMedium;
+      }
+      const nextDynHard = Math.max(0, parseInt(form.dynamic_hard_count, 10) || 0);
+      if (nextDynHard !== (exam.dynamic_hard_count || 0)) {
+        payload.dynamic_hard_count = nextDynHard;
+      }
+
+      const nextPartial = Boolean(form.partial_credit);
+      if (nextPartial !== Boolean(exam.partial_credit)) {
+        payload.partial_credit = nextPartial;
       }
 
       const { data } = await teacherAPI.updateExam(exam.id, payload);
@@ -302,6 +324,25 @@ export default function EditExamModal({ exam, classes, onClose, onUpdated, onReq
               />
             </div>
           )}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2">
+            <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+              {tr('Ma trận rút đề theo độ khó (0 = không dùng ma trận)', 'Difficulty Matrix Draw (0 = disabled)')}
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 block mb-1">{tr('Dễ', 'Easy')}</label>
+                <input name="dynamic_easy_count" type="number" min="0" max="200" value={form.dynamic_easy_count} onChange={handleChange} disabled={isEditLocked} className="input text-xs disabled:opacity-60" />
+              </div>
+              <div>
+                <label className="text-[11px] font-medium text-amber-700 dark:text-amber-300 block mb-1">{tr('Trung bình', 'Medium')}</label>
+                <input name="dynamic_medium_count" type="number" min="0" max="200" value={form.dynamic_medium_count} onChange={handleChange} disabled={isEditLocked} className="input text-xs disabled:opacity-60" />
+              </div>
+              <div>
+                <label className="text-[11px] font-medium text-rose-700 dark:text-rose-300 block mb-1">{tr('Khó', 'Hard')}</label>
+                <input name="dynamic_hard_count" type="number" min="0" max="200" value={form.dynamic_hard_count} onChange={handleChange} disabled={isEditLocked} className="input text-xs disabled:opacity-60" />
+              </div>
+            </div>
+          </div>
           <div className="flex items-center gap-2 pt-1">
             <input
               id="edit_exam_shuffle_questions"
@@ -328,6 +369,20 @@ export default function EditExamModal({ exam, classes, onClose, onUpdated, onReq
             />
             <label htmlFor="edit_exam_shuffle_options" className="text-sm font-medium text-slate-700 dark:text-slate-300">
               {tr('Xáo trộn thứ tự phương án A/B/C/D theo từng thí sinh', 'Shuffle answer choices A/B/C/D per student')}
+            </label>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              id="edit_exam_partial_credit"
+              name="partial_credit"
+              type="checkbox"
+              checked={Boolean(form.partial_credit)}
+              onChange={handleChange}
+              disabled={isEditLocked}
+              className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:opacity-60 disabled:cursor-not-allowed"
+            />
+            <label htmlFor="edit_exam_partial_credit" className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              {tr('Chấm từng phần cân bằng cho câu Nhiều đáp án', 'Partial credit scoring for Multi-Select')}
             </label>
           </div>
           <div className="flex items-center gap-2">

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin/binding"
 	playground "github.com/go-playground/validator/v10"
@@ -52,19 +53,66 @@ func register(v *playground.Validate) {
 		}
 		return isValidChoiceList(s)
 	})
-	_ = v.RegisterValidation("question_choices", func(fl playground.FieldLevel) bool {
+	_ = v.RegisterValidation("optional_answer", func(fl playground.FieldLevel) bool {
 		if fl.Field().Kind() != reflect.String {
 			return false
 		}
 		s := strings.TrimSpace(fl.Field().String())
 		if s == "" {
+			return true
+		}
+		return utf8.RuneCountInString(s) <= 500
+	})
+	_ = v.RegisterValidation("question_choices", func(fl playground.FieldLevel) bool {
+		if fl.Field().Kind() != reflect.String {
 			return false
+		}
+		s := strings.TrimSpace(fl.Field().String())
+		if s == "" || utf8.RuneCountInString(s) > 500 {
+			return false
+		}
+		if isShortAnswerParent(fl.Parent()) {
+			return hasValidShortAnswerCandidate(s)
 		}
 		return isValidChoiceList(s)
 	})
 	_ = v.RegisterValidation("avatar_url", func(fl playground.FieldLevel) bool {
 		return fl.Field().Kind() == reflect.String && IsValidAvatar(fl.Field().String())
 	})
+}
+
+func isShortAnswerParent(parent reflect.Value) bool {
+	if !parent.IsValid() {
+		return false
+	}
+	if parent.Kind() == reflect.Ptr {
+		if parent.IsNil() {
+			return false
+		}
+		parent = parent.Elem()
+	}
+	if parent.Kind() != reflect.Struct {
+		return false
+	}
+	qt := parent.FieldByName("QuestionType")
+	if !qt.IsValid() || qt.Kind() != reflect.String {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(qt.String())) {
+	case "short_answer", "short", "fill_in_blank":
+		return true
+	default:
+		return false
+	}
+}
+
+func hasValidShortAnswerCandidate(s string) bool {
+	for _, p := range strings.Split(s, "|") {
+		if strings.TrimSpace(p) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func isValidChoiceList(s string) bool {

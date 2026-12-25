@@ -313,6 +313,7 @@ export default function ExamTakingPage() {
   const [attempt, setAttempt] = useState(null);
   const [shuffleQuestions, setShuffleQuestions] = useState(true);
   const [shuffleOptions, setShuffleOptions] = useState(false);
+  const [partialCredit, setPartialCredit] = useState(false);
   const [examMode, setExamMode] = useState('official');
   const [questions, setQuestions] = useState([]);
   const [answers, setAnswers] = useState({});
@@ -433,6 +434,7 @@ export default function ExamTakingPage() {
       setAttempt(data.attempt);
       setShuffleQuestions(data.shuffle_questions !== false);
       setShuffleOptions(Boolean(data.shuffle_options));
+      setPartialCredit(Boolean(data.partial_credit));
       setExamMode(data.exam_mode || 'official');
       setViolationCount(data.attempt?.violation_count || 0);
       const currentlyFullscreen = Boolean(getFullscreenElement());
@@ -792,6 +794,31 @@ export default function ExamTakingPage() {
     scheduleFlush();
   };
 
+  const handleTextAnswerChange = (questionId, rawValue) => {
+    const numericId = Number(questionId);
+    const bounded = String(rawValue || '').slice(0, 500);
+    const hasContent = bounded.trim() !== '';
+
+    const newAnswers = { ...answersRef.current };
+    if (bounded) {
+      newAnswers[questionId] = bounded;
+    } else {
+      delete newAnswers[questionId];
+    }
+    answersRef.current = newAnswers;
+    setAnswers(newAnswers);
+    if (attempt?.id) {
+      try {
+        localStorage.setItem(getAnswerCacheKey(attempt.id), JSON.stringify(newAnswers));
+      } catch {
+        // Ignore storage quota or private-mode localStorage errors.
+      }
+    }
+    dirtyAnswersRef.current.set(numericId, hasContent ? bounded.trim() : null);
+    setUnsyncedCount(dirtyAnswersRef.current.size);
+    scheduleFlush();
+  };
+
   const toggleFlag = (questionId) => {
     setFlagged((prev) => {
       const next = {
@@ -1010,10 +1037,13 @@ export default function ExamTakingPage() {
         answersMapForSubmit[qId] = null;
       }
     }
-    const answersArray = Object.entries(answersMapForSubmit).map(([qId, opt]) => ({
-      question_id: parseInt(qId, 10),
-      chosen_option: opt || null,
-    }));
+    const answersArray = Object.entries(answersMapForSubmit).map(([qId, opt]) => {
+      const cleaned = typeof opt === 'string' ? opt.trim() : '';
+      return {
+        question_id: parseInt(qId, 10),
+        chosen_option: cleaned || null,
+      };
+    });
     try {
       const { data } = await studentAPI.submitExam(attempt.id, { answers: answersArray });
       dirtyAnswersRef.current.clear();
@@ -1152,7 +1182,7 @@ export default function ExamTakingPage() {
     };
   }, [attempt?.id, attempt?.status, navigate, clearAttemptCache]);
 
-  const answeredCount = Object.values(answers).filter(Boolean).length;
+  const answeredCount = Object.values(answers).filter((v) => String(v || '').trim() !== '').length;
   const totalCount = questions.length;
   const flaggedCount = Object.values(flagged).filter(Boolean).length;
   const currentQuestion = questions[currentIndex];
@@ -1321,7 +1351,7 @@ export default function ExamTakingPage() {
     !showViolationWarning;
 
   const handleJumpToFirstUnanswered = () => {
-    const firstUnansweredIdx = questions.findIndex((q) => !answers[q.id]);
+    const firstUnansweredIdx = questions.findIndex((q) => !String(answers[q.id] || '').trim());
     if (firstUnansweredIdx >= 0) {
       setCurrentIndex(firstUnansweredIdx);
     }
@@ -1620,6 +1650,33 @@ export default function ExamTakingPage() {
                 </div>
               </div>
 
+              {/* Shared Passage / Clustered Scenario */}
+              {(currentQuestion.group_key || currentQuestion.passage_text) && (
+                <div className="mb-4 rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/30 p-4 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                      {tr('Đoạn văn / Tình huống chung', 'Shared Reading Passage')}
+                    </span>
+                    {currentQuestion.group_key && (() => {
+                      const siblings = questions.filter((q) => q.group_key === currentQuestion.group_key);
+                      const pos = siblings.findIndex((q) => q.id === currentQuestion.id);
+                      return (
+                        <span className="text-[11px] font-mono font-semibold text-indigo-700 dark:text-indigo-300 bg-white/80 dark:bg-slate-900/70 px-2 py-0.5 rounded border border-indigo-200 dark:border-indigo-800">
+                          {siblings.length > 1
+                            ? tr(`Nhóm ${currentQuestion.group_key} · Câu ${pos + 1}/${siblings.length}`, `Group ${currentQuestion.group_key} · Q${pos + 1}/${siblings.length}`)
+                            : currentQuestion.group_key}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  {currentQuestion.passage_text && (
+                    <div className={`text-slate-800 dark:text-slate-100 leading-relaxed ${optionFontClass}`}>
+                      <RichQuestionText text={currentQuestion.passage_text} />
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Question Prompt */}
               <div className="py-2 mb-5 space-y-3">
                 <div className={`text-slate-900 dark:text-slate-100 font-medium leading-relaxed ${promptFontClass}`}>
@@ -1629,9 +1686,25 @@ export default function ExamTakingPage() {
                   <p className="text-xs font-medium text-violet-700 dark:text-violet-300 bg-violet-50/80 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800/70 rounded-lg px-3 py-1.5 inline-flex items-center gap-1.5">
                     <span>☑</span>
                     <span>
+                      {partialCredit
+                        ? tr(
+                            'Câu chọn nhiều đáp án — tích chọn tất cả phương án đúng (có chấm điểm từng phần cân bằng).',
+                            'Multiple-select question — check all correct options (balanced partial credit enabled).'
+                          )
+                        : tr(
+                            'Câu chọn nhiều đáp án — tích chọn tất cả các phương án đúng (chấm đúng tuyệt đối).',
+                            'Multiple-select question — check all correct options (all-or-nothing grading).'
+                          )}
+                    </span>
+                  </p>
+                )}
+                {currentQType === 'short_answer' && (
+                  <p className="text-xs font-medium text-teal-800 dark:text-teal-300 bg-teal-50/80 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800/70 rounded-lg px-3 py-1.5 inline-flex items-center gap-1.5">
+                    <span>✎</span>
+                    <span>
                       {tr(
-                        'Câu chọn nhiều đáp án — tích chọn tất cả các phương án đúng (chấm đúng tuyệt đối).',
-                        'Multiple-select question — check all correct options (all-or-nothing grading).'
+                        'Câu điền đáp án ngắn — không phân biệt chữ hoa/thường và khoảng trắng thừa.',
+                        'Short answer question — case- and extra-whitespace-insensitive auto-grading.'
                       )}
                     </span>
                   </p>
@@ -1645,47 +1718,70 @@ export default function ExamTakingPage() {
                 )}
               </div>
 
-              {/* Options List */}
-              <div className="space-y-3">
-                {shuffledOptions.map((opt) => {
-                  const isSelected = isOptionSelected(chosenOption, opt.originalKey);
-                  const isMulti = currentQType === 'multiple';
-                  return (
-                    <button
-                      key={opt.originalKey}
-                      type="button"
-                      onClick={() => handleSelectAnswer(currentQuestion.id, opt.originalKey, currentQType)}
-                      disabled={submitting}
-                      aria-pressed={isSelected}
-                      className={`w-full flex items-start gap-3 p-4 rounded-xl border text-left transition-all ${optionFontClass} ${isSelected
-                        ? 'border-[#0077C8] dark:border-[#36B3FF] bg-[#EBF5FF] dark:bg-[#0F2A52] text-[#002B5C] dark:text-sky-100 font-semibold shadow-sm'
-                        : 'border-slate-200 dark:border-[#1E3557] bg-white dark:bg-[#0D1B33] text-slate-700 dark:text-slate-200 hover:border-[#7CC9FF] dark:hover:border-[#009FE3] hover:bg-[#F7FBFF] dark:hover:bg-[#112442]'
-                        }`}
-                    >
-                      {isMulti && (
-                        <span
-                          aria-hidden="true"
-                          className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold flex-shrink-0 mt-1 border transition-colors ${isSelected
-                            ? 'bg-[#0055B8] border-[#0055B8] text-white'
-                            : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-transparent'
-                            }`}
-                        >
-                          ✓
-                        </span>
-                      )}
-                      <span
-                        className={`w-7 h-7 ${isMulti ? 'rounded-md' : 'rounded-lg'} flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5 ${isSelected ? 'bg-[#0055B8] text-white shadow-sm' : 'bg-slate-100 dark:bg-[#152B4F] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-[#24436F]'
+              {/* Options List or Short Answer Input */}
+              {currentQType === 'short_answer' ? (
+                <div className="space-y-2">
+                  <label className="label text-xs text-slate-600 dark:text-slate-300">
+                    {tr('Nhập câu trả lời của bạn:', 'Type your answer:')}
+                  </label>
+                  <input
+                    type="text"
+                    value={chosenOption || ''}
+                    onChange={(e) => handleTextAnswerChange(currentQuestion.id, e.target.value)}
+                    disabled={submitting}
+                    maxLength={500}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={tr('Nhập từ khóa, số hoặc cụm từ đáp án tại đây...', 'Enter keyword, number, or short phrase here...')}
+                    className={`input font-mono select-text ${optionFontClass} py-3.5 px-4 border-2 border-slate-300 dark:border-[#24436F] focus:border-[#0077C8] dark:focus:border-[#36B3FF]`}
+                  />
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                    <span>{tr('Tự động đồng bộ với máy chủ khi bạn nhập xong.', 'Automatically synced with the server as you type.')}</span>
+                    <span className="tabular-nums">{(chosenOption || '').length}/500</span>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {shuffledOptions.map((opt) => {
+                    const isSelected = isOptionSelected(chosenOption, opt.originalKey);
+                    const isMulti = currentQType === 'multiple';
+                    return (
+                      <button
+                        key={opt.originalKey}
+                        type="button"
+                        onClick={() => handleSelectAnswer(currentQuestion.id, opt.originalKey, currentQType)}
+                        disabled={submitting}
+                        aria-pressed={isSelected}
+                        className={`w-full flex items-start gap-3 p-4 rounded-xl border text-left transition-all ${optionFontClass} ${isSelected
+                          ? 'border-[#0077C8] dark:border-[#36B3FF] bg-[#EBF5FF] dark:bg-[#0F2A52] text-[#002B5C] dark:text-sky-100 font-semibold shadow-sm'
+                          : 'border-slate-200 dark:border-[#1E3557] bg-white dark:bg-[#0D1B33] text-slate-700 dark:text-slate-200 hover:border-[#7CC9FF] dark:hover:border-[#009FE3] hover:bg-[#F7FBFF] dark:hover:bg-[#112442]'
                           }`}
                       >
-                        {opt.displayLabel}
-                      </span>
-                      <span className="flex-1 leading-snug">
-                        <RichQuestionText text={currentQuestion[opt.field]} inline />
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                        {isMulti && (
+                          <span
+                            aria-hidden="true"
+                            className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold flex-shrink-0 mt-1 border transition-colors ${isSelected
+                              ? 'bg-[#0055B8] border-[#0055B8] text-white'
+                              : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-transparent'
+                              }`}
+                          >
+                            ✓
+                          </span>
+                        )}
+                        <span
+                          className={`w-7 h-7 ${isMulti ? 'rounded-md' : 'rounded-lg'} flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5 ${isSelected ? 'bg-[#0055B8] text-white shadow-sm' : 'bg-slate-100 dark:bg-[#152B4F] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-[#24436F]'
+                            }`}
+                        >
+                          {opt.displayLabel}
+                        </span>
+                        <span className="flex-1 leading-snug">
+                          <RichQuestionText text={currentQuestion[opt.field]} inline />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Question Navigation Controls */}
               <div className="flex items-center justify-between pt-6 mt-6 border-t border-slate-100 dark:border-slate-800">
@@ -1698,9 +1794,11 @@ export default function ExamTakingPage() {
                 </button>
 
                 <div className="text-xs text-slate-500 dark:text-slate-400 hidden sm:flex flex-col items-center">
-                  {chosenOption ? (
-                    <span className="text-emerald-700 dark:text-emerald-400 font-medium">
-                      {tr('Đã lưu phương án:', 'Selected option:')} {selectedDisplayLabel || chosenOption}
+                  {String(chosenOption || '').trim() ? (
+                    <span className="text-emerald-700 dark:text-emerald-400 font-medium truncate max-w-[260px]">
+                      {currentQType === 'short_answer'
+                        ? `${tr('Đã nhập:', 'Entered:')} ${String(chosenOption).trim()}`
+                        : `${tr('Đã lưu phương án:', 'Selected option:')} ${selectedDisplayLabel || chosenOption}`}
                     </span>
                   ) : (
                     <span className="text-slate-400 dark:text-slate-500">{tr('Chưa chọn đáp án', 'Not answered yet')}</span>
@@ -1761,7 +1859,7 @@ export default function ExamTakingPage() {
               {/* Question Buttons Grid */}
               <div className="grid grid-cols-5 gap-2 mb-5">
                 {questions.map((q, idx) => {
-                  const isAnswered = !!answers[q.id];
+                  const isAnswered = String(answers[q.id] || '').trim() !== '';
                   const isQFlagged = !!flagged[q.id];
                   const isCurrent = idx === currentIndex;
 

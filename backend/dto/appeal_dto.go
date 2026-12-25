@@ -74,7 +74,10 @@ type StudentHistoryExamSummary struct {
 type StudentHistoryAnswerDetail struct {
 	QuestionID    uint     `json:"question_id"`
 	SortOrder     int      `json:"sort_order"`
+	Difficulty    string   `json:"difficulty,omitempty"`
 	QuestionType  string   `json:"question_type"`
+	GroupKey      string   `json:"group_key,omitempty"`
+	PassageText   string   `json:"passage_text,omitempty"`
 	Prompt        string   `json:"prompt"`
 	OptionA       string   `json:"option_a"`
 	OptionB       string   `json:"option_b"`
@@ -119,7 +122,10 @@ type TeacherAppealSubmissionSummary struct {
 type TeacherAppealAnswerDetail struct {
 	QuestionID    uint    `json:"question_id"`
 	SortOrder     int     `json:"sort_order"`
+	Difficulty    string  `json:"difficulty,omitempty"`
 	QuestionType  string  `json:"question_type"`
+	GroupKey      string  `json:"group_key,omitempty"`
+	PassageText   string  `json:"passage_text,omitempty"`
 	Prompt        string  `json:"prompt"`
 	OptionA       string  `json:"option_a"`
 	OptionB       string  `json:"option_b"`
@@ -129,6 +135,7 @@ type TeacherAppealAnswerDetail struct {
 	CorrectOption string  `json:"correct_option"`
 	IsCorrect     bool    `json:"is_correct"`
 	Points        float64 `json:"points"`
+	PointsAwarded float64 `json:"points_awarded"`
 	Explanation   string  `json:"explanation,omitempty"`
 	MediaURL      string  `json:"media_url,omitempty"`
 	MediaType     string  `json:"media_type,omitempty"`

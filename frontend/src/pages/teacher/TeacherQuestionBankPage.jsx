@@ -21,6 +21,7 @@ import {
   getVisibleOptionLabels,
   isOptionSelected,
   normalizeQuestionType,
+  parseShortAnswerCandidates,
   toggleChoiceValue,
   formatQuestionsAsJSON,
 } from '../../utils/questionParser';
@@ -29,6 +30,8 @@ const EMPTY_ITEM = {
   category: '',
   difficulty: 'medium',
   question_type: 'single',
+  group_key: '',
+  passage_text: '',
   prompt: '',
   option_a: '',
   option_b: '',
@@ -52,6 +55,8 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
           category: item.category || '',
           difficulty: item.difficulty || 'medium',
           question_type: normalizeQuestionType(item.question_type),
+          group_key: item.group_key || '',
+          passage_text: item.passage_text || '',
           prompt: item.prompt || '',
           option_a: item.option_a || '',
           option_b: item.option_b || '',
@@ -73,7 +78,15 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
   const handleTypeChange = (nextType) => {
     setForm((prev) => {
       const next = { ...prev, question_type: nextType };
-      if (nextType === 'true_false') {
+      if (nextType === 'short_answer') {
+        next.option_a = '';
+        next.option_b = '';
+        next.option_c = '';
+        next.option_d = '';
+        if (/^[A-D](?:,[A-D])*$/i.test(String(prev.correct_option || '').trim())) {
+          next.correct_option = '';
+        }
+      } else if (nextType === 'true_false') {
         if (!prev.option_a.trim()) next.option_a = tr('Đúng', 'True');
         if (!prev.option_b.trim()) next.option_b = tr('Sai', 'False');
         next.option_c = '';
@@ -83,6 +96,11 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
       } else if (nextType === 'single') {
         const first = prev.correct_option?.split(',')[0]?.trim();
         next.correct_option = ['A', 'B', 'C', 'D'].includes(first) ? first : 'A';
+      } else if (nextType === 'multiple') {
+        const first = prev.correct_option?.split(',')[0]?.trim();
+        if (!['A', 'B', 'C', 'D'].includes(first)) {
+          next.correct_option = 'A';
+        }
       }
       return next;
     });
@@ -96,11 +114,12 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
   };
 
   const visibleOpts = getVisibleOptionLabels(form.question_type);
+  const isShortAnswer = form.question_type === 'short_answer';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.correct_option) {
-      setError(tr('Vui lòng chọn ít nhất một đáp án đúng.', 'Please select at least one correct answer.'));
+    if (!String(form.correct_option || '').trim()) {
+      setError(tr('Vui lòng nhập hoặc chọn ít nhất một đáp án đúng.', 'Please enter or select at least one correct answer.'));
       return;
     }
     setError('');
@@ -108,6 +127,9 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
       await onSave({
         ...form,
         category: form.category.trim(),
+        group_key: String(form.group_key || '').trim(),
+        passage_text: String(form.passage_text || '').trim(),
+        correct_option: String(form.correct_option || '').trim(),
         explanation: form.explanation.trim(),
         points: parseFloat(form.points) || 1,
         is_shared: Boolean(form.is_shared),
@@ -174,6 +196,32 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
             </div>
           </div>
 
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2">
+            <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              {tr('Bài đọc hiểu / Ngữ cảnh chung (tùy chọn — dùng cho câu chùm)', 'Shared Reading Passage / Group (optional)')}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <input
+                  value={form.group_key}
+                  onChange={set('group_key')}
+                  className="input text-xs font-mono"
+                  maxLength={64}
+                  placeholder={tr('Mã nhóm (VD: PASSAGE-1)', 'Group Key (e.g. PASSAGE-1)')}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <textarea
+                  value={form.passage_text}
+                  onChange={set('passage_text')}
+                  rows={2}
+                  className="input text-xs resize-y"
+                  placeholder={tr('Đoạn văn hoặc tình huống dùng chung (để trống nếu là câu đơn)...', 'Shared passage or scenario text (leave empty for standalone)...')}
+                />
+              </div>
+            </div>
+          </div>
+
           <div>
             <label className="label">{tr('Nội dung câu hỏi *', 'Question Prompt *')}</label>
             <textarea
@@ -195,57 +243,74 @@ function BankItemModal({ item = null, categories = [], onSave, onClose, saving }
             disabled={saving}
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {visibleOpts.map((opt) => {
-              const key = `option_${opt.toLowerCase()}`;
-              return (
-                <div key={opt}>
-                  <label className="label">{tr(`Đáp án ${opt} *`, `Option ${opt} *`)}</label>
-                  <input
-                    value={form[key]}
-                    onChange={set(key)}
-                    className="input"
-                    placeholder={tr(`Nội dung đáp án ${opt}`, `Option ${opt} text`)}
-                    required
-                  />
-                </div>
-              );
-            })}
-          </div>
+          {!isShortAnswer && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {visibleOpts.map((opt) => {
+                const key = `option_${opt.toLowerCase()}`;
+                return (
+                  <div key={opt}>
+                    <label className="label">{tr(`Đáp án ${opt} *`, `Option ${opt} *`)}</label>
+                    <input
+                      value={form[key]}
+                      onChange={set(key)}
+                      className="input"
+                      placeholder={tr(`Nội dung đáp án ${opt}`, `Option ${opt} text`)}
+                      required
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
             <div>
               <label className="label">
-                {form.question_type === 'multiple'
-                  ? tr('Các đáp án đúng * (chọn 1 hoặc nhiều)', 'Correct Answers * (select 1+)')
-                  : tr('Đáp án đúng *', 'Correct Answer *')}
+                {isShortAnswer
+                  ? tr('Đáp án chấp nhận * (ngăn cách bằng |)', 'Accepted Answers * (separate with |)')
+                  : form.question_type === 'multiple'
+                    ? tr('Các đáp án đúng * (chọn 1 hoặc nhiều)', 'Correct Answers * (select 1+)')
+                    : tr('Đáp án đúng *', 'Correct Answer *')}
               </label>
-              <div className="flex gap-2">
-                {visibleOpts.map((opt) => {
-                  const selected = isOptionSelected(form.correct_option, opt);
-                  return (
-                    <button
-                      key={opt}
-                      type="button"
-                      onClick={() => handleToggleCorrect(opt)}
-                      className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded-lg border text-sm font-semibold transition-all ${
-                        selected
-                          ? 'border-[#0055B8] bg-[#EBF5FF] text-[#0055B8] dark:bg-[#0055B8]/30 dark:text-[#56C8FF] dark:border-[#36B3FF]'
-                          : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400'
-                      }`}
-                    >
-                      {form.question_type === 'multiple' && (
-                        <span className="text-xs">{selected ? '☑' : '☐'}</span>
-                      )}
-                      {opt}
-                    </button>
-                  );
-                })}
-              </div>
-              {form.question_type === 'multiple' && (
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                  {tr('Chấm đúng tuyệt đối (All-or-Nothing): sinh viên phải chọn đủ và đúng tất cả đáp án.', 'All-or-Nothing grading: students must select the exact set of answers.')}
-                </p>
+              {isShortAnswer ? (
+                <input
+                  value={form.correct_option}
+                  onChange={set('correct_option')}
+                  className="input font-mono text-sm"
+                  maxLength={500}
+                  placeholder={tr('VD: TRUNCATE | TRUNCATE TABLE', 'e.g. TRUNCATE | TRUNCATE TABLE')}
+                  required
+                />
+              ) : (
+                <>
+                  <div className="flex gap-2">
+                    {visibleOpts.map((opt) => {
+                      const selected = isOptionSelected(form.correct_option, opt);
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => handleToggleCorrect(opt)}
+                          className={`flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded-lg border text-sm font-semibold transition-all ${
+                            selected
+                              ? 'border-[#0055B8] bg-[#EBF5FF] text-[#0055B8] dark:bg-[#0055B8]/30 dark:text-[#56C8FF] dark:border-[#36B3FF]'
+                              : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400'
+                          }`}
+                        >
+                          {form.question_type === 'multiple' && (
+                            <span className="text-xs">{selected ? '☑' : '☐'}</span>
+                          )}
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {form.question_type === 'multiple' && (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                      {tr('Chấm đúng tuyệt đối (All-or-Nothing) hoặc từng phần tùy cài đặt đề thi.', 'Supports All-or-Nothing or Partial Credit depending on exam setting.')}
+                    </p>
+                  )}
+                </>
               )}
             </div>
             <div>
@@ -517,6 +582,11 @@ function BankQuestionCard({ item, index, checked, isDepartmentView, togglingShar
             <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${getQuestionTypeMeta(item.question_type, lang).badgeClass}`}>
               {getQuestionTypeMeta(item.question_type, lang).label}
             </span>
+            {item.group_key && (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold font-mono bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800">
+                {item.group_key}
+              </span>
+            )}
             {isDepartmentView && item.owner_name && (
               <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 text-teal-700 border border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800">
                 {tr(`GV: ${item.owner_name}`, `By: ${item.owner_name}`)}
@@ -532,6 +602,15 @@ function BankQuestionCard({ item, index, checked, isDepartmentView, togglingShar
             </span>
           </div>
 
+          {item.passage_text && (
+            <div className="mb-3 rounded-lg border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/60 dark:bg-indigo-950/30 p-2.5 text-xs text-slate-700 dark:text-slate-200">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-0.5">
+                {tr('Đoạn văn chung', 'Shared Passage')}
+              </div>
+              <RichQuestionText text={item.passage_text} />
+            </div>
+          )}
+
           <div className="font-semibold text-slate-900 dark:text-slate-100 mb-3 leading-relaxed">
             <RichQuestionText text={item.prompt} />
           </div>
@@ -542,37 +621,50 @@ function BankQuestionCard({ item, index, checked, isDepartmentView, togglingShar
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {getVisibleOptionLabels(item).map((opt) => {
-              const isCorrect = isOptionSelected(item.correct_option, opt);
-              return (
-                <div
-                  key={opt}
-                  className={`flex items-start gap-2.5 px-3 py-2.5 rounded-xl border text-xs sm:text-sm transition-colors ${
-                    isCorrect
-                      ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950 font-semibold dark:bg-emerald-950/40 dark:border-emerald-700/80 dark:text-emerald-200'
-                      : 'bg-slate-50/80 border-slate-200/80 text-slate-700 dark:bg-[#0F1E36] dark:border-[#1E3354] dark:text-slate-300'
-                  }`}
-                >
-                  <span
-                    className={`w-5 h-5 mt-0.5 rounded-md flex items-center justify-center text-[11px] font-bold flex-shrink-0 ${
-                      isCorrect ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-200/90 dark:bg-[#1B3154] text-slate-700 dark:text-slate-200'
+          {item.question_type === 'short_answer' ? (
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 rounded-xl bg-teal-50/80 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 text-xs">
+              <span className="font-semibold text-teal-800 dark:text-teal-300">
+                {tr('Đáp án chấp nhận:', 'Accepted:')}
+              </span>
+              {parseShortAnswerCandidates(item.correct_option).map((ans) => (
+                <span key={ans} className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 font-mono font-bold text-teal-800 dark:text-teal-200">
+                  {ans}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {getVisibleOptionLabels(item).map((opt) => {
+                const isCorrect = isOptionSelected(item.correct_option, opt);
+                return (
+                  <div
+                    key={opt}
+                    className={`flex items-start gap-2.5 px-3 py-2.5 rounded-xl border text-xs sm:text-sm transition-colors ${
+                      isCorrect
+                        ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950 font-semibold dark:bg-emerald-950/40 dark:border-emerald-700/80 dark:text-emerald-200'
+                        : 'bg-slate-50/80 border-slate-200/80 text-slate-700 dark:bg-[#0F1E36] dark:border-[#1E3354] dark:text-slate-300'
                     }`}
                   >
-                    {opt}
-                  </span>
-                  <div className="flex-1 min-w-0 leading-snug break-words">
-                    <span>{item[`option_${opt.toLowerCase()}`]}</span>
-                    {isCorrect && (
-                      <span className="inline-flex items-center gap-1 ml-2 align-middle px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/25 dark:text-emerald-300 whitespace-nowrap">
-                        {tr('✓ Đáp án đúng', '✓ Correct answer')}
-                      </span>
-                    )}
+                    <span
+                      className={`w-5 h-5 mt-0.5 rounded-md flex items-center justify-center text-[11px] font-bold flex-shrink-0 ${
+                        isCorrect ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-200/90 dark:bg-[#1B3154] text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      {opt}
+                    </span>
+                    <div className="flex-1 min-w-0 leading-snug break-words">
+                      <span>{item[`option_${opt.toLowerCase()}`]}</span>
+                      {isCorrect && (
+                        <span className="inline-flex items-center gap-1 ml-2 align-middle px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/25 dark:text-emerald-300 whitespace-nowrap">
+                          {tr('✓ Đáp án đúng', '✓ Correct answer')}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
           {item.explanation && (
             <div className="mt-2.5 px-3 py-2 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-xs text-amber-900 dark:text-amber-200">
               <strong>{tr('Giải thích:', 'Explanation:')}</strong> {item.explanation}

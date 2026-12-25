@@ -28,6 +28,19 @@ export function normalizeQuestionType(raw) {
   ) {
     return 'true_false';
   }
+  if (
+    s === 'short_answer' ||
+    s === 'short' ||
+    s === 'fill_in_blank' ||
+    s === 'điền ngắn' ||
+    s === 'dien ngan' ||
+    s === 'điền đáp án' ||
+    s === 'dien dap an' ||
+    s === 'trả lời ngắn' ||
+    s === 'tra loi ngan'
+  ) {
+    return 'short_answer';
+  }
   return 'single';
 }
 
@@ -37,18 +50,28 @@ export function getQuestionTypeOptions(lang = 'vi') {
       { value: 'single', label: 'Single Choice (1 answer)' },
       { value: 'multiple', label: 'Multiple Choice (1+ answers)' },
       { value: 'true_false', label: 'True / False' },
+      { value: 'short_answer', label: 'Short Answer (auto-graded)' },
     ];
   }
   return [
     { value: 'single', label: 'Trắc nghiệm 1 đáp án' },
     { value: 'multiple', label: 'Chọn nhiều đáp án' },
     { value: 'true_false', label: 'Đúng / Sai' },
+    { value: 'short_answer', label: 'Điền đáp án ngắn' },
   ];
 }
 
 export function getQuestionTypeMeta(rawType, lang = 'vi') {
   const isEn = lang === 'en';
   const type = normalizeQuestionType(rawType);
+  if (type === 'short_answer') {
+    return {
+      value: 'short_answer',
+      label: isEn ? 'Short answer' : 'Điền ngắn',
+      shortLabel: isEn ? 'Short' : 'Điền ĐA',
+      badgeClass: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800',
+    };
+  }
   if (type === 'multiple') {
     return {
       value: 'multiple',
@@ -78,7 +101,15 @@ export function getVisibleOptionLabels(questionOrType) {
     typeof questionOrType === 'string'
       ? normalizeQuestionType(questionOrType)
       : normalizeQuestionType(questionOrType?.question_type);
+  if (qType === 'short_answer') return [];
   return qType === 'true_false' ? TRUE_FALSE_LABELS : OPTION_LABELS;
+}
+
+export function parseShortAnswerCandidates(raw) {
+  return String(raw || '')
+    .split('|')
+    .map((s) => s.trim().replace(/\s+/g, ' '))
+    .filter(Boolean);
 }
 
 export function parseChoiceList(raw) {
@@ -201,18 +232,27 @@ function parseSingleTextBlock(block, index, defaultCategory, defaultDifficulty, 
   let option_c = '';
   let option_d = '';
   let correct_option = '';
+  let raw_correct = '';
   let explanation = '';
   let media_url = '';
   let media_type = '';
   let points = 1;
   let category = defaultCategory;
   let difficulty = defaultDifficulty;
+  let group_key = '';
+  let passage_text = '';
   let lastField = '';
 
   for (const line of lines) {
     if (/^(?:Câu(?:\s*\d+)?[:.]|Question(?:\s*\d+)?[:.]|Prompt[:.]?)\s*(.*)/i.test(line)) {
       prompt = line.replace(/^(?:Câu(?:\s*\d+)?[:.]|Question(?:\s*\d+)?[:.]|Prompt[:.]?)\s*/i, '').trim();
       lastField = 'prompt';
+    } else if (/^(?:Nhóm|Mã nhóm|Group(?:\s*key)?)[:.]?\s*(.*)/i.test(line)) {
+      group_key = line.replace(/^(?:Nhóm|Mã nhóm|Group(?:\s*key)?)[:.]?\s*/i, '').trim();
+      lastField = '';
+    } else if (/^(?:Đoạn văn|Bài đọc|Ngữ cảnh|Passage(?:\s*text)?)[:.]?\s*(.*)/i.test(line)) {
+      passage_text = line.replace(/^(?:Đoạn văn|Bài đọc|Ngữ cảnh|Passage(?:\s*text)?)[:.]?\s*/i, '').trim();
+      lastField = 'passage_text';
     } else if (/^[A][.:)]\s*(.*)/i.test(line)) {
       option_a = line.replace(/^[A][.:)]\s*/i, '').trim();
       lastField = 'option_a';
@@ -225,9 +265,14 @@ function parseSingleTextBlock(block, index, defaultCategory, defaultDifficulty, 
     } else if (/^[D][.:)]\s*(.*)/i.test(line)) {
       option_d = line.replace(/^[D][.:)]\s*/i, '').trim();
       lastField = 'option_d';
-    } else if (/^(?:Đáp án|Correct|Answer)[:.]?\s*([A-D](?:[\s,;]+[A-D])*)\s*$/i.test(line)) {
-      const match = line.match(/^(?:Đáp án|Correct|Answer)[:.]?\s*([A-D](?:[\s,;]+[A-D])*)\s*$/i);
-      if (match) correct_option = parseChoiceList(match[1]).join(',');
+    } else if (/^(?:Đáp án|Correct|Answer)[:.]?\s*(.+)$/i.test(line)) {
+      const val = line.replace(/^(?:Đáp án|Correct|Answer)[:.]?\s*/i, '').trim();
+      raw_correct = val;
+      if (/^[A-D](?:[\s,;]+[A-D])*$/i.test(val)) {
+        correct_option = parseChoiceList(val).join(',');
+      } else {
+        correct_option = '';
+      }
       lastField = '';
     } else if (/^(?:Loại|Type)[:.]?\s*(.*)/i.test(line)) {
       const rawType = line.replace(/^(?:Loại|Type)[:.]?\s*/i, '').trim();
@@ -255,6 +300,8 @@ function parseSingleTextBlock(block, index, defaultCategory, defaultDifficulty, 
       const rawDiff = line.replace(/^(?:Độ khó|Difficulty)[:.]?\s*/i, '').trim();
       difficulty = normalizeDifficultyInput(rawDiff, defaultDifficulty);
       lastField = '';
+    } else if (lastField === 'passage_text') {
+      passage_text = passage_text ? `${passage_text}\n${line}` : line;
     } else if (lastField === 'explanation') {
       explanation = `${explanation} ${line}`.trim();
     } else if (lastField === 'prompt' || !prompt) {
@@ -273,7 +320,9 @@ function parseSingleTextBlock(block, index, defaultCategory, defaultDifficulty, 
 
   const chosenList = parseChoiceList(correct_option);
   if (!question_type) {
-    if (chosenList.length > 1) {
+    if (!option_a && !option_b && !option_c && !option_d && raw_correct) {
+      question_type = 'short_answer';
+    } else if (chosenList.length > 1) {
       question_type = 'multiple';
     } else if (!option_c && !option_d && option_a && option_b) {
       question_type = 'true_false';
@@ -286,6 +335,41 @@ function parseSingleTextBlock(block, index, defaultCategory, defaultDifficulty, 
     if (!option_b) option_b = isEn ? 'False' : 'Sai';
     option_c = '';
     option_d = '';
+  }
+
+  if (question_type === 'short_answer') {
+    const accepted = parseShortAnswerCandidates(raw_correct);
+    if (!prompt || accepted.length === 0) {
+      return {
+        index: index + 1,
+        ok: false,
+        error: isEn
+          ? `Short-answer question #${index + 1} requires a prompt and an "Answer:" value (use | for alternatives).`
+          : `Câu điền ngắn số ${index + 1} cần nội dung câu hỏi và dòng "Đáp án:" (dùng | nếu có nhiều đáp án đúng).`,
+        raw: block,
+      };
+    }
+    return {
+      index: index + 1,
+      ok: true,
+      question: {
+        question_type: 'short_answer',
+        prompt,
+        option_a: '',
+        option_b: '',
+        option_c: '',
+        option_d: '',
+        correct_option: accepted.join(' | '),
+        explanation,
+        ...(media_url ? { media_url, media_type } : {}),
+        points: points > 0 ? points : 1,
+        category,
+        difficulty,
+        ...(group_key ? { group_key } : {}),
+        ...(passage_text ? { passage_text } : {}),
+      },
+      raw: block,
+    };
   }
 
   const missingParts = [];
@@ -339,6 +423,8 @@ function parseSingleTextBlock(block, index, defaultCategory, defaultDifficulty, 
       points: points > 0 ? points : 1,
       category,
       difficulty,
+      ...(group_key ? { group_key } : {}),
+      ...(passage_text ? { passage_text } : {}),
     },
     raw: block,
   };
@@ -386,11 +472,52 @@ export function previewBulkQuestionsText(text, defaults = {}, lang = defaults?.l
       const chosenList = parseChoiceList(item?.correct_option);
       const qType = item?.question_type
         ? normalizeQuestionType(item.question_type)
-        : chosenList.length > 1
-          ? 'multiple'
-          : !item?.option_c && !item?.option_d && item?.option_a && item?.option_b
-            ? 'true_false'
-            : 'single';
+        : !item?.option_a && !item?.option_b && String(item?.correct_option || '').trim()
+          ? 'short_answer'
+          : chosenList.length > 1
+            ? 'multiple'
+            : !item?.option_c && !item?.option_d && item?.option_a && item?.option_b
+              ? 'true_false'
+              : 'single';
+      const groupKey = String(item?.group_key || '').trim();
+      const passageText = String(item?.passage_text || '').trim();
+
+      if (qType === 'short_answer') {
+        const accepted = parseShortAnswerCandidates(item?.correct_option);
+        if (!item?.prompt || accepted.length === 0) {
+          return {
+            index: idx + 1,
+            ok: false,
+            error: isEn
+              ? `JSON short-answer question #${idx + 1} requires a prompt and correct_option.`
+              : `Câu điền ngắn JSON số ${idx + 1} thiếu nội dung hoặc correct_option.`,
+            raw: JSON.stringify(item),
+          };
+        }
+        return {
+          index: idx + 1,
+          ok: true,
+          question: {
+            question_type: 'short_answer',
+            prompt: String(item.prompt).trim(),
+            option_a: '',
+            option_b: '',
+            option_c: '',
+            option_d: '',
+            correct_option: accepted.join(' | '),
+            explanation: String(item.explanation || '').trim(),
+            media_url: String(item.media_url || '').trim(),
+            media_type: String(item.media_type || '').trim(),
+            points: Number(item.points) > 0 ? Number(item.points) : 1,
+            category: String(item.category || defaultCategory).trim(),
+            difficulty: normalizeDifficultyInput(item.difficulty, defaultDifficulty),
+            ...(groupKey ? { group_key: groupKey } : {}),
+            ...(passageText ? { passage_text: passageText } : {}),
+          },
+          raw: JSON.stringify(item),
+        };
+      }
+
       const optA = String(item?.option_a || (qType === 'true_false' ? (isEn ? 'True' : 'Đúng') : '')).trim();
       const optB = String(item?.option_b || (qType === 'true_false' ? (isEn ? 'False' : 'Sai') : '')).trim();
       const optC = qType === 'true_false' ? '' : String(item?.option_c || '').trim();
@@ -437,6 +564,8 @@ export function previewBulkQuestionsText(text, defaults = {}, lang = defaults?.l
           points: Number(item.points) > 0 ? Number(item.points) : 1,
           category: String(item.category || defaultCategory).trim(),
           difficulty: normalizeDifficultyInput(item.difficulty, defaultDifficulty),
+          ...(groupKey ? { group_key: groupKey } : {}),
+          ...(passageText ? { passage_text: passageText } : {}),
         },
         raw: JSON.stringify(item),
       };
@@ -465,20 +594,27 @@ export function previewBulkQuestionsText(text, defaults = {}, lang = defaults?.l
 }
 
 export function formatQuestionsAsJSON(questions) {
-  const clean = (questions || []).map((q) => ({
-    question_type: normalizeQuestionType(q.question_type),
-    prompt: q.prompt,
-    option_a: q.option_a,
-    option_b: q.option_b,
-    ...(normalizeQuestionType(q.question_type) !== 'true_false'
-      ? { option_c: q.option_c, option_d: q.option_d }
-      : {}),
-    correct_option: q.correct_option,
-    points: Number(q.points) || 1,
-    ...(q.explanation ? { explanation: q.explanation } : {}),
-    ...(q.media_url ? { media_url: q.media_url, media_type: q.media_type } : {}),
-    ...(q.category ? { category: q.category } : {}),
-    ...(q.difficulty ? { difficulty: q.difficulty } : {}),
-  }));
+  const clean = (questions || []).map((q) => {
+    const qType = normalizeQuestionType(q.question_type);
+    return {
+      question_type: qType,
+      prompt: q.prompt,
+      ...(qType === 'short_answer'
+        ? {}
+        : {
+            option_a: q.option_a,
+            option_b: q.option_b,
+            ...(qType !== 'true_false' ? { option_c: q.option_c, option_d: q.option_d } : {}),
+          }),
+      correct_option: q.correct_option,
+      points: Number(q.points) || 1,
+      ...(q.explanation ? { explanation: q.explanation } : {}),
+      ...(q.media_url ? { media_url: q.media_url, media_type: q.media_type } : {}),
+      ...(q.category ? { category: q.category } : {}),
+      ...(q.difficulty ? { difficulty: q.difficulty } : {}),
+      ...(q.group_key ? { group_key: q.group_key } : {}),
+      ...(q.passage_text ? { passage_text: q.passage_text } : {}),
+    };
+  });
   return JSON.stringify(clean, null, 2);
 }

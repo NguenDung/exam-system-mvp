@@ -8,6 +8,7 @@ import {
   getQuestionTypeMeta,
   getVisibleOptionLabels,
   isOptionSelected,
+  parseShortAnswerCandidates,
   previewBulkQuestionsText,
 } from '../utils/questionParser';
 
@@ -64,7 +65,17 @@ C. 4 nốt (hợp âm C-E-G-C)
 D. 6 nốt
 Đáp án: C
 Giải thích: Đoạn âm thanh mẫu phát tuần tự 4 nốt hợp âm Đô trưởng (C5 - E5 - G5 - C6).
-Điểm: 1`;
+Điểm: 1
+
+---
+
+Nhóm: RAG-DOC-1
+Đoạn văn: Hệ thống tìm kiếm hybrid tách tài liệu PDF thành các đoạn 512 tokens và lưu vector trên PostgreSQL pgvector (HNSW).
+Câu: [Điền ngắn] Chỉ mục vector được sử dụng trong đoạn văn trên tên viết tắt là gì?
+Loại: short_answer
+Đáp án: HNSW | Hierarchical Navigable Small World
+Giải thích: Hỗ trợ khớp không phân biệt hoa thường giữa các đáp án phân tách bằng dấu |.
+Điểm: 1.5`;
 
 const EXAM_SAMPLE_EN = `Question: What is the default port for HTTPS?
 A. 21
@@ -119,7 +130,17 @@ C. 4 notes (C-E-G-C arpeggio)
 D. 6 notes
 Answer: C
 Explanation: The sample audio plays a 4-note C major ascending chime (C5-E5-G5-C6).
-Points: 1`;
+Points: 1
+
+---
+
+Group: RAG-DOC-1
+Passage: Our hybrid retrieval pipeline splits PDF files into 512-token chunks and indexes embeddings in PostgreSQL pgvector (HNSW).
+Question: [Short Answer] Which vector index type is used in the passage above?
+Type: short_answer
+Answer: HNSW | Hierarchical Navigable Small World
+Explanation: Accepts any candidate separated by | (case- and extra-space-insensitive).
+Points: 1.5`;
 
 const BANK_SAMPLE_VI = `Câu: Cổng mặc định của giao thức SSH là bao nhiêu?
 A. 21
@@ -184,7 +205,17 @@ D. Không có tín hiệu âm thanh
 Giải thích: Tệp WAV mẫu phát chuỗi 4 nốt hợp âm Đô trưởng tăng dần để kiểm thử trình phát Listening.
 Điểm: 2
 Chủ đề: Mạng máy tính
-Độ khó: Khó`;
+Độ khó: Khó
+
+---
+
+Câu: [Điền ngắn] Từ khóa SQL dùng để sắp xếp kết quả theo thứ tự giảm dần là gì?
+Loại: short_answer
+Đáp án: DESC | DESCENDING
+Giải thích: ORDER BY column DESC sắp xếp kết quả từ lớn đến nhỏ, không phân biệt hoa thường.
+Điểm: 1.5
+Chủ đề: Cơ sở dữ liệu
+Độ khó: Dễ`;
 
 const BANK_SAMPLE_EN = `Question: What is the default port for the SSH protocol?
 A. 21
@@ -249,7 +280,17 @@ Answer: B
 Explanation: The sample WAV plays a 4-note ascending C major chime to verify Listening audio playback.
 Points: 2
 Category: Computer Networks
-Difficulty: Hard`;
+Difficulty: Hard
+
+---
+
+Question: [Short Answer] Which SQL keyword sorts results in descending order?
+Type: short_answer
+Answer: DESC | DESCENDING
+Explanation: ORDER BY column DESC sorts rows from highest to lowest.
+Points: 1.5
+Category: Databases
+Difficulty: Easy`;
 
 export default function BulkQuestionImportModal({
   title,
@@ -582,29 +623,60 @@ export default function BulkQuestionImportModal({
                           </div>
                         </div>
 
+                        {(q.group_key || q.passage_text) && (
+                          <div className="pl-7">
+                            <div className="rounded-lg border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/30 px-2.5 py-1.5 text-[11px] text-indigo-900 dark:text-indigo-200 space-y-0.5">
+                              {q.group_key && (
+                                <div className="font-mono font-bold text-[10px] uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
+                                  {tr('Nhóm bài đọc:', 'Passage group:')} {q.group_key}
+                                </div>
+                              )}
+                              {q.passage_text && (
+                                <p className="line-clamp-2 text-slate-700 dark:text-slate-300">{q.passage_text}</p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
                         {q.media_url && (
                           <div className="pl-7">
                             <QuestionMediaView mediaUrl={q.media_url} mediaType={q.media_type} compact />
                           </div>
                         )}
 
-                        <div className="grid grid-cols-2 gap-1.5 pl-7">
-                          {getVisibleOptionLabels(q).map((opt) => {
-                            const isCorrect = isOptionSelected(q.correct_option, opt);
-                            return (
-                              <div
-                                key={opt}
-                                className={`px-2 py-1 rounded text-[11px] truncate border ${
-                                  isCorrect
-                                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200'
-                                    : 'bg-slate-50 border-slate-200/80 text-slate-600 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-300'
-                                }`}
+                        {q.question_type === 'short_answer' ? (
+                          <div className="pl-7 flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-medium text-teal-800 dark:text-teal-300">
+                              {tr('Đáp án chấp nhận:', 'Accepted:')}
+                            </span>
+                            {parseShortAnswerCandidates(q.correct_option).map((ans) => (
+                              <span
+                                key={ans}
+                                className="px-2 py-0.5 rounded bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 text-[11px] font-semibold text-teal-800 dark:text-teal-200 font-mono"
                               >
-                                <strong>{opt}.</strong> {q[`option_${opt.toLowerCase()}`]}
-                              </div>
-                            );
-                          })}
-                        </div>
+                                {ans}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 gap-1.5 pl-7">
+                            {getVisibleOptionLabels(q).map((opt) => {
+                              const isCorrect = isOptionSelected(q.correct_option, opt);
+                              return (
+                                <div
+                                  key={opt}
+                                  className={`px-2 py-1 rounded text-[11px] truncate border ${
+                                    isCorrect
+                                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200'
+                                      : 'bg-slate-50 border-slate-200/80 text-slate-600 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-300'
+                                  }`}
+                                >
+                                  <strong>{opt}.</strong> {q[`option_${opt.toLowerCase()}`]}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                         {q.explanation && (
                           <div className="pl-7 text-[11px] text-amber-800 dark:text-amber-300">
                             <strong>{tr('Giải thích:', 'Explanation:')}</strong> {q.explanation}

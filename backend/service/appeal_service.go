@@ -87,7 +87,7 @@ func (s *appealService) GetHistoryDetail(ctx context.Context, submissionID, stud
 	if extErr != nil {
 		return nil, fmt.Errorf("failed to check active extended attempts: %w", extErr)
 	}
-	showCorrectAnswers := now.After(exam.EndTime) && !hasActiveExtended
+	showCorrectAnswers := (models.SafeExamMode(exam.ExamMode) == models.ExamModePractice) || (now.After(exam.EndTime) && !hasActiveExtended)
 	if !showCorrectAnswers {
 		for i := range answers {
 			answers[i].CorrectOption = nil

@@ -119,9 +119,13 @@ export default function CreateExamModal({
     access_password: '',
     shuffle_questions: initialSourceExam ? initialSourceExam.shuffle_questions !== false : true,
     shuffle_options: initialSourceExam ? Boolean(initialSourceExam.shuffle_options) : false,
+    partial_credit: initialSourceExam ? Boolean(initialSourceExam.partial_credit) : false,
     exam_mode: initialSourceExam?.exam_mode === 'practice' ? 'practice' : 'official',
     max_attempts: initialSourceExam?.exam_mode === 'practice' ? (initialSourceExam?.max_attempts ?? 0) : 1,
     dynamic_question_count: initialSourceExam?.dynamic_question_count || 0,
+    dynamic_easy_count: initialSourceExam?.dynamic_easy_count || 0,
+    dynamic_medium_count: initialSourceExam?.dynamic_medium_count || 0,
+    dynamic_hard_count: initialSourceExam?.dynamic_hard_count || 0,
     is_shared: false,
   });
   const [loading, setLoading] = useState(false);
@@ -178,9 +182,13 @@ export default function CreateExamModal({
         access_password: prev.access_password,
         shuffle_questions: prev.shuffle_questions,
         shuffle_options: prev.shuffle_options,
+        partial_credit: prev.partial_credit,
         exam_mode: prev.exam_mode,
         max_attempts: prev.max_attempts,
         dynamic_question_count: prev.dynamic_question_count,
+        dynamic_easy_count: prev.dynamic_easy_count,
+        dynamic_medium_count: prev.dynamic_medium_count,
+        dynamic_hard_count: prev.dynamic_hard_count,
         is_shared: prev.is_shared,
       }));
       autoFilledRef.current = null;
@@ -226,9 +234,13 @@ export default function CreateExamModal({
       access_password: prev.access_password,
       shuffle_questions: src.shuffle_questions !== false,
       shuffle_options: Boolean(src.shuffle_options),
+      partial_credit: Boolean(src.partial_credit),
       exam_mode: src.exam_mode === 'practice' ? 'practice' : 'official',
       max_attempts: src.exam_mode === 'practice' ? (src.max_attempts ?? 0) : 1,
       dynamic_question_count: src.dynamic_question_count || 0,
+      dynamic_easy_count: src.dynamic_easy_count || 0,
+      dynamic_medium_count: src.dynamic_medium_count || 0,
+      dynamic_hard_count: src.dynamic_hard_count || 0,
       is_shared: prev.is_shared,
     }));
     autoFilledRef.current = nextAuto;
@@ -289,9 +301,13 @@ export default function CreateExamModal({
             access_password: form.access_password.trim(),
             shuffle_questions: Boolean(form.shuffle_questions),
             shuffle_options: Boolean(form.shuffle_options),
+            partial_credit: Boolean(form.partial_credit),
             exam_mode: form.exam_mode,
             max_attempts: form.exam_mode === 'practice' ? Math.max(0, parseInt(form.max_attempts, 10) || 0) : 1,
             dynamic_question_count: Math.max(0, parseInt(form.dynamic_question_count, 10) || 0),
+            dynamic_easy_count: Math.max(0, parseInt(form.dynamic_easy_count, 10) || 0),
+            dynamic_medium_count: Math.max(0, parseInt(form.dynamic_medium_count, 10) || 0),
+            dynamic_hard_count: Math.max(0, parseInt(form.dynamic_hard_count, 10) || 0),
             is_shared: Boolean(form.is_shared),
           };
           const { data } = await teacherAPI.createExam(payload);
@@ -313,9 +329,13 @@ export default function CreateExamModal({
           access_password: form.access_password.trim(),
           shuffle_questions: Boolean(form.shuffle_questions),
           shuffle_options: Boolean(form.shuffle_options),
+          partial_credit: Boolean(form.partial_credit),
           exam_mode: form.exam_mode,
           max_attempts: form.exam_mode === 'practice' ? Math.max(0, parseInt(form.max_attempts, 10) || 0) : 1,
           dynamic_question_count: Math.max(0, parseInt(form.dynamic_question_count, 10) || 0),
+          dynamic_easy_count: Math.max(0, parseInt(form.dynamic_easy_count, 10) || 0),
+          dynamic_medium_count: Math.max(0, parseInt(form.dynamic_medium_count, 10) || 0),
+          dynamic_hard_count: Math.max(0, parseInt(form.dynamic_hard_count, 10) || 0),
           is_shared: Boolean(form.is_shared),
         };
         const { data } = await teacherAPI.cloneExam(parseInt(sourceExamId, 10), clonePayload);
@@ -331,9 +351,13 @@ export default function CreateExamModal({
           access_password: form.access_password.trim(),
           shuffle_questions: Boolean(form.shuffle_questions),
           shuffle_options: Boolean(form.shuffle_options),
+          partial_credit: Boolean(form.partial_credit),
           exam_mode: form.exam_mode,
           max_attempts: form.exam_mode === 'practice' ? Math.max(0, parseInt(form.max_attempts, 10) || 0) : 1,
           dynamic_question_count: Math.max(0, parseInt(form.dynamic_question_count, 10) || 0),
+          dynamic_easy_count: Math.max(0, parseInt(form.dynamic_easy_count, 10) || 0),
+          dynamic_medium_count: Math.max(0, parseInt(form.dynamic_medium_count, 10) || 0),
+          dynamic_hard_count: Math.max(0, parseInt(form.dynamic_hard_count, 10) || 0),
           is_shared: Boolean(form.is_shared),
         };
         const { data } = await teacherAPI.createExam(payload);
@@ -751,6 +775,35 @@ export default function CreateExamModal({
                 />
               </div>
             )}
+            <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                  {tr('Ma trận rút đề theo độ khó (tùy chọn · 0 = không chia độ khó)', 'Dynamic Difficulty Matrix (optional · 0 = ignore)')}
+                </span>
+                {(Number(form.dynamic_easy_count) || 0) + (Number(form.dynamic_medium_count) || 0) + (Number(form.dynamic_hard_count) || 0) > 0 && (
+                  <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300">
+                    {tr(
+                      `Tổng rút: ${(Number(form.dynamic_easy_count) || 0) + (Number(form.dynamic_medium_count) || 0) + (Number(form.dynamic_hard_count) || 0)} câu`,
+                      `Draws ${(Number(form.dynamic_easy_count) || 0) + (Number(form.dynamic_medium_count) || 0) + (Number(form.dynamic_hard_count) || 0)} Qs`
+                    )}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 block mb-1">{tr('Số câu Dễ', 'Easy Qs')}</label>
+                  <input name="dynamic_easy_count" type="number" min="0" max="200" value={form.dynamic_easy_count} onChange={handleChange} className="input text-xs" />
+                </div>
+                <div>
+                  <label className="text-[11px] font-medium text-amber-700 dark:text-amber-300 block mb-1">{tr('Số câu TB', 'Medium Qs')}</label>
+                  <input name="dynamic_medium_count" type="number" min="0" max="200" value={form.dynamic_medium_count} onChange={handleChange} className="input text-xs" />
+                </div>
+                <div>
+                  <label className="text-[11px] font-medium text-rose-700 dark:text-rose-300 block mb-1">{tr('Số câu Khó', 'Hard Qs')}</label>
+                  <input name="dynamic_hard_count" type="number" min="0" max="200" value={form.dynamic_hard_count} onChange={handleChange} className="input text-xs" />
+                </div>
+              </div>
+            </div>
           </div>
 
           <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 cursor-pointer">
@@ -788,6 +841,26 @@ export default function CreateExamModal({
                 {tr(
                   'Hệ thống tự đảo thứ tự hiển thị A/B/C/D trên máy chủ (câu Đúng/Sai vẫn giữ nguyên).',
                   'Server deterministically permutes choice order per attempt while preserving exact grading.'
+                )}
+              </span>
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(form.partial_credit)}
+              onChange={(e) => setForm((f) => ({ ...f, partial_credit: e.target.checked }))}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+            />
+            <span className="text-xs leading-relaxed">
+              <strong className="block text-slate-900 dark:text-slate-100">
+                {tr('Chấm điểm từng phần cho câu Nhiều đáp án (Partial Credit)', 'Partial credit for Multi-Select questions')}
+              </strong>
+              <span className="text-slate-500 dark:text-slate-400">
+                {tr(
+                  'Áp dụng công thức cân bằng max(0, (số ý đúng - số ý sai) / tổng đáp án đúng) × điểm câu (mặc định tắt = All-or-Nothing).',
+                  'Balanced formula max(0, (hits - false positives) / total correct) × points (off by default).'
                 )}
               </span>
             </span>

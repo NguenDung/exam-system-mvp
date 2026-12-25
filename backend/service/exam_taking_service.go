@@ -202,7 +202,11 @@ func (s *examTakingService) GetAvailableExams(ctx context.Context, studentID uin
 			ExamMode:             models.SafeExamMode(exam.ExamMode),
 			MaxAttempts:          exam.MaxAttempts,
 			ShuffleOptions:       exam.ShuffleOptions,
+			PartialCredit:        exam.PartialCredit,
 			DynamicQuestionCount: exam.DynamicQuestionCount,
+			DynamicEasyCount:     exam.DynamicEasyCount,
+			DynamicMediumCount:   exam.DynamicMediumCount,
+			DynamicHardCount:     exam.DynamicHardCount,
 			RequiresPassword:     strings.TrimSpace(exam.AccessPassword) != "",
 			ClassroomID:          exam.ClassroomID,
 			QuestionCount:        stats.Count,
@@ -382,10 +386,7 @@ func (s *examTakingService) StartExam(ctx context.Context, studentID, examID uin
 			questions = subset
 		}
 	} else if exam.ShuffleQuestions {
-		r := rand.New(rand.NewSource(int64(attempt.ID)))
-		r.Shuffle(len(questions), func(i, j int) {
-			questions[i], questions[j] = questions[j], questions[i]
-		})
+		questions = shuffleQuestionsPreservingClusters(questions, int64(attempt.ID))
 	}
 
 	safeQuestions := make([]models.QuestionSafe, 0, len(questions))
@@ -428,8 +429,41 @@ func (s *examTakingService) StartExam(ctx context.Context, studentID, examID uin
 		ExamMode:         models.SafeExamMode(exam.ExamMode),
 		ShuffleQuestions: exam.ShuffleQuestions,
 		ShuffleOptions:   exam.ShuffleOptions,
+		PartialCredit:    exam.PartialCredit,
 		SavedAnswers:     savedAnswers,
 	}, nil
+}
+
+// shuffleQuestionsPreservingClusters shuffles standalone questions and multi-question
+// reading-passage clusters together as atomic blocks so siblings sharing group_key stay together in order.
+func shuffleQuestionsPreservingClusters(questions []models.Question, seed int64) []models.Question {
+	if len(questions) <= 1 {
+		return questions
+	}
+	clusters := make([][]models.Question, 0, len(questions))
+	clusterIndexByGroup := make(map[string]int)
+	for _, q := range questions {
+		gk := strings.TrimSpace(q.GroupKey)
+		if gk == "" {
+			clusters = append(clusters, []models.Question{q})
+			continue
+		}
+		if idx, exists := clusterIndexByGroup[gk]; exists {
+			clusters[idx] = append(clusters[idx], q)
+		} else {
+			clusterIndexByGroup[gk] = len(clusters)
+			clusters = append(clusters, []models.Question{q})
+		}
+	}
+	r := rand.New(rand.NewSource(seed))
+	r.Shuffle(len(clusters), func(i, j int) {
+		clusters[i], clusters[j] = clusters[j], clusters[i]
+	})
+	out := make([]models.Question, 0, len(questions))
+	for _, cl := range clusters {
+		out = append(out, cl...)
+	}
+	return out
 }
 
 // dedupAttemptAnswers collapses duplicate question_id entries (keeping the last value)
@@ -463,13 +497,10 @@ func (s *examTakingService) SaveAnswers(ctx context.Context, studentID, attemptI
 	answers := make([]models.AttemptAnswer, 0, len(answersInput))
 	for _, a := range answersInput {
 		var optPtr *string
-		if a.ChosenOption != nil && strings.TrimSpace(*a.ChosenOption) != "" {
-			canon, ok := models.CanonicalizeChoiceInput(*a.ChosenOption)
-			if !ok {
-				return ErrInvalidChosenOption
-			}
-			if canon != "" {
-				optPtr = &canon
+		if a.ChosenOption != nil {
+			trimmed := models.NormalizeShortAnswer(*a.ChosenOption)
+			if trimmed != "" {
+				optPtr = &trimmed
 			}
 		}
 		answers = append(answers, models.AttemptAnswer{
@@ -529,16 +560,13 @@ func (s *examTakingService) RecordViolation(ctx context.Context, studentID, atte
 func (s *examTakingService) SubmitExam(ctx context.Context, studentID, attemptID uint, req dto.SubmitExamRequest) (*SubmitExamResult, error) {
 	var finalAnswers []models.AttemptAnswer
 	for _, a := range req.Answers {
-		if a.ChosenOption != nil && strings.TrimSpace(*a.ChosenOption) != "" {
-			canon, ok := models.CanonicalizeChoiceInput(*a.ChosenOption)
-			if !ok {
-				return nil, ErrInvalidChosenOption
-			}
-			if canon != "" {
+		if a.ChosenOption != nil {
+			trimmed := models.NormalizeShortAnswer(*a.ChosenOption)
+			if trimmed != "" {
 				finalAnswers = append(finalAnswers, models.AttemptAnswer{
 					AttemptID:    attemptID,
 					QuestionID:   a.QuestionID,
-					ChosenOption: &canon,
+					ChosenOption: &trimmed,
 				})
 				continue
 			}
@@ -730,7 +758,10 @@ func (s *examTakingService) GetResult(ctx context.Context, studentID, attemptID 
 		ans, has := ansMap[q.ID]
 		detail := dto.ExamResultAnswerDetail{
 			QuestionID:   q.ID,
+			Difficulty:   models.NormalizeDifficultyLevel(q.Difficulty),
 			QuestionType: models.SafeQuestionType(q.QuestionType),
+			GroupKey:     q.GroupKey,
+			PassageText:  q.PassageText,
 			Prompt:       q.Prompt,
 			OptionA:      q.OptionA,
 			OptionB:      q.OptionB,

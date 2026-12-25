@@ -3,14 +3,27 @@ import { teacherAPI } from '../api/endpoints';
 import { useLanguage } from '../contexts/useLanguage';
 import Spinner from './Spinner';
 import QuestionMediaView from './QuestionMediaView';
+import RichQuestionText from './RichQuestionText';
 import {
   getQuestionTypeMeta,
   getVisibleOptionLabels,
   isOptionSelected,
   normalizeQuestionType,
+  parseShortAnswerCandidates,
 } from '../utils/questionParser';
 
 const OPTION_FIELDS = { A: 'option_a', B: 'option_b', C: 'option_c', D: 'option_d' };
+
+function isLiveAnswerCorrect(a) {
+  const chosen = String(a?.chosen_option || '').trim();
+  const correct = String(a?.correct_option || '').trim();
+  if (!chosen || !correct) return false;
+  if (normalizeQuestionType(a?.question_type) === 'short_answer') {
+    const normChosen = chosen.replace(/\s+/g, ' ').toLowerCase();
+    return parseShortAnswerCandidates(correct).some((c) => c.toLowerCase() === normChosen);
+  }
+  return chosen === correct;
+}
 
 export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
   const { lang, locale, tr } = useLanguage();
@@ -63,7 +76,7 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
       } else if (isCompleted) {
         if (a.is_correct) correct += 1;
         else wrong += 1;
-      } else if (a.correct_option && a.chosen_option === a.correct_option) {
+      } else if (isLiveAnswerCorrect(a)) {
         correct += 1;
       } else {
         wrong += 1;
@@ -78,7 +91,7 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
     return indexedAnswers.filter((a) => {
       if (filter === 'skipped') return !a.chosen_option;
       if (!a.chosen_option) return false;
-      const isRight = isCompleted ? Boolean(a.is_correct) : a.chosen_option === a.correct_option;
+      const isRight = isCompleted ? Boolean(a.is_correct) : isLiveAnswerCorrect(a);
       return filter === 'correct' ? isRight : !isRight;
     });
   }, [data, indexedAnswers, filter]);
@@ -230,9 +243,9 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
                 <div className="space-y-3">
                   {filteredAnswers.map((a) => {
                     const isUnanswered = !a.chosen_option;
-                    const isCorrect = isCompleted
-                      ? Boolean(a.is_correct)
-                      : Boolean(a.chosen_option && a.correct_option && a.chosen_option === a.correct_option);
+                    const isCorrect = isCompleted ? Boolean(a.is_correct) : isLiveAnswerCorrect(a);
+                    const ptsAwarded = Number(a.points_awarded ?? 0);
+                    const isPartial = isCompleted && !isCorrect && ptsAwarded > 0;
                     const qType = normalizeQuestionType(a.question_type);
                     const typeMeta = getQuestionTypeMeta(qType, lang);
                     const visibleOptions = getVisibleOptionLabels(qType);
@@ -245,17 +258,27 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
                             ? 'border-slate-200 dark:border-slate-800'
                             : isCorrect
                               ? 'border-emerald-200 dark:border-emerald-800/80'
-                              : 'border-red-200 dark:border-rose-800/80'
+                              : isPartial
+                                ? 'border-amber-200 dark:border-amber-800/80'
+                                : 'border-red-200 dark:border-rose-800/80'
                         }`}
                       >
+                        {a.passage_text && (
+                          <div className="mb-2.5 rounded-lg border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/60 dark:bg-indigo-950/30 p-2.5 text-xs text-slate-700 dark:text-slate-200">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300 block mb-0.5">
+                              {a.group_key ? `${tr('Bài đọc', 'Passage')} · ${a.group_key}` : tr('Đoạn văn chung', 'Shared Passage')}
+                            </span>
+                            <RichQuestionText text={a.passage_text} />
+                          </div>
+                        )}
                         <div className="flex items-start gap-3 mb-3">
                           <span className="flex-shrink-0 w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs flex items-center justify-center">
                             {a._index}
                           </span>
                           <div className="flex-1 min-w-0">
-                            <p className="font-medium text-slate-900 dark:text-slate-100 text-sm whitespace-pre-wrap">
-                              {a.prompt}
-                            </p>
+                            <div className="font-medium text-slate-900 dark:text-slate-100 text-sm">
+                              <RichQuestionText text={a.prompt} />
+                            </div>
                             <div className="flex items-center gap-2 flex-wrap mt-1">
                               <span className="text-xs text-slate-400 dark:text-slate-500">
                                 {tr(`Trọng số: ${a.points} điểm`, `Weight: ${a.points} pts`)}
@@ -272,10 +295,16 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
                               className={`text-xs font-bold px-2 py-0.5 rounded flex-shrink-0 ${
                                 isCorrect
                                   ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400'
-                                  : 'bg-red-50 dark:bg-rose-950/50 text-red-600 dark:text-rose-400'
+                                  : isPartial
+                                    ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
+                                    : 'bg-red-50 dark:bg-rose-950/50 text-red-600 dark:text-rose-400'
                               }`}
                             >
-                              {isCorrect ? `+${Number(a.points_awarded ?? 0).toFixed(2)}` : '0.00'}
+                              {isCorrect
+                                ? `+${ptsAwarded.toFixed(2)}`
+                                : isPartial
+                                  ? `+${ptsAwarded.toFixed(2)} (${tr('1 phần', 'Partial')})`
+                                  : '0.00'}
                             </span>
                           ) : (
                             <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 flex-shrink-0">
@@ -293,48 +322,69 @@ export default function TeacherAttemptDetailModal({ attemptId, onClose }) {
                           />
                         )}
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                          {visibleOptions.map((opt) => {
-                            const field = OPTION_FIELDS[opt];
-                            const isChosen = isOptionSelected(a.chosen_option, opt);
-                            const isAnswer = isOptionSelected(a.correct_option, opt);
-
-                            let cls = 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200';
-                            if (isAnswer) {
-                              cls = 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-semibold';
-                            }
-                            if (isChosen && !isAnswer) {
-                              cls = 'border-red-300 dark:border-rose-700 bg-red-50 dark:bg-rose-950/40 text-red-900 dark:text-rose-200 font-semibold';
-                            }
-
-                            return (
-                              <div key={opt} className={`flex items-center gap-2 px-3 py-2 rounded border ${cls}`}>
-                                <span
-                                  className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold flex-shrink-0 ${
-                                    isAnswer
-                                      ? 'bg-emerald-600 text-white'
-                                      : isChosen
-                                        ? 'bg-red-600 text-white'
-                                        : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                                  }`}
-                                >
-                                  {opt}
+                        {qType === 'short_answer' ? (
+                          <div className="space-y-2 text-xs">
+                            <div className={`px-3 py-2 rounded border font-mono ${
+                              isCorrect
+                                ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200'
+                                : 'border-red-300 dark:border-rose-700 bg-red-50 dark:bg-rose-950/40 text-red-900 dark:text-rose-200'
+                            }`}>
+                              <span className="font-sans font-semibold mr-2">{tr('SV nhập:', 'Student typed:')}</span>
+                              <span>{a.chosen_option || tr('(Chưa trả lời)', '(Blank)')}</span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 rounded border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/25">
+                              <span className="font-semibold text-emerald-800 dark:text-emerald-300">{tr('Đáp án chấp nhận:', 'Accepted keys:')}</span>
+                              {parseShortAnswerCandidates(a.correct_option).map((ans) => (
+                                <span key={ans} className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 font-mono font-bold text-emerald-800 dark:text-emerald-200">
+                                  {ans}
                                 </span>
-                                <span className="flex-1 break-words">{a[field]}</span>
-                                {isChosen && (
-                                  <span className="ml-auto text-[11px] font-semibold flex-shrink-0">
-                                    {isAnswer ? tr('(SV chọn • Đúng)', '(Selected • Correct)') : tr('(SV chọn)', '(Selected)')}
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                            {visibleOptions.map((opt) => {
+                              const field = OPTION_FIELDS[opt];
+                              const isChosen = isOptionSelected(a.chosen_option, opt);
+                              const isAnswer = isOptionSelected(a.correct_option, opt);
+
+                              let cls = 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200';
+                              if (isAnswer) {
+                                cls = 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-semibold';
+                              }
+                              if (isChosen && !isAnswer) {
+                                cls = 'border-red-300 dark:border-rose-700 bg-red-50 dark:bg-rose-950/40 text-red-900 dark:text-rose-200 font-semibold';
+                              }
+
+                              return (
+                                <div key={opt} className={`flex items-center gap-2 px-3 py-2 rounded border ${cls}`}>
+                                  <span
+                                    className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold flex-shrink-0 ${
+                                      isAnswer
+                                        ? 'bg-emerald-600 text-white'
+                                        : isChosen
+                                          ? 'bg-red-600 text-white'
+                                          : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    {opt}
                                   </span>
-                                )}
-                                {isAnswer && !isChosen && (
-                                  <span className="ml-auto text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 flex-shrink-0">
-                                    {tr('(Đáp án)', '(Answer)')}
-                                  </span>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
+                                  <span className="flex-1 break-words">{a[field]}</span>
+                                  {isChosen && (
+                                    <span className="ml-auto text-[11px] font-semibold flex-shrink-0">
+                                      {isAnswer ? tr('(SV chọn • Đúng)', '(Selected • Correct)') : tr('(SV chọn)', '(Selected)')}
+                                    </span>
+                                  )}
+                                  {isAnswer && !isChosen && (
+                                    <span className="ml-auto text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 flex-shrink-0">
+                                      {tr('(Đáp án)', '(Answer)')}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                         {a.explanation && (
                           <div className="mt-2.5 rounded-lg border border-sky-200 dark:border-sky-800/70 bg-sky-50/70 dark:bg-sky-950/30 px-3 py-2 text-xs text-sky-950 dark:text-sky-200 leading-relaxed">
                             <span className="font-bold text-sky-800 dark:text-sky-300 mr-1.5">
